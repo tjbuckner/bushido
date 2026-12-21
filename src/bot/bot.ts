@@ -4,6 +4,8 @@ import { jointsOf } from '../sim/combat';
 import type { AttackKind, Intent, MoveDef, Stance, WeaponDef } from '../sim/types';
 import { NO_INTENT, STANCES } from '../sim/types';
 import type { World } from '../sim/world';
+import { createDuel, stepWorld } from '../sim/world';
+import type { Ruleset } from '../sim/rules';
 
 /**
  * Practice bot, with Smash-style difficulty levels 1..9.
@@ -35,7 +37,7 @@ const L1: BotTuning = {
   spacingError: 0.7, mistake: 0.35, moveScale: 0.4,
 };
 const L9: BotTuning = {
-  reaction: 9, thinkEvery: 5, aggression: 0.35, read: 0.9, parry: 0.45, punish: 0.95,
+  reaction: 5, thinkEvery: 5, aggression: 0.35, read: 0.95, parry: 0.85, punish: 0.95,
   spacingError: 0.06, mistake: 0.02, moveScale: 1,
 };
 
@@ -102,7 +104,49 @@ function observe(f: Fighter): Seen {
   };
 }
 
-const opposite = (k: AttackKind): AttackKind => (k === 'normal' ? 'reverse' : 'normal');
+// ------------------------------------------------------------------------------------------
+// Defensive oracle: "an enemy started move M, d metres away, `delta` frames ago, and I'm in
+// stance S: what should I do?" Answered by test-running each response in a throwaway world and
+// scoring the result. Cached, so each situation is simulated once. Deterministic.
+
+export type Response = AttackKind | 'hold' | 'dodge' | 'back';
+// Order matters on ties: when nothing changes the outcome, prefer the safest choice.
+const RESPONSES: Response[] = ['hold', 'dodge', 'back', 'normal', 'reverse'];
+const responseCache = new Map<string, Response>();
+
+export function bestResponse(rules: Ruleset, mine: WeaponDef, stance: Stance, theirs: WeaponDef, move: MoveDef, dist: number, delta: number): Response {
+  const d = Math.round(dist * 10) / 10;
+  const key = `${JSON.stringify(rules)}|${mine.id}|${stance}|${theirs.id}|${move.id}|${d}|${delta}`;
+  const hit = responseCache.get(key);
+  if (hit) return hit;
+  let best: Response = 'back', bestScore = -Infinity;
+  for (const r of RESPONSES) {
+    const w = createDuel(theirs, mine, d, rules);
+    const [att, me] = w.fighters as [Fighter, Fighter];
+    att.stance = move.stance;
+    me.stance = stance;
+    let score = 0;
+    for (let t = 0; t < 50; t++) {
+      const ia: Intent = t === 0 ? { ...NO_INTENT, attackNormal: move.kind === 'normal', attackReverse: move.kind === 'reverse' } : NO_INTENT;
+      let im: Intent = NO_INTENT;
+      if (t === delta && r !== 'hold' && r !== 'back') im = { ...NO_INTENT, attackNormal: r === 'normal', attackReverse: r === 'reverse', dodge: r === 'dodge' };
+      if (r === 'back' && t >= delta) im = { ...NO_INTENT, moveX: 1 };   // fighter 1 starts on the right: +x is away
+      stepWorld(w, [ia, im]);
+      for (const e of w.events) {
+        if (e.type === 'clash' && e.block && e.b === me.id) score += 3;
+        else if (e.type === 'clash' && e.perfect) score += 4;
+        else if (e.type === 'clash') score -= 1;
+      }
+    }
+    const wounds = (f: Fighter) => Object.values(f.wounds).reduce((a, b) => a + b, 0);
+    score += me.state.t === 'dead' ? -10 : -3 * wounds(me);
+    score += att.state.t === 'dead' ? 6 : 2 * wounds(att);
+    if (r === 'back') score -= 0.5;   // giving ground is the fallback, not the plan
+    if (score > bestScore) { bestScore = score; best = r; }
+  }
+  responseCache.set(key, best);
+  return best;
+}
 
 export class Bot {
   readonly tuning: BotTuning;
@@ -114,6 +158,7 @@ export class Bot {
   private wantStance: Stance = 'mid';
   private queued: AttackKind | 'dodge' | null = null;
   private retreatUntil = -1;
+  private holdUntil = -1;
   private judged = new Set<string>();       // enemy swings already reacted to / punished
 
   constructor(readonly id: number, readonly level: number, seed: number) {
@@ -142,15 +187,19 @@ export class Bot {
     const swingId = `${target.startTick}:${target.x.toFixed(2)}`;
 
     if (canAct && !this.queued) {
-      // 1) An enemy swing is coming and we'd be in range of it: maybe react.
+      // 1) An enemy swing is coming and we'd be in range of it: maybe react. The bot asks the sim
+      //    which response works from here (counter-swing, hold guard, dodge, back off) and, if it
+      //    reads the attack at all, picks the best one with probability `parry`.
       if (target.phase === 'startup' && target.move && dist <= moveReach(target.weapon, target.move) + 0.3 &&
           !this.judged.has(swingId)) {
         this.judged.add(swingId);
         if (this.rng() < T.read) {
-          const r = this.rng();
-          if (r < T.parry && me.stance === target.move.stance) this.queued = opposite(target.move.kind);
-          else if (r < T.parry + 0.35) this.queued = 'dodge';
-          else this.retreatUntil = w.tick + 12;
+          const delta = w.tick - target.startTick;
+          const best = bestResponse(w.rules, me.weapon, me.stance, target.weapon, target.move, dist, delta);
+          const pick: Response = this.rng() < T.parry ? best : this.rng() < 0.5 ? 'dodge' : 'back';
+          if (pick === 'hold') this.holdUntil = w.tick + 18;
+          else if (pick === 'back') this.retreatUntil = w.tick + 12;
+          else this.queued = pick;
         }
       }
       // 2) The enemy whiffed and is stuck in recovery: punish.
@@ -171,6 +220,7 @@ export class Bot {
     }
 
     // Movement: hold the preferred distance (or back off after a scare).
+    if (canAct && w.tick < this.holdUntil) return this.finish(out);   // stand firm: let the guard block it
     if (canAct) {
       let mx = 0;
       if (w.tick < this.retreatUntil) mx = -toward;
