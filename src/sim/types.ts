@@ -1,5 +1,9 @@
 // Pure data types. Nothing in src/sim may import from the renderer or the DOM.
 
+/**
+ * World space: side view. x = along the field (screen right is +x), y = up,
+ * z = depth (0 is the fighting plane; dodging steps toward +z, the background).
+ */
 export interface Vec3 { x: number; y: number; z: number }
 export const v3 = (x = 0, y = 0, z = 0): Vec3 => ({ x, y, z });
 
@@ -7,7 +11,7 @@ export interface Seg { a: Vec3; b: Vec3 }
 export interface Capsule extends Seg { r: number }
 
 export type Stance = 'high' | 'mid' | 'low';
-export const STANCES: readonly Stance[] = ['high', 'mid', 'low'];
+export const STANCES: readonly Stance[] = ['low', 'mid', 'high']; // ordered bottom -> top
 
 // BB2 has two attack buttons; each one "parries" the other (see combat.ts resolveClash).
 export type AttackKind = 'normal' | 'reverse';
@@ -15,20 +19,20 @@ export type AttackKind = 'normal' | 'reverse';
 export type Zone = 'head' | 'torso' | 'armL' | 'armR' | 'legL' | 'legR';
 export const ZONES: readonly Zone[] = ['head', 'torso', 'armL', 'armR', 'legL', 'legR'];
 
-/** One tick of abstract input. Keyboard and gamepad both reduce to this. */
+/** One tick of abstract input. Keyboard, gamepad, bots and (later) the network all produce this. */
 export interface Intent {
-  moveX: number;        // -1..1 strafe (right positive)
-  moveZ: number;        // -1..1 toward (+) / away (-) from opponent
+  moveX: number;        // -1..1, screen right positive
+  moveY: number;        // -1..1, up positive. Up/down *presses* change stance; down at low = crouch
   attackNormal: boolean;
   attackReverse: boolean;
-  stanceCycle: boolean;
-  crouch: boolean;
+  jump: boolean;
+  dodge: boolean;       // quick step into the background and back
 }
 export const NO_INTENT: Intent = {
-  moveX: 0, moveZ: 0, attackNormal: false, attackReverse: false, stanceCycle: false, crouch: false,
+  moveX: 0, moveY: 0, attackNormal: false, attackReverse: false, jump: false, dodge: false,
 };
 
-/** Blade pose in the fighter's local space: x = right, y = up, z = forward. */
+/** Blade pose in the fighter's local space: x = right, y = up, z = forward (facing direction). */
 export interface BladeKey { base: Vec3; tip: Vec3 }
 
 export interface MoveDef {
@@ -55,7 +59,8 @@ export interface WeaponDef {
   cleanHitMinS: number;                 // 0 = hilt .. 1 = tip; hits at/after this are "clean"
   cleanMultiplier: number;
   zoneDamage: Record<Zone, number>;     // severity per hit, before the clean multiplier
-  walkSpeed: number;                    // m/s
+  walkSpeed: number;                    // m/s while an enemy is close
+  runSpeed: number;                     // m/s when nobody is close (tug-of-war running)
   crouchSpeedMul: number;
   staggerFrames: number;                // long stagger (you lost the clash / got hit)
   recoilFrames: number;                 // short recoil (you won the clash)

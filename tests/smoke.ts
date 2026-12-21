@@ -1,11 +1,12 @@
 import { KATANA } from '../src/sim/data/katana';
-import { createWorld, stepWorld } from '../src/sim/world';
+import { createDuel, createWorld, stepWorld } from '../src/sim/world';
 import type { World } from '../src/sim/world';
 import { NO_INTENT } from '../src/sim/types';
 import type { Intent, MoveDef } from '../src/sim/types';
+import { DODGE_FRAMES } from '../src/sim/rules';
 
 let failures = 0;
-function check(name: string, ok: boolean): void {
+export function check(name: string, ok: boolean): void {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`);
   if (!ok) failures++;
 }
@@ -13,22 +14,27 @@ function check(name: string, ok: boolean): void {
 const press = (m: MoveDef): Intent =>
   ({ ...NO_INTENT, attackNormal: m.kind === 'normal', attackReverse: m.kind === 'reverse' });
 
-function outcome(w: World, i: 0 | 1): string {
-  const f = w.fighters[i];
+function outcome(w: World, i: number): string {
+  const f = w.fighters[i]!;
   if (f.state.t === 'dead') return 'KILL';
   return (Object.entries(f.wounds).find(([, v]) => v > 0) ?? [])[0] ?? '-';
 }
 
-/** `atk` swings `move` at a standing `def` placed `d` metres in front of it. */
-function sweep(move: MoveDef, d: number, atk: 0 | 1): string {
-  const def = (1 - atk) as 0 | 1;
-  const w = createWorld(KATANA, KATANA);
-  w.fighters[atk].pos = { x: 0, y: 0, z: 0 };
-  w.fighters[def].pos = { x: 0, y: 0, z: d };
-  w.fighters[atk].stance = move.stance;
+/**
+ * Fighter `atk` swings `move` at a standing defender `d` metres away.
+ * dir = +1: attacker on the left facing right; -1: mirrored. defDodge: defender dodges on tick 0.
+ */
+function sweep(move: MoveDef, d: number, atk: 0 | 1, dir: 1 | -1, defDodge = false): string {
+  const def = 1 - atk;
+  const w = createDuel(KATANA, KATANA);
+  w.fighters[atk]!.pos.x = 0;
+  w.fighters[def]!.pos.x = d * dir;
+  w.fighters[atk]!.stance = move.stance;
   for (let t = 0; t < 90; t++) {
-    const p = t === 0 ? press(move) : NO_INTENT;
-    stepWorld(w, atk === 0 ? p : NO_INTENT, atk === 1 ? p : NO_INTENT);
+    const intents: Intent[] = [NO_INTENT, NO_INTENT];
+    if (t === 0) intents[atk] = press(move);
+    if (t === 0 && defDodge) intents[def] = { ...NO_INTENT, dodge: true };
+    stepWorld(w, intents);
   }
   return outcome(w, def);
 }
@@ -36,52 +42,135 @@ function sweep(move: MoveDef, d: number, atk: 0 | 1): string {
 // 1) Sweep: for each move and spacing, does a swing land, and where?
 const DISTS = Array.from({ length: 11 }, (_, i) => (7 + i) / 10); // 0.7 .. 1.7
 console.log('move                   dist:outcome');
-let symmetric = true;
+let indexSym = true, mirrorSym = true;
 for (const move of KATANA.moves) {
   const row = DISTS.map((d) => {
-    const r0 = sweep(move, d, 0);
-    if (sweep(move, d, 1) !== r0) symmetric = false;
-    return `${d.toFixed(1)}:${r0}`;
+    const r = sweep(move, d, 0, 1);
+    if (sweep(move, d, 1, 1) !== r) indexSym = false;
+    if (sweep(move, d, 0, -1) !== r) mirrorSym = false;
+    return `${d.toFixed(1)}:${r}`;
   });
   console.log(move.id.padEnd(22), row.join('  '));
 }
-check('same result whichever fighter index attacks', symmetric);
+check('same result whichever fighter index attacks', indexSym);
+check('same result facing left or right', mirrorSym);
 
-// 2) Clashes: both swing from 1.4 m apart; P1 presses `lag` ticks after P0.
-//    Letters: C = clash, K = someone killed, h = non-fatal hit, . = nothing.
+// 2) Dodge: same sweep, but the defender steps into the background as the swing starts.
+console.log('\nvs a dodging defender:');
+for (const move of KATANA.moves) {
+  console.log(move.id.padEnd(22), DISTS.map((d) => `${d.toFixed(1)}:${sweep(move, d, 0, 1, true)}`).join('  '));
+}
+
+// 3) Clashes: both swing from 1.4 m apart; P1 presses 2 ticks after P0.
 console.log('\nclash table, rows = P0 move, cols = P1 move, P1 presses 2 ticks later');
+console.log('C = clash (P = perfect defense), K = someone killed, h = non-fatal hit, . = nothing');
 const ids = KATANA.moves.map((m) => m.id.replace('katana.', ''));
 console.log(''.padEnd(13), ids.map((s) => s.padEnd(12)).join(''));
 let clashes = 0;
 for (const m0 of KATANA.moves) {
   const cells = KATANA.moves.map((m1) => {
-    const w = createWorld(KATANA, KATANA);
-    w.fighters[0].pos = { x: 0, y: 0, z: 0 };
-    w.fighters[1].pos = { x: 0, y: 0, z: 1.4 };
-    w.fighters[0].stance = m0.stance;
-    w.fighters[1].stance = m1.stance;
-    let sawClash = false;
+    const w = createDuel(KATANA, KATANA);
+    w.fighters[0]!.pos.x = 0;
+    w.fighters[1]!.pos.x = 1.4;
+    w.fighters[0]!.stance = m0.stance;
+    w.fighters[1]!.stance = m1.stance;
+    let tag = '';
     for (let t = 0; t < 90; t++) {
-      stepWorld(w, t === 0 ? press(m0) : NO_INTENT, t === 2 ? press(m1) : NO_INTENT);
-      if (w.fighters.some((f) => f.state.t === 'stagger') && !sawClash &&
-          w.fighters.every((f) => Object.values(f.wounds).every((v) => v === 0))) sawClash = true;
+      stepWorld(w, [t === 0 ? press(m0) : NO_INTENT, t === 2 ? press(m1) : NO_INTENT]);
+      for (const e of w.events) if (e.type === 'clash') tag += e.perfect ? 'P' : 'C';
     }
     const dead = w.fighters.some((f) => f.state.t === 'dead');
     const hurt = w.fighters.some((f) => Object.values(f.wounds).some((v) => v > 0));
-    if (sawClash) clashes++;
-    return (sawClash ? 'C' : '') + (dead ? 'K' : hurt ? 'h' : sawClash ? '' : '.');
+    if (tag) clashes++;
+    return tag + (dead ? 'K' : hurt ? 'h' : tag ? '' : '.');
   });
   console.log(m0.id.replace('katana.', '').padEnd(13), cells.map((c) => c.padEnd(12)).join(''));
 }
 check('blades can clash (swept blade-vs-blade works)', clashes > 0);
 
-// 3) Determinism: identical input script twice -> identical state.
+// 4) Movement basics.
+{
+  const w = createDuel(KATANA, KATANA, 10);
+  stepWorld(w, [{ ...NO_INTENT, jump: true }, NO_INTENT]);
+  let peak = 0, landed = -1;
+  for (let t = 1; t < 120 && landed < 0; t++) {
+    stepWorld(w, [NO_INTENT, NO_INTENT]);
+    peak = Math.max(peak, w.fighters[0]!.pos.y);
+    if (w.fighters[0]!.pos.y === 0) landed = t;
+  }
+  console.log(`\njump: peak ${peak.toFixed(2)} m, airborne ${landed} ticks`);
+  check('jump goes up and lands', peak > 0.5 && landed > 0);
+
+  const d = createDuel(KATANA, KATANA, 10);
+  stepWorld(d, [{ ...NO_INTENT, dodge: true }, NO_INTENT]);
+  let maxZ = 0;
+  for (let t = 0; t < DODGE_FRAMES + 2; t++) {
+    stepWorld(d, [NO_INTENT, NO_INTENT]);
+    maxZ = Math.max(maxZ, d.fighters[0]!.pos.z);
+  }
+  check('dodge steps out of the plane and returns', maxZ > 0.5 && d.fighters[0]!.pos.z === 0 && d.fighters[0]!.state.t === 'idle');
+
+  // Stance: up/down presses walk through low < mid < high; down at low crouches.
+  const s = createDuel(KATANA, KATANA, 10);
+  const seq = [1, 0, 1, 0, -1, 0, -1, 0, -1, 0, -1, 0, 1, 0];
+  const seen: string[] = [];
+  for (const y of seq) {
+    stepWorld(s, [{ ...NO_INTENT, moveY: y }, NO_INTENT]);
+    if (y !== 0) seen.push(s.fighters[0]!.stance + (s.fighters[0]!.crouching ? '+c' : ''));
+  }
+  check(`stance presses: ${seen.join(' ')}`, seen.join(' ') === 'high high mid low low+c low+c low');
+
+  // Facing: far apart you face where you run; close up you face the enemy even when backing off.
+  const f = createDuel(KATANA, KATANA, 10);
+  stepWorld(f, [{ ...NO_INTENT, moveX: -1 }, NO_INTENT]);
+  const farFacing = f.fighters[0]!.facing;
+  f.fighters[0]!.pos.x = 0; f.fighters[1]!.pos.x = 2;
+  stepWorld(f, [{ ...NO_INTENT, moveX: -1 }, NO_INTENT]);
+  check('facing: run direction when far, enemy when close', farFacing === -1 && f.fighters[0]!.facing === 1);
+
+  // Input buffer: an attack pressed a few frames before recovery ends still comes out.
+  const b = createDuel(KATANA, KATANA, 10);
+  const mv = KATANA.moves.find((m) => m.stance === 'mid' && m.kind === 'normal')!;
+  const total = mv.startup + mv.active + mv.recovery;
+  stepWorld(b, [{ ...NO_INTENT, attackNormal: true }, NO_INTENT]);
+  for (let t = 1; t < total + 2; t++) {
+    stepWorld(b, [{ ...NO_INTENT, attackNormal: t === total - 3 }, NO_INTENT]);
+  }
+  check('buffered attack fires after recovery', b.fighters[0]!.state.t === 'attack');
+}
+
+// 5) Teams: a swing passes through an ally standing in front, and hits the enemy behind.
+{
+  const mv = KATANA.moves.find((m) => m.stance === 'mid' && m.kind === 'normal')!;
+  const w = createWorld([
+    { weapon: KATANA, team: 0, x: 0, facing: 1 },
+    { weapon: KATANA, team: 0, x: 0.9, facing: 1 },
+    { weapon: KATANA, team: 1, x: 1.2, facing: -1 },
+  ]);
+  for (let t = 0; t < 60; t++) stepWorld(w, [t === 0 ? press(mv) : NO_INTENT, NO_INTENT, NO_INTENT]);
+  check('no friendly fire; enemy hit through ally', outcome(w, 1) === '-' && outcome(w, 2) !== '-');
+}
+
+// 6) Hitstop: a hit freezes both fighters for a few frames.
+{
+  const mv = KATANA.moves.find((m) => m.stance === 'mid' && m.kind === 'normal')!;
+  const w = createDuel(KATANA, KATANA);
+  w.fighters[0]!.pos.x = 0; w.fighters[1]!.pos.x = 1.0;
+  let frozen = false;
+  for (let t = 0; t < 60; t++) {
+    stepWorld(w, [t === 0 ? press(mv) : NO_INTENT, NO_INTENT]);
+    if (w.events.some((e) => e.type === 'hit')) frozen = w.fighters.every((f) => f.hitstop > 0);
+  }
+  check('hit applies hitstop to both fighters', frozen);
+}
+
+// 7) Determinism: identical input script twice -> identical state.
 function run(): string {
-  const w = createWorld(KATANA, KATANA);
-  for (let t = 0; t < 300; t++) {
-    const a: Intent = { ...NO_INTENT, moveZ: t < 60 ? 1 : 0, attackNormal: t === 70 || t === 150 };
-    const b: Intent = { ...NO_INTENT, moveZ: t < 40 ? 1 : 0, attackReverse: t === 80 };
-    stepWorld(w, a, b);
+  const w = createDuel(KATANA, KATANA);
+  for (let t = 0; t < 400; t++) {
+    const a: Intent = { ...NO_INTENT, moveX: t < 40 ? 1 : 0, attackNormal: t === 70 || t === 150, jump: t === 200, dodge: t === 260 };
+    const b: Intent = { ...NO_INTENT, moveX: t < 30 ? -1 : 0, attackReverse: t === 80, moveY: t === 100 ? 1 : 0 };
+    stepWorld(w, [a, b]);
   }
   return JSON.stringify(w);
 }

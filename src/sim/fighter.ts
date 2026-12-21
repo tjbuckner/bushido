@@ -1,41 +1,52 @@
 import { HUMAN_BODY } from './body';
+import {
+  DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
+} from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, Vec3, WeaponDef, Zone } from './types';
 import { NO_INTENT, STANCES, ZONES, v3 } from './types';
 
-export const TICK_RATE = 60;
+export { TICK_RATE };
 
 export type FState =
   | { t: 'idle' }
   // startTick: world tick the swing began. Used to decide who attacked first in a clash.
   | { t: 'attack'; move: MoveDef; frame: number; startTick: number; hasHit: boolean }
+  | { t: 'dodge'; frame: number }
   | { t: 'stagger'; frame: number; duration: number }
   | { t: 'dead' };
 
+type Action = 'normal' | 'reverse' | 'jump' | 'dodge';
+
 export interface Fighter {
-  id: 0 | 1;
+  id: number;
+  team: number;
   weapon: WeaponDef;
   pos: Vec3;
-  yaw: number;                         // radians; forward = (sin yaw, cos yaw) on the xz plane
+  vy: number;                          // vertical velocity, m/s
+  facing: 1 | -1;                      // +1 = facing +x (screen right)
   stance: Stance;
   crouching: boolean;
   state: FState;
   wounds: Record<Zone, number>;
   disarmed: boolean;
+  hitstop: number;                     // frames left frozen (see rules.ts HITSTOP)
+  buffer: { action: Action; ttl: number } | null;
   prev: Intent;                        // last tick's intent, for edge detection
   lastBlade: Seg | null;               // live blade at the end of last tick, for swept hit tests
 }
 
-export function createFighter(id: 0 | 1, weapon: WeaponDef, x: number, z: number): Fighter {
+export function createFighter(id: number, team: number, weapon: WeaponDef, x: number, facing: 1 | -1): Fighter {
   const wounds = {} as Record<Zone, number>;
   for (const zone of ZONES) wounds[zone] = 0;
   return {
-    id, weapon, pos: v3(x, 0, z), yaw: 0, stance: 'mid', crouching: false,
-    state: { t: 'idle' }, wounds, disarmed: false, prev: NO_INTENT, lastBlade: null,
+    id, team, weapon, pos: v3(x, 0, 0), vy: 0, facing, stance: 'mid', crouching: false,
+    state: { t: 'idle' }, wounds, disarmed: false, hitstop: 0, buffer: null,
+    prev: NO_INTENT, lastBlade: null,
   };
 }
 
-export const forward = (yaw: number) => ({ x: Math.sin(yaw), z: Math.cos(yaw) });
-export const right = (yaw: number) => ({ x: Math.cos(yaw), z: -Math.sin(yaw) });
+export const isAlive = (f: Fighter) => f.state.t !== 'dead';
+export const grounded = (f: Fighter) => f.pos.y <= 0 && f.vy <= 0;
 
 export function zoneDisabled(f: Fighter, zone: Zone): boolean {
   return f.wounds[zone] >= HUMAN_BODY[zone].limit;
@@ -47,16 +58,11 @@ function attackRate(f: Fighter): number {
   return r;
 }
 
-function moveSpeed(f: Fighter): number {
-  let s = f.weapon.walkSpeed * (f.crouching ? f.weapon.crouchSpeedMul : 1);
+function moveSpeed(f: Fighter, engaged: boolean): number {
+  let s = engaged ? f.weapon.walkSpeed : f.weapon.runSpeed;
+  if (f.crouching) s *= f.weapon.crouchSpeedMul;
   for (const z of ZONES) if (zoneDisabled(f, z) && HUMAN_BODY[z].effect === 'slow') s *= 0.5;
   return s;
-}
-
-/** Lock-on: turn to face the opponent. The world calls this for both fighters before either moves. */
-export function faceFoe(f: Fighter, foe: Fighter): void {
-  if (f.state.t === 'dead') return;
-  f.yaw = Math.atan2(foe.pos.x - f.pos.x, foe.pos.z - f.pos.z);
 }
 
 export function startAttack(f: Fighter, kind: AttackKind, tick: number): boolean {
@@ -66,46 +72,86 @@ export function startAttack(f: Fighter, kind: AttackKind, tick: number): boolean
   return true;
 }
 
-export function stepFighter(f: Fighter, intent: Intent, tick: number): void {
+const up = (i: Intent) => i.moveY > 0.5;
+const down = (i: Intent) => i.moveY < -0.5;
+
+/** Up raises stance (or stands up from a crouch); down lowers it, and down at low crouches. */
+function changeStance(f: Fighter, dir: 1 | -1): void {
+  const idx = STANCES.indexOf(f.stance);
+  if (dir > 0) {
+    if (f.crouching) f.crouching = false;
+    else f.stance = STANCES[Math.min(idx + 1, STANCES.length - 1)]!;
+  } else if (idx === 0) f.crouching = true;
+  else f.stance = STANCES[idx - 1]!;
+}
+
+/** Try to perform a buffered action. Returns true if it happened (and the buffer is spent). */
+function tryAction(f: Fighter, a: Action, tick: number): boolean {
+  switch (a) {
+    case 'normal': case 'reverse':
+      return !f.disarmed && startAttack(f, a, tick);
+    case 'dodge':
+      if (!grounded(f)) return false;
+      f.crouching = false;
+      f.state = { t: 'dodge', frame: 0 };
+      return true;
+    case 'jump':
+      if (!grounded(f)) return false;
+      f.crouching = false;
+      f.vy = JUMP_VELOCITY;
+      return true;
+  }
+}
+
+/**
+ * Advance one fighter one tick. `foe` is the nearest living enemy as of the start of the tick
+ * (the world computes it for everyone before anyone moves, so step order doesn't matter).
+ */
+export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fighter | null): void {
   const prev = f.prev;
   f.prev = intent;
-  if (f.state.t === 'dead') return;
 
-  const fwd = forward(f.yaw);
-  const rgt = right(f.yaw);
+  // Remember fresh presses. Attacks win over dodge, dodge over jump, if pressed together.
+  const pressed: Action | null =
+    intent.attackNormal && !prev.attackNormal ? 'normal'
+    : intent.attackReverse && !prev.attackReverse ? 'reverse'
+    : intent.dodge && !prev.dodge ? 'dodge'
+    : intent.jump && !prev.jump ? 'jump' : null;
+  if (pressed) f.buffer = { action: pressed, ttl: INPUT_BUFFER_FRAMES };
+
+  if (f.hitstop > 0) { f.hitstop--; return; }   // frozen: no movement, no gravity, no timers
   const s = f.state;
 
   switch (s.t) {
     case 'idle': {
-      if (intent.stanceCycle && !prev.stanceCycle) {
-        f.stance = STANCES[(STANCES.indexOf(f.stance) + 1) % STANCES.length]!;
-      }
-      f.crouching = intent.crouch;
+      if (up(intent) && !up(prev)) changeStance(f, 1);
+      if (down(intent) && !down(prev)) changeStance(f, -1);
 
-      let mx = intent.moveX, mz = intent.moveZ;
-      const len = Math.hypot(mx, mz);
-      if (len > 1) { mx /= len; mz /= len; }
-      const sp = moveSpeed(f) / TICK_RATE;
-      f.pos.x += (rgt.x * mx + fwd.x * mz) * sp;
-      f.pos.z += (rgt.z * mx + fwd.z * mz) * sp;
+      const dx = foe ? foe.pos.x - f.pos.x : 0;
+      const engaged = foe !== null && Math.abs(dx) <= ENGAGE_RANGE;
+      if (engaged && dx !== 0) f.facing = dx > 0 ? 1 : -1;
+      else if (!engaged && intent.moveX !== 0) f.facing = intent.moveX > 0 ? 1 : -1;
 
-      if (!f.disarmed) {
-        if (intent.attackNormal && !prev.attackNormal) startAttack(f, 'normal', tick);
-        else if (intent.attackReverse && !prev.attackReverse) startAttack(f, 'reverse', tick);
-      }
+      const mx = Math.max(-1, Math.min(1, intent.moveX));
+      f.pos.x += mx * moveSpeed(f, engaged) / TICK_RATE;
+
+      if (f.buffer && tryAction(f, f.buffer.action, tick)) f.buffer = null;
       break;
     }
     case 'attack': {
       const m = s.move;
       const rate = attackRate(f);
       const lungeFrames = m.startup + m.active;
-      if (s.frame < lungeFrames) {
-        const step = (m.lunge / lungeFrames) * rate;
-        f.pos.x += fwd.x * step;
-        f.pos.z += fwd.z * step;
-      }
+      if (s.frame < lungeFrames) f.pos.x += f.facing * (m.lunge / lungeFrames) * rate;
       s.frame += rate;
       if (s.frame >= m.startup + m.active + m.recovery) f.state = { t: 'idle' };
+      break;
+    }
+    case 'dodge': {
+      s.frame += 1;
+      const u = s.frame / DODGE_FRAMES;
+      f.pos.z = DODGE_DEPTH * 4 * u * (1 - u);       // parabola out and back: no trig in the sim
+      if (s.frame >= DODGE_FRAMES) { f.pos.z = 0; f.state = { t: 'idle' }; }
       break;
     }
     case 'stagger': {
@@ -113,5 +159,16 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number): void {
       if (s.frame >= s.duration) f.state = { t: 'idle' };
       break;
     }
+    case 'dead':
+      break;
   }
+
+  // Gravity applies in every state (a fighter killed mid-jump still falls).
+  if (!grounded(f)) {
+    f.vy -= GRAVITY / TICK_RATE;
+    f.pos.y += f.vy / TICK_RATE;
+    if (f.pos.y <= 0) { f.pos.y = 0; f.vy = 0; }
+  }
+
+  if (f.buffer && --f.buffer.ttl <= 0) f.buffer = null;
 }

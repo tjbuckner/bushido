@@ -1,37 +1,71 @@
+import type { SimEvent } from './combat';
 import { bladeSegment, resolveCombat } from './combat';
 import type { Fighter } from './fighter';
-import { createFighter, faceFoe, stepFighter } from './fighter';
+import { createFighter, isAlive, stepFighter } from './fighter';
+import { MIN_SEPARATION } from './rules';
 import type { Intent, WeaponDef } from './types';
+import { NO_INTENT } from './types';
 
-export interface World { fighters: [Fighter, Fighter]; tick: number }
-
-export function createWorld(w0: WeaponDef, w1: WeaponDef): World {
-  const f0 = createFighter(0, w0, 0, -1.5);
-  const f1 = createFighter(1, w1, 0, 1.5);
-  return { fighters: [f0, f1], tick: 0 };
+export interface World {
+  fighters: Fighter[];
+  tick: number;
+  events: SimEvent[];          // what happened during the last tick (cleared every tick)
 }
 
-const MIN_SEPARATION = 0.5;
+export interface FighterSetup { weapon: WeaponDef; team: number; x: number; facing: 1 | -1 }
+
+export function createWorld(setups: readonly FighterSetup[]): World {
+  return {
+    fighters: setups.map((s, i) => createFighter(i, s.team, s.weapon, s.x, s.facing)),
+    tick: 0,
+    events: [],
+  };
+}
+
+/** Standard 1v1: fighter 0 on the left facing right, fighter 1 on the right facing left. */
+export function createDuel(w0: WeaponDef, w1: WeaponDef, gap = 3): World {
+  return createWorld([
+    { weapon: w0, team: 0, x: -gap / 2, facing: 1 },
+    { weapon: w1, team: 1, x: gap / 2, facing: -1 },
+  ]);
+}
+
+/** Nearest living enemy by x distance; ties go to the lower id (only matters with 3+ fighters). */
+function nearestEnemy(f: Fighter, all: readonly Fighter[]): Fighter | null {
+  let best: Fighter | null = null, bestD = Infinity;
+  for (const o of all) {
+    if (o.team === f.team || !isAlive(o)) continue;
+    const d = Math.abs(o.pos.x - f.pos.x);
+    if (d < bestD) { best = o; bestD = d; }
+  }
+  return best;
+}
 
 /** Advance exactly one 60 Hz tick. Deterministic: same inputs in = same world out. */
-export function stepWorld(w: World, i0: Intent, i1: Intent): void {
-  const [a, b] = w.fighters;
-  // Both face from last tick's positions, so fighter 0 being stepped first gives no advantage.
-  faceFoe(a, b);
-  faceFoe(b, a);
-  stepFighter(a, i0, w.tick);
-  stepFighter(b, i1, w.tick);
+export function stepWorld(w: World, intents: readonly Intent[]): void {
+  w.events = [];
+  const fs = w.fighters;
+  // Everyone picks their target from start-of-tick positions, so step order gives no advantage.
+  const foes = fs.map((f) => nearestEnemy(f, fs));
+  fs.forEach((f, i) => stepFighter(f, intents[i] ?? NO_INTENT, w.tick, foes[i] ?? null));
 
-  const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
-  const d = Math.hypot(dx, dz);
-  if (d > 0 && d < MIN_SEPARATION) {
-    const push = (MIN_SEPARATION - d) / 2;
-    a.pos.x -= (dx / d) * push; a.pos.z -= (dz / d) * push;
-    b.pos.x += (dx / d) * push; b.pos.z += (dz / d) * push;
+  // Enemies standing on the same plane can't overlap. Push both apart equally.
+  for (let i = 0; i < fs.length; i++) {
+    for (let j = i + 1; j < fs.length; j++) {
+      const a = fs[i]!, b = fs[j]!;
+      if (a.team === b.team || !isAlive(a) || !isAlive(b)) continue;
+      if (Math.abs(a.pos.z - b.pos.z) > 0.4) continue;           // one of them is dodging past
+      const dx = b.pos.x - a.pos.x;
+      const d = Math.abs(dx);
+      if (d > 0 && d < MIN_SEPARATION) {
+        const push = ((MIN_SEPARATION - d) / 2) * (dx > 0 ? 1 : -1);
+        a.pos.x -= push;
+        b.pos.x += push;
+      }
+    }
   }
 
-  resolveCombat(a, b);
-  a.lastBlade = bladeSegment(a);
-  b.lastBlade = bladeSegment(b);
+  resolveCombat(fs, w.events);
+  for (const f of fs) f.lastBlade = bladeSegment(f);
   w.tick++;
 }

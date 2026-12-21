@@ -1,21 +1,23 @@
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
-import { forward, right } from './fighter';
+import { HITSTOP } from './rules';
 import type { Capsule, Seg, Vec3, Zone } from './types';
 import { ZONES, v3 } from './types';
 
 export type { Capsule, Seg };
 
+// The sim uses only + - * / and Math.sqrt (all exactly specified by IEEE 754), never
+// sin/cos/atan2/hypot, whose results can differ between browsers and would desync online play.
 const sub = (p: Vec3, q: Vec3): Vec3 => v3(p.x - q.x, p.y - q.y, p.z - q.z);
 const dot = (p: Vec3, q: Vec3) => p.x * q.x + p.y * q.y + p.z * q.z;
+const dist = (p: Vec3, q: Vec3) => Math.sqrt(dot(sub(p, q), sub(p, q)));
 const lerp = (p: Vec3, q: Vec3, t: number): Vec3 =>
   v3(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, p.z + (q.z - p.z) * t);
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
-/** fighter-local (x right, y up, z forward) -> world */
+/** Fighter-local (x right, y up, z forward) -> world. Facing +x means local right is world -z. */
 export function toWorld(f: Fighter, p: Vec3): Vec3 {
-  const fw = forward(f.yaw), rg = right(f.yaw);
-  return v3(f.pos.x + rg.x * p.x + fw.x * p.z, f.pos.y + p.y, f.pos.z + rg.z * p.x + fw.z * p.z);
+  return v3(f.pos.x + f.facing * p.z, f.pos.y + p.y, f.pos.z - f.facing * p.x);
 }
 
 /** The live blade this tick, or null if the fighter isn't in active frames. */
@@ -31,8 +33,8 @@ export function bladeSegment(f: Fighter): Seg | null {
   };
 }
 
-// Placeholder skeleton until real rigs exist. Replace with bone-attached capsules later.
-const LOCAL: Record<Zone, { a: Vec3; b: Vec3; r: number }> = {
+/** Placeholder skeleton until real rigs exist (fighter-local space). The renderer reuses it. */
+export const BODY_CAPSULES: Readonly<Record<Zone, Readonly<Capsule>>> = {
   head:  { a: v3(0, 1.65, 0),        b: v3(0, 1.65, 0),        r: 0.12 },
   torso: { a: v3(0, 1.05, 0),        b: v3(0, 1.45, 0),        r: 0.20 },
   armL:  { a: v3(-0.30, 1.40, 0.05), b: v3(-0.35, 1.00, 0.10), r: 0.07 },
@@ -45,7 +47,7 @@ export function bodyCapsules(f: Fighter): Record<Zone, Capsule> {
   const k = f.crouching ? 0.6 : 1;
   const out = {} as Record<Zone, Capsule>;
   for (const z of ZONES) {
-    const c = LOCAL[z];
+    const c = BODY_CAPSULES[z];
     out[z] = {
       a: toWorld(f, v3(c.a.x, c.a.y * k, c.a.z)),
       b: toWorld(f, v3(c.b.x, c.b.y * k, c.b.z)),
@@ -91,8 +93,6 @@ const MAX_SUBSTEPS = 16;
 
 interface Sweep { prev: Seg | null; cur: Seg }
 
-const dist = (p: Vec3, q: Vec3) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
-
 function sweepOf(f: Fighter): Sweep | null {
   const cur = bladeSegment(f);
   return cur ? { prev: f.lastBlade, cur } : null;
@@ -111,39 +111,49 @@ function sweepAt(sw: Sweep, k: number, n: number): Seg {
   return { a: lerp(sw.prev.a, sw.cur.a, t), b: lerp(sw.prev.b, sw.cur.b, t) };
 }
 
-interface Hit { attacker: Fighter; defender: Fighter; zone: Zone; clean: boolean; k: number }
+/** Things that happened this tick, for the renderer (sparks, blood, sound) and the game rules. */
+export type SimEvent =
+  | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3 }
+  | { type: 'clash'; a: number; b: number; perfect: boolean; at: Vec3 };
+
+interface Hit { attacker: Fighter; defender: Fighter; zone: Zone; clean: boolean; k: number; d2: number; at: Vec3 }
 
 /** Earliest sub-step at which att's blade touches def's body. */
-function findHit(att: Fighter, def: Fighter, sw: Sweep | null, n: number): Hit | null {
-  if (!sw || att.state.t !== 'attack' || att.state.hasHit) return null;
+function findHit(att: Fighter, def: Fighter, sw: Sweep, n: number): Hit | null {
   const caps = bodyCapsules(def);
   for (let k = 1; k <= n; k++) {
     const blade = sweepAt(sw, k, n);
-    let best: { zone: Zone; d2: number; s: number } | null = null;
+    let best: Hit | null = null;
     for (const zone of ZONES) {
       const c = caps[zone];
       const { dist2, s } = closestSegSeg(blade.a, blade.b, c.a, c.b);
       const reach = c.r + att.weapon.bladeRadius;
-      if (dist2 <= reach * reach && (!best || dist2 < best.d2)) best = { zone, d2: dist2, s };
+      if (dist2 <= reach * reach && (!best || dist2 < best.d2)) {
+        best = {
+          attacker: att, defender: def, zone, k, d2: dist2,
+          clean: s >= att.weapon.cleanHitMinS, at: lerp(blade.a, blade.b, s),
+        };
+      }
     }
-    if (best) {
-      return { attacker: att, defender: def, zone: best.zone, clean: best.s >= att.weapon.cleanHitMinS, k };
-    }
+    if (best) return best;
   }
   return null;
 }
 
-function applyHit(h: Hit): void {
+function applyHit(h: Hit, events: SimEvent[]): void {
   const { attacker: att, defender: def, zone, clean } = h;
   if (att.state.t === 'attack') att.state.hasHit = true;
   if (def.state.t === 'dead') return;
   def.wounds[zone] += att.weapon.zoneDamage[zone] * (clean ? att.weapon.cleanMultiplier : 1);
   const rule = HUMAN_BODY[zone];
-  if (def.wounds[zone] >= rule.limit) {
-    if (rule.fatal) { def.state = { t: 'dead' }; return; }
-    if (rule.effect === 'dropWeapon') def.disarmed = true;
-  }
-  def.state = { t: 'stagger', frame: 0, duration: def.weapon.staggerFrames };
+  const disabled = def.wounds[zone] >= rule.limit;
+  const fatal = disabled && rule.fatal;
+  if (disabled && rule.effect === 'dropWeapon') def.disarmed = true;
+  def.state = fatal ? { t: 'dead' } : { t: 'stagger', frame: 0, duration: def.weapon.staggerFrames };
+  const stop = fatal ? HITSTOP.kill : HITSTOP.hit;
+  att.hitstop = Math.max(att.hitstop, stop);
+  def.hitstop = Math.max(def.hitstop, stop);
+  events.push({ type: 'hit', attacker: att.id, defender: def.id, zone, clean, fatal, at: h.at });
 }
 
 /**
@@ -154,43 +164,75 @@ function applyHit(h: Hit): void {
  *  - Anything else (same kind, OR different stances) = the interceptor is left open.
  *  - Both started on the same tick = neither side earned it; both get the short recoil.
  */
-function resolveClash(a: Fighter, b: Fighter): void {
+function resolveClash(a: Fighter, b: Fighter, at: Vec3, events: SimEvent[]): void {
   if (a.state.t !== 'attack' || b.state.t !== 'attack') return;
   const sa = a.state, sb = b.state;
+  const perfect = sa.startTick !== sb.startTick &&
+    sa.move.kind !== sb.move.kind && sa.move.stance === sb.move.stance;
   if (sa.startTick === sb.startTick) {
     a.state = { t: 'stagger', frame: 0, duration: a.weapon.recoilFrames };
     b.state = { t: 'stagger', frame: 0, duration: b.weapon.recoilFrames };
-    return;
+  } else {
+    const [atk, def] = sa.startTick < sb.startTick ? [a, b] : [b, a];
+    const loser = perfect ? atk : def;
+    const winner = perfect ? def : atk;
+    loser.state = { t: 'stagger', frame: 0, duration: loser.weapon.staggerFrames };
+    winner.state = { t: 'stagger', frame: 0, duration: winner.weapon.recoilFrames };
   }
-  const [atk, def] = sa.startTick < sb.startTick ? [a, b] : [b, a];
-  const perfect = sa.move.kind !== sb.move.kind && sa.move.stance === sb.move.stance;
-  const loser = perfect ? atk : def;
-  const winner = perfect ? def : atk;
-  loser.state = { t: 'stagger', frame: 0, duration: loser.weapon.staggerFrames };
-  winner.state = { t: 'stagger', frame: 0, duration: winner.weapon.recoilFrames };
+  const stop = perfect ? HITSTOP.perfect : HITSTOP.clash;
+  a.hitstop = Math.max(a.hitstop, stop);
+  b.hitstop = Math.max(b.hitstop, stop);
+  events.push({ type: 'clash', a: a.id, b: b.id, perfect, at });
 }
 
-export type CombatEvent = 'none' | 'clash' | 'hit';
+const enemies = (a: Fighter, b: Fighter) => a.team !== b.team;
 
-export function resolveCombat(a: Fighter, b: Fighter): CombatEvent {
-  const swA = sweepOf(a), swB = sweepOf(b);
-  const n = Math.max(substeps(swA), substeps(swB));
+/**
+ * Resolve every blade this tick. Works for any number of fighters (1v1, relay, brawl).
+ * Order of operations, all within one tick's sub-steps:
+ *  1. Find the earliest blade-on-blade contact for each fighter.
+ *  2. A body hit counts only if it happened before that fighter's blade was caught.
+ *     Hits are collected, then applied together, so two hits in one tick trade (double KO).
+ *  3. Clashes resolve afterwards, earliest first, only between fighters still swinging.
+ */
+export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[]): void {
+  const sweeps = fighters.map(sweepOf);
+  const n = Math.max(1, ...sweeps.map(substeps));
 
-  // Earliest sub-step where the two blades touch, if both are live.
-  let kClash = Infinity;
-  if (swA && swB) {
-    const reach = a.weapon.bladeRadius + b.weapon.bladeRadius;
-    for (let k = 1; k <= n; k++) {
-      const pa = sweepAt(swA, k, n), pb = sweepAt(swB, k, n);
-      if (closestSegSeg(pa.a, pa.b, pb.a, pb.b).dist2 <= reach * reach) { kClash = k; break; }
+  const clashes: { i: number; j: number; k: number; at: Vec3 }[] = [];
+  const kClash = fighters.map(() => Infinity);
+  for (let i = 0; i < fighters.length; i++) {
+    for (let j = i + 1; j < fighters.length; j++) {
+      const si = sweeps[i], sj = sweeps[j];
+      if (!si || !sj || !enemies(fighters[i]!, fighters[j]!)) continue;
+      const reach = fighters[i]!.weapon.bladeRadius + fighters[j]!.weapon.bladeRadius;
+      for (let k = 1; k <= n; k++) {
+        const pa = sweepAt(si, k, n), pb = sweepAt(sj, k, n);
+        const c = closestSegSeg(pa.a, pa.b, pb.a, pb.b);
+        if (c.dist2 <= reach * reach) {
+          clashes.push({ i, j, k, at: lerp(pa.a, pa.b, c.s) });
+          kClash[i] = Math.min(kClash[i]!, k);
+          kClash[j] = Math.min(kClash[j]!, k);
+          break;
+        }
+      }
     }
   }
 
-  // A body hit only counts if it happened before the blades met. Collect first, apply second,
-  // so two hits in the same tick trade (double KO is legal).
-  const hits = [findHit(a, b, swA, n), findHit(b, a, swB, n)]
-    .filter((h): h is Hit => h !== null && h.k < kClash);
-  if (hits.length) { for (const h of hits) applyHit(h); return 'hit'; }
-  if (kClash !== Infinity) { resolveClash(a, b); return 'clash'; }
-  return 'none';
+  const hits: Hit[] = [];
+  fighters.forEach((att, i) => {
+    const sw = sweeps[i];
+    if (!sw || att.state.t !== 'attack' || att.state.hasHit) return;
+    let best: Hit | null = null; // one target per swing: the earliest, then the closest
+    for (const def of fighters) {
+      if (def === att || !enemies(att, def) || def.state.t === 'dead') continue;
+      const h = findHit(att, def, sw, n);
+      if (h && (!best || h.k < best.k || (h.k === best.k && h.d2 < best.d2))) best = h;
+    }
+    if (best && best.k < kClash[i]!) hits.push(best);
+  });
+  for (const h of hits) applyHit(h, events);
+
+  clashes.sort((p, q) => p.k - q.k);
+  for (const c of clashes) resolveClash(fighters[c.i]!, fighters[c.j]!, c.at, events);
 }

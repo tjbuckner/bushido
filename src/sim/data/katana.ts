@@ -5,7 +5,7 @@ const BLADE_LEN = 0.75; // ~29.5in blade
 
 /** Build a blade pose from a hand position and a (non-normalised) direction. */
 function key(bx: number, by: number, bz: number, dx: number, dy: number, dz: number): BladeKey {
-  const l = Math.hypot(dx, dy, dz) || 1;
+  const l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
   return {
     base: v3(bx, by, bz),
     tip: v3(bx + (dx / l) * BLADE_LEN, by + (dy / l) * BLADE_LEN, bz + (dz / l) * BLADE_LEN),
@@ -39,6 +39,7 @@ export const KATANA: WeaponDef = {
   cleanMultiplier: 2,
   zoneDamage: { head: 1, torso: 1, armL: 1, armR: 1, legL: 1, legR: 1 },
   walkSpeed: 2.2,
+  runSpeed: 5.5,
   crouchSpeedMul: 0.5,
   staggerFrames: 40,
   recoilFrames: 14,
