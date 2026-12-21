@@ -1,11 +1,14 @@
 {
-  "name": "bushido-sim",
+  "name": "bushido",
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",
     "smoke": "tsx tests/smoke.ts",
-    "dev": "vite"
+    "check": "tsc --noEmit && tsx tests/smoke.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
