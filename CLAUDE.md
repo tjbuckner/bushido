@@ -12,7 +12,8 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 ## Commands (PowerShell-friendly)
 - `npm run dev`: Vite dev server (`--host`, so other devices on the LAN can open it)
 - `npm run check`: typecheck + smoke + bot-vs-bot + round-flow tests. Run before every commit.
-- `npm run build`: typecheck + static build to `dist/` (pages: `index.html`, `characters.html`)
+- `npm run build`: typecheck + static build to `dist/` (pages: `index.html`, `characters.html`, `mockups.html`)
+- `npm run experiment [-- rounds]`: bot-vs-bot under each rule variant in `scripts/experiment.ts`; writes `logs/*.csv|json` (gitignored)
 - Deploy: push to `main` → GitHub Actions → https://tjbuckner.github.io/bushido/
   (`BASE_PATH` env sets Vite's `base`; a custom domain later means `BASE_PATH=/`)
 
@@ -26,12 +27,19 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - `src/render`: Babylon.js. `puppet.ts` rigid-segment fighters posed by IK, `characters.ts` /
   `weapons.ts` looks, `ps1.ts` the PS1 effect. Import Babylon by deep path
   (`@babylonjs/core/Meshes/meshBuilder`), never the package root: the root pulls in all of it (5x bigger).
-- `src/viewer`: character viewer page.
+- `src/render/stages.ts`: stages (dojo, bamboo, snow, grass) with their own env; scenery may react to blades.
+- `src/render/anim.ts`: presentation-only poses (idle, victory). Never feeds the sim.
+- `src/viewer`: character viewer page. `src/mockups`: screen mockups (`?view=`), PNGs in `public/mockups/`.
 
 ## Dev URLs (game page)
 - `?mode=botbot&a=5&b=9&speed=2&hitboxes=1` bot vs bot; `?mode=bot&blind=1` blind prototype
 - `&seed=3&until=kill&after=12` fast-forward to just after the first kill (repeatable)
 - Headless screenshots: Chrome `--headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --screenshot=...` against `vite preview`
+
+## Babylon gotchas
+- Deep imports drop side effects: e.g. `import '@babylonjs/core/Meshes/instancedMesh'` before `createInstance()`.
+- Portraits/thumbnails: bake PNGs with headless Chrome screenshots of `mockups.html?view=portrait&c=<id>` at 512px
+  (headless windows have a minimum width; off-camera render-target captures are unreliable).
 
 ## Tools
 - Blender 5.3: `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` (run headless with `--background --python`).
@@ -46,6 +54,8 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - Nothing may favour a fighter by index (step order, tie-breaks). The smoke test checks index and
   left/right mirror symmetry.
 - The sim supports N fighters on teams (1v1, relay 2v2, brawl). No friendly fire.
+- Design switches live in `world.rules` (`Ruleset` in rules.ts), never as globals, so experiments and
+  online peers agree. Decide them with `npm run experiment` data, not guesses.
 - Weapons are data. New mechanics become generic data flags, never per-weapon combat code.
 - Hit detection is custom (swept blade segment vs body capsules), not a physics engine.
 - The renderer only reads world state; it never mutates the sim.
