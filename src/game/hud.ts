@@ -70,12 +70,13 @@ export class Hud {
       const pips = m.firstTo > 9
         ? `<span>${s.wins} wins</span>`                       // endless (bot vs bot) matches
         : Array.from({ length: m.firstTo }, (_, k) => `<span class="pip${k < s.wins ? ' on' : ''}"></span>`).join('');
-      const accent = Object.values(s.look.costumes[s.costume]!.colors)[0] ?? '#888';
+      const costume = s.look.costumes[0]!;
+      const accent = s.costume > 0 ? '#4a5a7a' : Object.values(costume.colors)[0] ?? '#888';
       const html = `
         <div class="portrait" style="background:${accent}">${initials(s)}</div>
         <div class="meta">
           <div class="pname">${s.name}</div>
-          <div class="cname">${s.look.name.replace(/^The /, '')} · ${s.look.costumes[s.costume]!.name}</div>
+          <div class="cname">${s.look.name.replace(/^The /, '')} · ${costume.name}${s.costume > 0 ? ' (alt)' : ''}</div>
           <div class="pips">${pips}</div>
           ${f.disarmed ? '<div class="status">DISARMED</div>' : ''}
         </div>

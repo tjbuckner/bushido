@@ -300,7 +300,8 @@ def musashi(atlas, c):
     return parts, skin
 
 
-BUILDERS = {'musashi': (musashi, MUSASHI_COSTUMES)}
+# One costume per character for now; the Bodyguard (1) and Wild Farmer (2) are shelved, not deleted.
+BUILDERS = {'musashi': (musashi, {0: MUSASHI_COSTUMES[0]})}
 
 
 def build(cid, out_dir):

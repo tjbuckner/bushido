@@ -56,11 +56,9 @@ export const MUSASHI: CharacterLook = {
   blurb: 'Unkempt, unbeaten ronin. The all-rounder: balanced reach and speed, the best parry ' +
     'timing, and a short sword at his hip he can throw without losing his katana.',
   scale: 1.0, weapon: KATANA_LOOK,
-  models: { 0: 'models/musashi-0.glb', 1: 'models/musashi-1.glb', 2: 'models/musashi-2.glb' },
+  models: { 0: 'models/musashi-0.glb' },
   costumes: [
     { name: 'Wanderer', colors: { top: '#6b5a45', legs: '#45444c', sash: '#2a221c', feet: '#8a7550', hair: '#17130f' }, flags: { hakama: true } },
-    { name: 'The Bodyguard', colors: { top: '#56606b', legs: '#56606b', sash: '#262626', feet: '#7d6a48', hair: '#1c1a18', crest: '#e8e2d0' }, flags: { robe: true, crest: true } },
-    { name: 'The Wild Farmer', colors: { top: '#a39070', legs: '#c4936a', sash: '#6d5a3a', feet: '#7d6a48', hair: '#120f0c', band: '#c8b27a' }, flags: { bareLegs: true, band: true } },
   ],
   dress(d, c) {
     const f = c.flags ?? {};
@@ -90,7 +88,6 @@ export const TOMOE: CharacterLook = {
   scale: 0.97, weapon: NAGINATA_LOOK,
   costumes: [
     { name: 'Crimson', colors: { armor: '#8c1c1c', trim: '#c9a144', cloth: '#d9d2c3' } },
-    { name: 'Indigo', colors: { armor: '#23305a', trim: '#b8b8c0', cloth: '#3b3b44' } },
   ],
   dress(d, c) {
     const red = col(c, 'armor'), gold = col(c, 'trim'), cloth = col(c, 'cloth'), hair = '#121014';
@@ -120,7 +117,6 @@ export const BENKEI: CharacterLook = {
   scale: 1.13, weapon: KANABO_LOOK,
   costumes: [
     { name: 'Mountain Monk', colors: { robe: '#1c1b21', cowl: '#e6e1d5', kesa: '#9a5b22' } },
-    { name: 'Temple Guard', colors: { robe: '#4a2f1f', cowl: '#2a2a30', kesa: '#c9a144' } },
   ],
   dress(d, c) {
     const robe = col(c, 'robe'), cowl = col(c, 'cowl');
@@ -146,7 +142,6 @@ export const WANDERER: CharacterLook = {
   scale: 0.95, weapon: CANE_SWORD_LOOK,
   costumes: [
     { name: 'Road-worn', colors: { robe: '#4b586a', wrap: '#d4cdb9' } },
-    { name: 'Gambler\'s Den', colors: { robe: '#6a3d34', wrap: '#2c2c2c' } },
   ],
   dress(d, c) {
     const robe = col(c, 'robe');
@@ -163,7 +158,6 @@ export const OUTLAW: CharacterLook = {
   scale: 1.0, weapon: REVOLVER_LOOK,
   costumes: [
     { name: 'Dust', colors: { coat: '#8a6b47', hat: '#4e3a29', scarf: '#9e2a2b', pants: '#3b4a63' } },
-    { name: 'Midnight', colors: { coat: '#2a2a2e', hat: '#151515', scarf: '#c9c2b0', pants: '#4a3a2a' } },
   ],
   dress(d, c) {
     const coat = col(c, 'coat'), hat = col(c, 'hat');
@@ -192,7 +186,6 @@ export const EXILE: CharacterLook = {
     'tosses things at enemies on a cooldown.',
   scale: 1.02, weapon: KATANA_LOOK,
   costumes: [
-    { name: 'Mourning Black', colors: { top: '#1d1c21', legs: '#3c3b42', mon: '#e8e2d0', hat: '#b49a5e', cart: '#5a3b24' } },
     { name: 'Road Hat', colors: { top: '#2f3a34', legs: '#2b2b2b', mon: '#d6cfb8', hat: '#c4a868', cart: '#4a3424' }, flags: { kasa: true } },
   ],
   dress(d, c) {
@@ -227,7 +220,6 @@ export const SNOW: CharacterLook = {
   scale: 0.94, weapon: PARASOL_SWORD_LOOK,
   costumes: [
     { name: 'Winter White', colors: { kimono: '#dedad2', obi: '#2b2633', collar: '#9e1b25', canopy: '#a3202b', rib: '#e8e2d0' } },
-    { name: 'Night Indigo', colors: { kimono: '#27304a', obi: '#a3202b', collar: '#dedad2', canopy: '#e3ded2', rib: '#27304a' } },
   ],
   dress(d, c) {
     const kimono = col(c, 'kimono'), hair = '#0f0d10';
@@ -252,7 +244,6 @@ export const WARLORD: CharacterLook = {
   scale: 1.06, weapon: YUMI_LOOK,
   costumes: [
     { name: 'Black Lacquer', colors: { armor: '#1e1d22', lace: '#6b1d24', trim: '#b08d3c', under: '#3a3530' } },
-    { name: 'Betrayed', colors: { armor: '#2b2620', lace: '#3a4a5a', trim: '#8c8270', under: '#4a4038' }, flags: { arrows: true } },
   ],
   dress(d, c) {
     const f = c.flags ?? {};

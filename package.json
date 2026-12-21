@@ -14,6 +14,7 @@
     "rollback": "tsx tests/rollback.ts",
     "online-e2e": "tsx scripts/online-e2e.ts",
     "models": "tsx scripts/models.ts",
+    "lookdev": "tsx scripts/lookdev.ts",
     "check": "tsc --noEmit && tsx tests/smoke.ts && tsx tests/bots.ts && tsx tests/match.ts && tsx tests/rollback.ts"
   },
   "devDependencies": {

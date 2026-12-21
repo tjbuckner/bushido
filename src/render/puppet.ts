@@ -101,6 +101,18 @@ export function modelUrl(look: CharacterLook, costume: number): string | undefin
   return path ? `${import.meta.env.BASE_URL}${path}` : undefined;
 }
 
+/** Player 2's colours in a mirror match: the same model under a cool tint. */
+const alts = new WeakMap<StandardMaterial, StandardMaterial>();
+function altMaterial(base: StandardMaterial): StandardMaterial {
+  let m = alts.get(base);
+  if (!m) {
+    m = base.clone(`${base.name}-alt`);
+    m.diffuseColor = new Color3(0.62, 0.72, 1.0);
+    alts.set(base, m);
+  }
+  return m;
+}
+
 let shadowMat: StandardMaterial | null = null;
 function shadowMaterial(scene: Scene): StandardMaterial {
   if (shadowMat && shadowMat.getScene() === scene) return shadowMat;
@@ -131,7 +143,7 @@ export class Puppet {
   readonly bones: Record<Bone, TransformNode>;
   readonly meshes: Mesh[];
 
-  constructor(scene: Scene, readonly look: CharacterLook, readonly costume: Costume = look.costumes[0]!) {
+  constructor(scene: Scene, readonly look: CharacterLook, readonly costume: Costume = look.costumes[0]!, alt = false) {
     this.root = new TransformNode(`fighter-${look.id}`, scene);
     this.model = new TransformNode('model', scene);
     this.model.parent = this.root;
@@ -149,12 +161,14 @@ export class Puppet {
     if (tpl) {
       // Blender model: clone each part onto its bone (geometry is shared with the template).
       this.meshes = [];
+      const mat = alt ? altMaterial(tpl.material) : tpl.material;
       for (const [name, mesh] of tpl.parts) {
         const bone = bones[name as Bone];
         if (!bone) continue;
         const m = mesh.clone(`${look.id}-${name}`, bone)!;
         m.position.setAll(0); m.rotationQuaternion = null; m.rotation.setAll(0); m.scaling.setAll(1);
         m.setEnabled(true);
+        m.material = mat;
         this.meshes.push(m);
       }
     } else {

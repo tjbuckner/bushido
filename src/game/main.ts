@@ -63,7 +63,7 @@ hud.visible = false;
 
 type Mode = 'bot' | 'local' | 'botbot' | 'online';
 const settings = {
-  p1Costume: 0, p2Costume: 1, botLevel: 5, levelA: 5, levelB: 7,
+  botLevel: 5, levelA: 5, levelB: 7,
   blind: false, speed: 1, hitboxes: false,
   seed: null as number | null,           // fixed seed for repeatable bot matches (dev)
   stage: 'dojo' as StageId,
@@ -112,11 +112,6 @@ function renderMenu(): void {
 
   const opts = document.getElementById('opts')!;
   opts.replaceChildren();
-  const costumes = MUSASHI.costumes;
-  opts.appendChild(el('label', 'P1 costume'));
-  stepper(opts, settings.p1Costume, 0, costumes.length - 1, (v) => { settings.p1Costume = v; }, (v) => costumes[v]!.name);
-  opts.appendChild(el('label', 'P2 costume'));
-  stepper(opts, settings.p2Costume, 0, costumes.length - 1, (v) => { settings.p2Costume = v; }, (v) => costumes[v]!.name);
   opts.appendChild(el('label', 'CPU level'));
   stepper(opts, settings.botLevel, 1, 9, (v) => { settings.botLevel = v; });
   opts.appendChild(el('label', 'Blind prototype'));
@@ -162,7 +157,7 @@ function buildViews(m: Match): void {
   views = m.sides.map((s, i) => {
     const f = m.world.fighters[i]!;
     return {
-      puppet: new Puppet(scene, s.look, s.look.costumes[s.costume]), hitboxes: new HitboxOverlay(scene),
+      puppet: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), hitboxes: new HitboxOverlay(scene),
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
       vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false,
     };
@@ -174,8 +169,7 @@ function start(m: Mode): void {
   if (net) leaveOnline();
   mode = m;
   const look = MUSASHI;
-  let c1 = settings.p1Costume, c2 = settings.p2Costume;
-  if (c1 === c2) c2 = (c2 + 1) % look.costumes.length;          // mirror match: always tell them apart
+  const c1 = 0, c2 = 1;                                          // mirror match: player 2 gets the alt palette
   const human = (slot: number, name: string): Side => ({ name, look, costume: slot === 0 ? c1 : c2, control: { kind: 'human', slot }, wins: 0 });
   const bot = (level: number, costume: number, name = `CPU Lv${level}`): Side => ({ name, look, costume, control: { kind: 'bot', level }, wins: 0 });
   const sides: [Side, Side] =
@@ -277,7 +271,7 @@ async function joinRoom(raw: string): Promise<void> {
   try {
     const link = await Link.join(code);
     wireLink(link, 1);
-    link.send({ k: 'hello', name: 'P2', costume: settings.p1Costume });
+    link.send({ k: 'hello', name: 'P2', costume: 0 });
     online = { s: 'lobby', code, guestCostume: null };
   } catch (e) { online = { s: 'idle', error: (e as Error).message }; }
   renderMenu();
@@ -285,9 +279,9 @@ async function joinRoom(raw: string): Promise<void> {
 
 function hostStart(): void {
   if (!net || online.s !== 'lobby') return;
-  let guest = online.guestCostume ?? 1;
-  if (guest === settings.p1Costume) guest = (guest + 1) % MUSASHI.costumes.length;
-  const s: StartSettings = { seed: (Date.now() % 100000) + 1, stage: settings.stage, rules: { ...settings.rules }, costumes: [settings.p1Costume, guest], firstTo: 5 };
+  let guest: number;
+  guest = 1;                                                    // same character: the guest gets the alt palette
+  const s: StartSettings = { seed: (Date.now() % 100000) + 1, stage: settings.stage, rules: { ...settings.rules }, costumes: [0, guest], firstTo: 5 };
   net.link.send({ k: 'start', s });
   startOnline(s, 0);
 }
