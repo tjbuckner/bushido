@@ -36,6 +36,18 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - `&seed=3&until=kill&after=12` fast-forward to just after the first kill (repeatable)
 - Headless screenshots: Chrome `--headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --screenshot=...` against `vite preview`
 
+## Online
+- `src/net/rollback.ts`: GGPO-style rollback (input delay 2, max rollback 10, time sync, redundant inputs,
+  desync hashes every 60 confirmed frames). Anything the match does must be deterministic and live in
+  `Match.step` (e.g. rematch is decided there from synced inputs). `Match.snapshot()/restore()` must
+  capture every field that changes, including the round log.
+- `src/net/link.ts`: PeerJS rooms; a 4-letter code is the host's peer id. No TURN relay yet: if a player
+  can't connect, the next step is a Cloudflare Worker for signalling + Cloudflare/metered TURN.
+- Tests: `npm run rollback` (simulated bad networks must match an offline replay);
+  `npx tsx scripts/online-e2e.ts` with `vite preview --port 4175` running (two real browsers, bots over PeerJS).
+- Dev URLs: `?host=ABCD` (fixed room, auto-start), `?room=ABCD` (join), `&netbot=7` (a bot plays for you).
+- Effects only fire for freshly simulated frames (`onStep(f, resim)`), never during re-simulation.
+
 ## Babylon gotchas
 - Deep imports drop side effects: e.g. `import '@babylonjs/core/Meshes/instancedMesh'` before `createInstance()`.
 - Portraits/thumbnails: bake PNGs with headless Chrome screenshots of `mockups.html?view=portrait&c=<id>` at 512px
