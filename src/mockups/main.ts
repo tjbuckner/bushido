@@ -139,19 +139,26 @@ async function compose(id: string): Promise<void> {
       stage = setStage('bamboo');
       place(EXILE, 1, -0.4, 0, RIGHT - 0.5, 'low');
       look([0.6, 1.1, -4.6], [-0.3, 1.25, 0]);
-      canvas.style.filter = 'grayscale(1) contrast(1.4) brightness(.9)';
+      canvas.style.filter = 'grayscale(1) contrast(1.45) brightness(.88)';
       ui.innerHTML = `
-        ${grain()}
+        ${grain()}${roughFilter()}
         <div style="position:absolute;left:0;right:0;top:0;height:9%;background:#000"></div>
         <div style="position:absolute;left:0;right:0;bottom:0;height:9%;background:#000"></div>
         <div style="position:absolute;left:5%;top:13%;font-family:'Cormorant Garamond',serif;font-weight:700;letter-spacing:.5em;font-size:13px;color:#e9e3d2">A TJ BUCKNER PICTURE</div>
-        <div class="jp" style="position:absolute;right:6%;top:11%;writing-mode:vertical-rl;font-weight:800;font-size:clamp(60px,10vw,150px);line-height:1;color:#c8141c;text-shadow:0 0 18px rgba(0,0,0,.6)">チャンバラ</div>
-        <div class="jp" style="position:absolute;right:calc(6% + clamp(66px,10.5vw,158px));top:13%;writing-mode:vertical-rl;font-weight:700;font-size:clamp(20px,2.6vw,36px);color:#efe9da;letter-spacing:.2em">クラッシュ</div>
-        <div style="position:absolute;left:5%;bottom:15%;font-family:'Cormorant Garamond',serif;color:#efe9da">
-          <div style="font-size:clamp(30px,5vw,64px);font-weight:700;letter-spacing:.14em;line-height:1">CHANBARA CLASH</div>
-          <div style="margin-top:22px;display:grid;gap:6px;font-size:clamp(16px,1.9vw,22px);letter-spacing:.35em">
-            <div><span style="color:#c8141c">▶ </span>VERSUS</div><div style="opacity:.75">&nbsp;&nbsp; PRACTICE</div>
-            <div style="opacity:.75">&nbsp;&nbsp; ONLINE</div><div style="opacity:.75">&nbsp;&nbsp; OPTIONS</div>
+        <div class="jp" style="position:absolute;left:5%;top:17%;font-family:'Shippori Mincho B1',serif;font-weight:700;letter-spacing:.6em;font-size:12px;color:#bdb6a4">作品</div>
+        <div style="position:absolute;right:5%;top:10%;display:flex;gap:4px;align-items:flex-start">
+          <div style="writing-mode:vertical-rl;white-space:nowrap;font-family:'Yuji Boku',serif;font-size:clamp(52px,9vw,118px);line-height:.95;color:#c8141c;text-shadow:0 0 16px rgba(0,0,0,.6);filter:url(#rough)">チャンバラ</div>
+          <div style="writing-mode:vertical-rl;font-family:'Yuji Syuku',serif;font-size:clamp(20px,2.6vw,36px);color:#efe9da;letter-spacing:.25em;margin-top:8px">クラッシュ</div>
+        </div>
+        ${hanko('剣', 'left:calc(5% + 290px)', 'top:11%')}
+        <div style="position:absolute;left:5%;bottom:15%;color:#efe9da">
+          <div style="font-family:'Cormorant Garamond',serif;font-size:clamp(30px,5vw,64px);font-weight:700;letter-spacing:.14em;line-height:1">CHANBARA CLASH</div>
+          <div style="font-family:'Cormorant Garamond',serif;font-style:italic;font-size:15px;letter-spacing:.2em;color:#bdb6a4;margin-top:6px">one cut is all it takes</div>
+          <div style="margin-top:22px;display:grid;gap:7px;font-size:clamp(15px,1.8vw,21px)">
+            ${[['VERSUS', '対戦'], ['ONLINE', '通信対戦'], ['PRACTICE', '稽古'], ['OPTIONS', '設定']].map(([en, jp], i) => `
+              <div style="display:flex;gap:16px;align-items:baseline;${i ? 'opacity:.7' : ''}"><span style="width:14px;color:#c8141c">${i ? '' : '▶'}</span>
+                <span style="font-family:'Cormorant Garamond',serif;font-weight:700;letter-spacing:.35em;width:9.5em">${en}</span>
+                <span style="font-family:'Shippori Mincho B1',serif;font-weight:700;letter-spacing:.2em;font-size:.8em;color:#bdb6a4">${jp}</span></div>`).join('')}
           </div>
         </div>
         ${scratches()}`;
@@ -171,7 +178,7 @@ async function compose(id: string): Promise<void> {
         pm.emissiveTexture = new Texture(portraits[i === 0 ? 0 : 2]!, scene, true, true, Texture.NEAREST_SAMPLINGMODE);
         pm.emissiveColor = Color3.FromHexString(tint).scale(1.2);
         pm.disableLighting = true;
-        pm.alpha = 0.55;
+        pm.alpha = 0.5;
         plane.material = pm;
         const ped = MeshBuilder.CreateCylinder('pedestal', { height: 0.06, diameter: 1.4, tessellation: 16 }, scene);
         ped.position.set(side * 1.45, 0.03, 0);
@@ -189,15 +196,21 @@ async function compose(id: string): Promise<void> {
           ${i === 0 ? '<span style="position:absolute;left:-3px;top:-18px;background:var(--p1);padding:0 5px;font:bold 11px Anton,sans-serif;letter-spacing:.1em">1P</span>' : ''}
           ${i === 2 ? '<span style="position:absolute;right:-3px;top:-18px;background:var(--p2);padding:0 5px;font:bold 11px Anton,sans-serif;letter-spacing:.1em">2P</span>' : ''}
         </div>`).join('') + `<div style="width:clamp(54px,7.5vw,92px);aspect-ratio:1;border:3px solid #3a352d;background:#151418;display:grid;place-items:center;font:clamp(24px,3vw,40px) Anton,sans-serif;color:#6a645a">?</div>`;
+      // Street Fighter-style two-level name: brushed Japanese over a jagged, roughened English wordmark.
       const plate = (l: CharacterLook, c: number, align: 'left' | 'right', color: string) => `
-        <div style="position:absolute;${align}:3%;bottom:24%;text-align:${align};text-shadow:0 3px 0 #000">
-          <div class="jp" style="color:${color};font-weight:800;font-size:clamp(16px,2vw,26px)">${KATAKANA[l.id]}</div>
-          <div style="font-family:Anton,sans-serif;font-size:clamp(30px,5vw,64px);letter-spacing:.04em;line-height:1">${l.name.replace(/^The /, '').toUpperCase()}</div>
-          <div style="color:#cfc6ad;letter-spacing:.12em;font-size:12px;margin-top:4px">${l.weapon.name.toUpperCase()} · ◀ COSTUME ${c + 1}/${l.costumes.length}: ${l.costumes[c]!.name.toUpperCase()} ▶</div>
+        <div style="position:absolute;${align}:3%;bottom:23%;text-align:${align}">
+          <div style="font-family:'Yuji Boku',serif;color:${color};font-size:clamp(22px,3vw,40px);line-height:1;text-shadow:0 3px 0 #000;filter:url(#rough)">${KATAKANA[l.id]}</div>
+          <div style="font-family:Anton,sans-serif;font-size:clamp(34px,5.6vw,74px);letter-spacing:.02em;line-height:.95;transform:skewX(-8deg);
+            background:linear-gradient(#ffffff,#e9dfc4 55%,#9a8a66);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-stroke:2px #0d0a08;filter:url(#rough) drop-shadow(0 4px 0 #000)">${l.name.replace(/^The /, '').toUpperCase()}</div>
+          <div style="color:#cfc6ad;letter-spacing:.12em;font-size:12px;margin-top:6px;text-shadow:0 2px 0 #000">${l.weapon.name.toUpperCase()} · ◀ COSTUME ${c + 1}/${l.costumes.length}: ${l.costumes[c]!.name.toUpperCase()} ▶</div>
         </div>`;
-      ui.innerHTML = `
-        <div style="position:absolute;left:0;right:0;top:4%;text-align:center;font-family:Anton,sans-serif;letter-spacing:.3em;font-size:clamp(18px,2.6vw,32px);text-shadow:0 3px 0 #000">CHOOSE YOUR SAMURAI</div>
-        <div style="position:absolute;left:50%;top:10%;transform:translateX(-50%);font-family:Anton,sans-serif;font-size:clamp(36px,5vw,64px);color:#f0c64e;text-shadow:0 3px 0 #000">27</div>
+      ui.innerHTML = `${roughFilter()}
+        <div style="position:absolute;left:0;right:0;top:3.5%;text-align:center">
+          <div style="font-family:Anton,sans-serif;letter-spacing:.3em;font-size:clamp(18px,2.6vw,32px);text-shadow:0 3px 0 #000">CHOOSE YOUR SAMURAI</div>
+          <div style="font-family:'Yuji Syuku',serif;color:#c8141c;font-size:clamp(14px,1.6vw,20px);letter-spacing:.5em;margin-top:2px">侍を選べ</div>
+        </div>
+        <div style="position:absolute;left:50%;top:15%;transform:translateX(-50%);font-family:Anton,sans-serif;font-size:clamp(36px,5vw,64px);color:#f0c64e;text-shadow:0 3px 0 #000">27</div>
+        <div style="position:absolute;left:50%;top:40%;transform:translate(-50%,-50%) rotate(-8deg);font-family:'Yuji Boku',serif;font-size:clamp(60px,9vw,120px);color:#f3ecdc;text-shadow:0 4px 0 #000,0 0 22px rgba(200,20,28,.7);filter:url(#rough)">VS</div>
         ${plate(MUSASHI, 0, 'left', 'var(--p1)')}${plate(SNOW, 0, 'right', '#6fa0ff')}
         <div style="position:absolute;left:0;right:0;bottom:5%;display:flex;gap:10px;justify-content:center">${tiles}</div>`;
       break;
@@ -241,41 +254,55 @@ async function compose(id: string): Promise<void> {
       }
       look([0.4, 1.3, -4.6], [0.4, 1.0, 0]);
       const seg = (k: number) => {
-        if (k === 0 || k === 8) return `<span class="jp" style="width:30px;height:30px;display:grid;place-items:center;border:2px solid ${k === 8 ? '#f0c64e' : '#6a645a'};background:#120f0e;font-weight:800;color:${k === 8 ? '#f0c64e' : '#8a8270'}">終</span>`;
+        if (k === 0 || k === 8) return `<span style="width:30px;height:30px;display:grid;place-items:center;border:2px solid ${k === 8 ? '#f0c64e' : '#6a645a'};background:#120f0e;font-family:'Yuji Boku',serif;color:${k === 8 ? '#f0c64e' : '#8a8270'}">終</span>`;
         const cur = k === 5;
         const won = k > 4 && k <= 5;
         return `<span style="position:relative;width:${k === 4 ? 16 : 34}px;height:${k === 4 ? 16 : 12}px;${k === 4 ? 'transform:rotate(45deg);' : 'transform:skewX(-14deg);'}background:${won || cur ? 'var(--p1)' : '#2c2924'};border:1px solid #000">${cur ? '<span style="position:absolute;left:50%;top:-24px;transform:translateX(-50%) skewX(14deg);font:12px Anton,sans-serif;color:var(--p1)">1P▼</span>' : ''}</span>`;
       };
-      ui.innerHTML = `
+      // Streets of Rage-style "GO" sign: a fat hand-painted arrow that flashes, here with 走れ (run!).
+      const arrow = `
+        <svg viewBox="0 0 420 200" style="width:clamp(220px,32vw,420px);overflow:visible;filter:drop-shadow(0 7px 0 #000)">
+          <polygon points="10,52 250,52 250,8 410,100 250,192 250,148 10,148" fill="#1a0804" transform="translate(6,6)"/>
+          <polygon points="10,52 250,52 250,8 410,100 250,192 250,148 10,148" fill="#d42a1c" stroke="#fff3c4" stroke-width="10" stroke-linejoin="round"/>
+          <polygon points="24,64 244,64 244,30 384,100" fill="rgba(255,255,255,.18)"/>
+          <text x="150" y="128" text-anchor="middle" font-family="Anton,sans-serif" font-size="92" letter-spacing="4" fill="#fff3c4" stroke="#1a0804" stroke-width="6" paint-order="stroke" font-style="italic">RUN!</text>
+        </svg>`;
+      ui.innerHTML = `${roughFilter()}
         ${card('left', 'P1 · TJ', 'Musashi · Wanderer', '#6b5a45')}${card('right', 'P2 · CPU Lv7', 'Musashi · The Bodyguard', '#56606b')}
         <div style="position:absolute;left:50%;top:5%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;background:rgba(10,9,8,.75);padding:8px 14px;border:1px solid #2a2722">${Array.from({ length: 9 }, (_, k) => seg(k)).join('')}</div>
         <div style="position:absolute;left:50%;top:13%;transform:translateX(-50%);color:#cfc6ad;font-size:12px;letter-spacing:.2em;text-shadow:0 2px 0 #000">SCREEN 2 OF 4 · RIGHT OF WAY: 1P</div>
-        <div class="blink" style="position:absolute;right:6%;top:34%;text-align:right;transform:skewX(-10deg)">
-          <div style="font-family:Anton,sans-serif;font-size:clamp(56px,10vw,130px);line-height:.9;letter-spacing:.04em;background:linear-gradient(#fff6c0,#f0c64e 50%,#c06a14);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-stroke:3px #1b0e04;filter:drop-shadow(0 6px 0 #000)">RUN!</div>
-          <div style="font-family:Anton,sans-serif;font-size:clamp(34px,6vw,80px);color:#f0c64e;-webkit-text-stroke:2px #1b0e04;letter-spacing:-.05em;filter:drop-shadow(0 5px 0 #000)">▶▶▶</div>
+        <div class="blink" style="position:absolute;right:3%;top:30%;text-align:center">
+          ${arrow}
+          <div style="font-family:'Yuji Boku',serif;font-size:clamp(30px,4.4vw,58px);color:#fff3c4;margin-top:-6px;text-shadow:0 4px 0 #1a0804,0 0 12px rgba(212,42,28,.8);filter:url(#rough)">走れ！</div>
         </div>`;
       break;
     }
 
     case 'the-end': {
+      // The back of the set: we're behind the director's chair and the camera, looking at the lit
+      // set where the winner holds the final pose. The director is an archetype (bucket hat, dark
+      // glasses), not a real person; each end of the tug map could have its own.
       buildFilmSet(scene);
-      applyEnv(scene, { clear: '#0c0a0b', fogStart: 6, fogEnd: 18, hemi: 0.55, sun: 0.75, ground: '#2b211b' }, S);
-      place(MUSASHI, 0, 0, -0.2, CAMERA + 0.35, 'mid', 'victory');
-      look([0, 1.25, -4.3], [0, 1.25, 0]);
-      canvas.style.filter = 'sepia(.35) contrast(1.1)';
+      buildDirector(scene, -0.35, -3.0);
+      applyEnv(scene, { clear: '#07060a', fogStart: 7, fogEnd: 20, hemi: 0.35, sun: 0.9, ground: '#2b211b' }, S);
+      place(MUSASHI, 0, 0.2, 0, CAMERA + 0.3, 'mid', 'victory');
+      look([0.9, 1.55, -5.6], [0.1, 1.1, 0]);
+      canvas.style.filter = 'sepia(.3) contrast(1.12)';
       ui.innerHTML = `
-        ${grain()}
+        ${grain()}${roughFilter()}
         <div style="position:absolute;left:0;right:0;top:0;height:10%;background:#000"></div>
         <div style="position:absolute;left:0;right:0;bottom:0;height:10%;background:#000"></div>
-        <div style="position:absolute;left:0;right:0;top:20%;text-align:center">
+        <div style="position:absolute;left:0;right:0;top:15%;text-align:center">
           <div style="position:relative;display:inline-block">
-            <div style="font-family:'Cormorant Garamond',serif;font-weight:700;font-size:clamp(64px,12vw,170px);letter-spacing:.12em;color:#f3ecdc;text-shadow:0 4px 0 #000,0 0 30px rgba(0,0,0,.7)">THE END</div>
-            <div class="jp" style="position:absolute;left:6%;top:42%;font-weight:800;font-size:clamp(44px,8vw,116px);color:#c8141c;opacity:.88;transform:rotate(-7deg);white-space:nowrap;mix-blend-mode:screen;text-shadow:0 0 10px rgba(200,20,28,.4)">ジ・エンド</div>
-            <div class="jp" style="position:absolute;right:-9%;top:-10%;width:clamp(56px,8vw,104px);aspect-ratio:1;border-radius:50%;border:4px solid #c8141c;color:#c8141c;display:grid;place-items:center;font-weight:800;font-size:clamp(30px,4.6vw,60px);transform:rotate(12deg);background:rgba(243,236,220,.08)">終</div>
+            <div style="font-family:'Cormorant Garamond',serif;font-weight:700;font-size:clamp(56px,10vw,150px);letter-spacing:.12em;color:#f3ecdc;text-shadow:0 4px 0 #000,0 0 30px rgba(0,0,0,.7)">THE END</div>
+            <div style="position:absolute;left:4%;top:40%;font-family:'Yuji Boku',serif;font-size:clamp(40px,7vw,104px);color:#d8141c;transform:rotate(-7deg);white-space:nowrap;text-shadow:0 3px 0 #2a0204;filter:url(#rough)">ジ・エンド</div>
+            ${hanko('終', 'right:-10%', 'top:-12%')}
           </div>
         </div>
-        <div style="position:absolute;left:0;right:0;bottom:14%;text-align:center;font-family:'Cormorant Garamond',serif;font-weight:700;letter-spacing:.35em;font-size:clamp(14px,1.8vw,22px);color:#e9e3d2;text-shadow:0 2px 0 #000">MIYAMOTO MUSASHI WINS · 5 – 3</div>
-        <div class="blink" style="position:absolute;left:0;right:0;bottom:4%;text-align:center;letter-spacing:.3em;font-size:12px;color:#cfc6ad">PRESS START · REMATCH</div>
+        <div style="position:absolute;left:4%;bottom:14%;font-family:'Yuji Boku',serif;font-size:clamp(24px,3vw,40px);color:#f3ecdc;text-shadow:0 3px 0 #000;filter:url(#rough)">「カット！」</div>
+        <div style="position:absolute;left:4%;bottom:11%;font-family:'Cormorant Garamond',serif;font-style:italic;color:#cfc6ad;letter-spacing:.15em;font-size:13px">"Cut! Print it." · the Emperor of the set</div>
+        <div style="position:absolute;right:4%;bottom:12%;text-align:right;font-family:'Cormorant Garamond',serif;font-weight:700;letter-spacing:.3em;font-size:clamp(13px,1.6vw,20px);color:#e9e3d2;text-shadow:0 2px 0 #000">MIYAMOTO MUSASHI WINS · 5 – 3</div>
+        <div class="blink" style="position:absolute;left:0;right:0;bottom:3.5%;text-align:center;letter-spacing:.3em;font-size:12px;color:#cfc6ad">PRESS START · REMATCH</div>
         ${scratches()}`;
       break;
     }
@@ -291,6 +318,16 @@ function card(side: 'left' | 'right', name: string, sub: string, color: string):
     <div><div style="font-weight:700;letter-spacing:.05em">${name}</div><div style="color:#9a937f;font-size:12px">${sub}</div></div></div>`;
 }
 
+/** SVG filter that roughens edges like dry-brush lettering (Street Fighter / film-title style). */
+function roughFilter(): string {
+  return '<svg width="0" height="0" style="position:absolute"><filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="5"/></filter></svg>';
+}
+
+/** A red hanko seal with one character, like a signature stamp on a scroll. */
+function hanko(ch: string, x: string, y: string): string {
+  return `<div style="position:absolute;${x};${y};width:clamp(52px,7vw,96px);aspect-ratio:1;border:4px solid #c8141c;border-radius:6px;color:#c8141c;display:grid;place-items:center;font-family:'Yuji Boku',serif;font-size:clamp(30px,4.4vw,60px);transform:rotate(-6deg);background:rgba(200,20,28,.08);filter:url(#rough)">${ch}</div>`;
+}
+
 function grain(): string {
   const svg = encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(#n)' opacity='.55'/></svg>`);
   return `<div style="position:absolute;inset:0;background:url(&quot;data:image/svg+xml,${svg}&quot;);opacity:.16;mix-blend-mode:overlay"></div>`;
@@ -298,6 +335,36 @@ function grain(): string {
 
 function scratches(): string {
   return [12, 37, 71, 88].map((x, i) => `<div style="position:absolute;top:0;bottom:0;left:${x}%;width:${i % 2 ? 1 : 2}px;background:rgba(255,255,255,${0.08 + i * 0.03})"></div>`).join('');
+}
+
+/** The director, seen from behind in his chair: bucket hat, dark jacket, megaphone at his side. */
+function buildDirector(scene: import('@babylonjs/core').Scene, x: number, z: number): void {
+  const parts: [string, number[], number[], string, number[]?][] = [
+    ['box', [0.62, 0.06, 0.5], [x, 0.62, z], '#5a1a1e'],                 // seat
+    ['box', [0.62, 0.42, 0.05], [x, 1.02, z - 0.22], '#5a1a1e'],         // canvas back
+    ['box', [0.05, 1.3, 0.05], [x - 0.3, 0.65, z - 0.22], '#3a2a1e'], ['box', [0.05, 1.3, 0.05], [x + 0.3, 0.65, z - 0.22], '#3a2a1e'],
+    ['box', [0.05, 0.62, 0.05], [x - 0.3, 0.31, z + 0.22], '#3a2a1e'], ['box', [0.05, 0.62, 0.05], [x + 0.3, 0.31, z + 0.22], '#3a2a1e'],
+    ['box', [0.46, 0.5, 0.3], [x, 0.95, z + 0.02], '#2a2b30'],          // torso in a dark jacket
+    ['ball', [0.2, 0.22, 0.2], [x, 1.33, z + 0.04], '#c09070'],          // head
+    ['cyl', [0.12, 0.22, 0.25], [x, 1.45, z + 0.04], '#d8d0b8'],         // bucket hat crown
+    ['cyl', [0.02, 0.36, 0.36], [x, 1.4, z + 0.04], '#d8d0b8'],          // brim
+    ['cyl', [0.32, 0.06, 0.16], [x + 0.36, 0.72, z + 0.1], '#e8e0c8', [0.3, 0, 0.5]],   // megaphone
+  ];
+  for (const [kind, size, pos, color, rot] of parts) {
+    const m = kind === 'box' ? MeshBuilder.CreateBox('dir', { width: size[0], height: size[1], depth: size[2] }, scene)
+      : kind === 'ball' ? MeshBuilder.CreateSphere('dir', { diameterX: size[0], diameterY: size[1], diameterZ: size[2], segments: 3 }, scene)
+      : MeshBuilder.CreateCylinder('dir', { height: size[0], diameterTop: size[1], diameterBottom: size[2], tessellation: 10 }, scene);
+    m.position.set(pos[0]!, pos[1]!, pos[2]!);
+    if (rot) m.rotation.set(rot[0]!, rot[1]!, rot[2]!);
+    m.material = flat(scene, color);
+  }
+  // Boom operator's pole reaching over the set.
+  const boom = MeshBuilder.CreateCylinder('boom', { height: 3.2, diameter: 0.03, tessellation: 5 }, scene);
+  boom.position.set(1.4, 2.4, -1.6); boom.rotation.set(0.9, 0, 0.5);
+  boom.material = flat(scene, '#222');
+  const mic = MeshBuilder.CreateCylinder('mic', { height: 0.3, diameter: 0.08, tessellation: 8 }, scene);
+  mic.position.set(0.75, 3.1, -0.6); mic.rotation.z = Math.PI / 2;
+  mic.material = flat(scene, '#555');
 }
 
 /** A tiny film set: painted backdrop on struts, director's chair, clapperboard, lights, camera. */
