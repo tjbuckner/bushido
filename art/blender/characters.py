@@ -105,13 +105,16 @@ def paint_motif(atlas, base, motif):
             atlas.ellipse(x % 64, y - 1, 1.0, 1.0, shade(motif, 0.8))
 
 
-def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=None):
+def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=None, short=False):
     up = Part('upperArm' + name_suffix)
     rz = (0.07, 0.10, 0.14, 0.15) if wide else (0.06, 0.06, 0.055, 0.05)
     up.loft([ring(-0.02, 0.07, rz[0], sleeve), ring(0.06, 0.08, rz[1], sleeve),
              ring(0.20, 0.085, rz[2], sleeve, cz=-0.02), ring(0.30, 0.085, rz[3], sleeve, cz=-0.03)], sides=8)
     fo = Part('foreArm' + name_suffix)
-    if wide:   # the sleeve continues past the elbow and opens wide; the bare forearm comes out of it
+    if wide and short:   # sleeve ends just below the elbow (tied back for fighting)
+        fo.loft([ring(-0.02, 0.085, 0.13, sleeve, cz=-0.02), ring(0.03, 0.08, 0.12, shade(sleeve, 0.6), cz=-0.02)], sides=8, cap_end=False)
+        fo.loft([ring(0.025, 0.06, 0.09, sleeve_inner), ring(0.03, 0.035, 0.035, sleeve_inner)], sides=8, cap_start=False, cap_end=False)
+    elif wide:   # the sleeve continues past the elbow and opens wide; the bare forearm comes out of it
         fo.loft([ring(-0.02, 0.085, 0.15, sleeve, cz=-0.03), ring(0.08, 0.08, 0.13, sleeve, cz=-0.02),
                  ring(0.10, 0.075, 0.12, shade(sleeve, 0.55), cz=-0.02)], sides=8, cap_end=False)
         fo.loft([ring(0.09, 0.06, 0.1, sleeve_inner), ring(0.1, 0.03, 0.03, sleeve_inner)], sides=8, cap_start=False, cap_end=False)
@@ -209,8 +212,8 @@ MUSASHI_COSTUMES = {
     # Samurai II duelist: cream kimono with brown round crests on the sleeves, a brown sleeveless vest with a
     # white yoke dotted in brown and ochre lapels, ochre sash, striped hakama waistband over a blue hakama
     # tucked into gaiters, white headband, neat topknot.
-    0: dict(name='Duelist', style='hakama', kimono='#ddd3bd', crest='#5a3a26', hakama='#4a6890', obi='#b08a4a',
-            collar='#f0e8d4', hair='#15110e', band='#ece7da', wraps='#34405a', vest='#6e4a33', yoke='#efe8d8',
+    0: dict(name='Duelist', style='hakama', kimono='#ddd3bd', crest='#5a3a26', hakama='#5a7cb0', obi='#b08a4a',
+            collar='#f0e8d4', hair='#15110e', band='#ece7da', wraps='#4f6d9c', vest='#6e4a33', yoke='#efe8d8',
             lapel='#b8924c', cord='#3a2a24', neat=True),
     # Bodyguard (Yojimbo / Sanjuro): faded grey kimono to below the knee, no hakama, bare shins, scruffy.
     1: dict(name='The Bodyguard', style='robe', kimono='#6f7178', crest='#d8d2c2', hakama='#6f7178', obi='#3a3833',
@@ -238,12 +241,14 @@ def musashi(atlas, c):
         # brown dots. The loft maps its bottom section to the top rows of the rectangle (see lib.loft).
         vest, yoke = hexrgb(c['vest']), hexrgb(c['yoke'])
         atlas.fill(64, 64, 64, 64, vest)
-        atlas.fill(64, 64, 64, 15, yoke)
-        for k in range(8):
-            atlas.ellipse(68 + k * 8, 70 + (k % 2) * 4, 2.6, 2.6, hexrgb(c['crest']))
+        atlas.fill(64, 64, 64, 20, yoke)                     # wide white band across the shoulders
+        for row in range(2):                                 # two staggered rows of brown dots (see duelist-28-BACK)
+            for k in range(9):
+                atlas.ellipse(66 + k * 7.5 + row * 3.7, 69 + row * 8, 3.0, 2.8, hexrgb(c['crest']))
         W = (1.0, 1.0, 1.0)
-        t.loft([ring(0.12, 0.182, 0.142, W), ring(0.30, 0.212, 0.146, W), ring(0.42, 0.232, 0.14, W),
-                ring(0.49, 0.212, 0.128, W)], sides=12, cap_start=False, cap_end=False, uv_rect=(0.5, 0.5, 1.0, 1.0))
+        # Hangs to the hips. Sections are spaced so the yoke (top fifth of the texture) lands on the shoulders.
+        t.loft([ring(-0.03, 0.2, 0.155, W), ring(0.12, 0.196, 0.152, W), ring(0.30, 0.228, 0.156, W), ring(0.40, 0.25, 0.15, W),
+                ring(0.49, 0.226, 0.134, W)], sides=12, cap_start=False, cap_end=False, uv_rect=(0.5, 0.5, 1.0, 1.0))
         # Open front: the kimono shows between the lapels.
         t.box((0, 0.31, 0.142), (0.11, 0.38, 0.012), kimono)
         lap = hexrgb(c['lapel'])
@@ -337,10 +342,11 @@ def musashi(atlas, c):
     parts.append(h)
 
     for s in ('L', 'R'):
-        arm = arm_parts(s, kimono, shade(kimono, 0.45), skin)
+        arm = arm_parts(s, kimono, shade(kimono, 0.45), skin, short='vest' in c)
         if 'vest' in c:
-            for zz in (1, -1):
-                arm[0].tube([(0, 0.17, zz * 0.118), (0, 0.17, zz * 0.13)], 0.03, hexrgb(c['crest']), sides=8)
+            for zz in (1, -1):                               # several crests per sleeve, front and back
+                for (y, x) in ((0.12, 0.0), (0.24, 0.03)):
+                    arm[0].tube([(x, y, zz * 0.12), (x, y, zz * 0.134)], 0.026, hexrgb(c['crest']), sides=8)
         parts += arm
         if style == 'hakama':
             parts += leg_parts(s, hakama, shade(hakama, 0.6), wraps=c.get('wraps'), tabi=c.get('wraps', '#ddd8cb'), sole='#c2a66a', strap='#8a6a3a', uv_rect=pattern)
