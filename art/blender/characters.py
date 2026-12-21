@@ -206,8 +206,12 @@ def scabbard(p, start, end, r, color, handle=None, handle_len=0.2):
 
 MUSASHI_COSTUMES = {
     # The Samurai trilogy look: cream crested kimono, headband, hakama tucked into gaiters.
-    0: dict(name='Wanderer', style='hakama', kimono='#c9b08a', crest='#2a2320', hakama='#3a4256', obi='#ddd0ab',
-            collar='#f0e8d4', hair='#15110e', band='#c0602a', wraps='#3a3d47', motif='#6c7590'),
+    # Samurai II duelist: cream kimono with brown round crests on the sleeves, a brown sleeveless vest with a
+    # white yoke dotted in brown and ochre lapels, ochre sash, striped hakama waistband over a blue hakama
+    # tucked into gaiters, white headband, neat topknot.
+    0: dict(name='Duelist', style='hakama', kimono='#ddd3bd', crest='#5a3a26', hakama='#4a6890', obi='#b08a4a',
+            collar='#f0e8d4', hair='#15110e', band='#ece7da', wraps='#34405a', vest='#6e4a33', yoke='#efe8d8',
+            lapel='#b8924c', cord='#3a2a24', neat=True),
     # Bodyguard (Yojimbo / Sanjuro): faded grey kimono to below the knee, no hakama, bare shins, scruffy.
     1: dict(name='The Bodyguard', style='robe', kimono='#6f7178', crest='#d8d2c2', hakama='#6f7178', obi='#3a3833',
             collar='#2e2d2b', hair='#141210'),
@@ -229,7 +233,26 @@ def musashi(atlas, c):
     t.loft([ring(-0.02, 0.17, 0.13, kimono), ring(0.03, 0.175, 0.135, obi), ring(0.13, 0.175, 0.135, obi),
             ring(0.14, 0.175, 0.133, kimono), ring(0.30, 0.205, 0.138, kimono), ring(0.42, 0.225, 0.132, kimono),
             ring(0.48, 0.205, 0.12, kimono), ring(0.53, 0.090, 0.075, kimono)], sides=12)
-    if 'crest' in c:
+    if 'vest' in c:
+        # Vest texture in the atlas's top-right quarter: brown body, white yoke across the shoulders with
+        # brown dots. The loft maps its bottom section to the top rows of the rectangle (see lib.loft).
+        vest, yoke = hexrgb(c['vest']), hexrgb(c['yoke'])
+        atlas.fill(64, 64, 64, 64, vest)
+        atlas.fill(64, 64, 64, 15, yoke)
+        for k in range(8):
+            atlas.ellipse(68 + k * 8, 70 + (k % 2) * 4, 2.6, 2.6, hexrgb(c['crest']))
+        W = (1.0, 1.0, 1.0)
+        t.loft([ring(0.12, 0.182, 0.142, W), ring(0.30, 0.212, 0.146, W), ring(0.42, 0.232, 0.14, W),
+                ring(0.49, 0.212, 0.128, W)], sides=12, cap_start=False, cap_end=False, uv_rect=(0.5, 0.5, 1.0, 1.0))
+        # Open front: the kimono shows between the lapels.
+        t.box((0, 0.31, 0.142), (0.11, 0.38, 0.012), kimono)
+        lap = hexrgb(c['lapel'])
+        for sx in (-1, 1):
+            t.tube([(sx * 0.06, 0.5, 0.1), (sx * 0.065, 0.32, 0.146), (sx * 0.06, 0.13, 0.15)], 0.026, lap, sides=4, flat=0.3)
+        t.tube([(0.16, 0.47, 0.1), (0.0, 0.33, 0.158), (-0.15, 0.16, 0.15)], 0.008, hexrgb(c['cord']), sides=4)   # cord
+        t.box((0.0, 0.1, 0.152), (0.07, 0.05, 0.03), shade(obi, 1.15), rot=(0, 0, 0.15))                       # sash bow
+        t.box((0.03, 0.06, 0.15), (0.02, 0.08, 0.012), shade(obi, 1.15), rot=(0, 0, 0.4))
+    if 'crest' in c and 'vest' not in c:
         crest = hexrgb(c['crest'])
         spots = ((0.11, 0.36, 1), (-0.11, 0.36, 1), (0.0, 0.38, -1), (0.12, 0.22, 1), (-0.13, 0.22, 1))
         if style == 'robe':
@@ -242,7 +265,8 @@ def musashi(atlas, c):
     for side, col, off in ((1, collar, 0.0), (-1, collar, 0.0), (1, shade(kimono, 0.6), 0.03), (-1, shade(kimono, 0.6), 0.03)):
         pts = [(side * (0.055 + off), 0.53, 0.06), (side * (0.02 + off * 0.5), 0.40, 0.125), (-side * (0.05 - off), 0.17, 0.135)]
         t.tube(pts, 0.022, col, sides=4, flat=0.35)
-    t.box((0.07, 0.08, 0.13), (0.1, 0.05, 0.03), shade(obi, 1.4), rot=(0, 0, 0.3))           # obi knot fold
+    if 'vest' not in c:
+        t.box((0.07, 0.08, 0.13), (0.1, 0.05, 0.03), shade(obi, 1.4), rot=(0, 0, 0.3))       # obi knot fold
     parts.append(t)
 
     # Pelvis: the top of the hakama (pleated skirt) and two swords at the left hip.
@@ -251,6 +275,9 @@ def musashi(atlas, c):
         paint_motif(atlas, hakama, hexrgb(c['motif']))
         pattern = PATTERN_UV
     pv = Part('pelvis')
+    if style == 'hakama' and 'vest' in c:
+        stripes = [ring(0.075 - 0.018 * i, 0.172 + 0.002 * i, 0.132 + 0.002 * i, hexrgb('#eef0f2') if i % 2 else shade(hakama, 1.2)) for i in range(6)]
+        pv.loft(stripes, sides=12, cap_start=False, cap_end=False)
     if style == 'hakama':
         hc = (1.0, 1.0, 1.0) if pattern else hakama
         pv.loft([ring(0.06, 0.168, 0.128, hc), ring(-0.02, 0.18, 0.135, hc), ring(-0.14, 0.20, 0.15, hc),
@@ -286,7 +313,7 @@ def musashi(atlas, c):
             ring(0.04, 0.106, 0.11, hair, cz=-0.035), ring(0.095, 0.104, 0.11, hair, cz=-0.018),
             ring(0.14, 0.078, 0.086, hair, cz=-0.03), ring(0.17, 0.03, 0.035, hair, cz=-0.045)], sides=12, cap_start=False)
     # Swept-back clumps give the volume an untidy, hand-cut silhouette.
-    for i in range(12):
+    for i in range(4 if c.get('neat') else 12):
         a = rnd.uniform(-1.9, 1.9) + 3.14159                 # top and back
         by = rnd.uniform(0.04, 0.15)
         bx, bz = math.sin(a) * 0.1, math.cos(a) * 0.1 - 0.02
@@ -310,7 +337,11 @@ def musashi(atlas, c):
     parts.append(h)
 
     for s in ('L', 'R'):
-        parts += arm_parts(s, kimono, shade(kimono, 0.45), skin)
+        arm = arm_parts(s, kimono, shade(kimono, 0.45), skin)
+        if 'vest' in c:
+            for zz in (1, -1):
+                arm[0].tube([(0, 0.17, zz * 0.118), (0, 0.17, zz * 0.13)], 0.03, hexrgb(c['crest']), sides=8)
+        parts += arm
         if style == 'hakama':
             parts += leg_parts(s, hakama, shade(hakama, 0.6), wraps=c.get('wraps'), tabi=c.get('wraps', '#ddd8cb'), sole='#c2a66a', strap='#8a6a3a', uv_rect=pattern)
         else:

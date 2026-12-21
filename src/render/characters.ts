@@ -58,7 +58,7 @@ export const MUSASHI: CharacterLook = {
   scale: 1.0, weapon: KATANA_LOOK,
   models: { 0: 'models/musashi-0.glb' },
   costumes: [
-    { name: 'Wanderer', colors: { top: '#6b5a45', legs: '#45444c', sash: '#2a221c', feet: '#8a7550', hair: '#17130f' }, flags: { hakama: true } },
+    { name: 'Duelist', colors: { top: '#6b5a45', legs: '#45444c', sash: '#2a221c', feet: '#8a7550', hair: '#17130f' }, flags: { hakama: true } },
   ],
   dress(d, c) {
     const f = c.flags ?? {};
