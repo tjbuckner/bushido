@@ -1,6 +1,7 @@
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
-import { HITSTOP } from './rules';
+import { BLOCKED_FRAMES, HITSTOP } from './rules';
+import type { Ruleset } from './rules';
 import type { Capsule, Seg, Vec3, Zone } from './types';
 import { v3 } from './types';
 import type { BodyPart, Joints } from './skeleton';
@@ -23,11 +24,11 @@ export function toWorld(f: Fighter, p: Vec3): Vec3 {
 }
 
 /** The live blade this tick, or null if the fighter isn't in active frames. Taken from the pose. */
-export function bladeSegment(f: Fighter): Seg | null {
+export function bladeSegment(f: Fighter, early = 0): Seg | null {
   const s = f.state;
   if (s.t !== 'attack') return null;
   const m = s.move;
-  if (s.frame < m.startup || s.frame >= m.startup + m.active) return null;
+  if (s.frame < m.startup - early || s.frame >= m.startup + m.active) return null;
   const j = jointsOf(f);
   const w = f.weapon;
   const at = (d: number) => v3(j.handR.x + j.dir.x * d, j.handR.y + j.dir.y * d, j.handR.z + j.dir.z * d);
@@ -35,6 +36,15 @@ export function bladeSegment(f: Fighter): Seg | null {
 }
 
 export const jointsOf = (f: Fighter): Joints => solvePose(poseOf(f), f.weapon.offHand);
+
+/** The blade an idle, armed fighter is holding in guard (it can block when rules.guardBlocks). */
+export function guardSegment(f: Fighter): Seg | null {
+  if (f.state.t !== 'idle' || f.disarmed) return null;
+  const j = jointsOf(f);
+  const w = f.weapon;
+  const at = (d: number) => v3(j.handR.x + j.dir.x * d, j.handR.y + j.dir.y * d, j.handR.z + j.dir.z * d);
+  return { a: toWorld(f, at(w.bladeStart)), b: toWorld(f, at(w.bladeStart + w.bladeLength)) };
+}
 
 /** Hit capsules in world space, from the same pose the renderer draws. */
 export function bodyParts(f: Fighter): BodyPart[] {
@@ -84,6 +94,12 @@ function sweepOf(f: Fighter): Sweep | null {
   return cur ? { prev: f.lastBlade, cur } : null;
 }
 
+/** Blade sweep for clash tests: starts `parryWindow` frames before the blade can cut. */
+function clashSweepOf(f: Fighter, rules: Ruleset): Sweep | null {
+  const cur = bladeSegment(f, rules.parryWindow);
+  return cur ? { prev: f.lastClashBlade, cur } : null;
+}
+
 function substeps(sw: Sweep | null): number {
   if (!sw || !sw.prev) return 1;
   const d = Math.max(dist(sw.prev.a, sw.cur.a), dist(sw.prev.b, sw.cur.b));
@@ -100,13 +116,14 @@ function sweepAt(sw: Sweep, k: number, n: number): Seg {
 /** Things that happened this tick, for the renderer (sparks, blood, sound) and the game rules. */
 export type SimEvent =
   | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3 }
-  | { type: 'clash'; a: number; b: number; perfect: boolean; at: Vec3 };
+  | { type: 'clash'; a: number; b: number; perfect: boolean; at: Vec3; block?: boolean };  // block: a = attacker, b = guard
 
 interface Hit { attacker: Fighter; defender: Fighter; zone: Zone; clean: boolean; k: number; d2: number; at: Vec3 }
 
 /** Earliest sub-step at which att's blade touches def's body. */
 function findHit(att: Fighter, def: Fighter, sw: Sweep, n: number): Hit | null {
-  const parts = bodyParts(def);
+  const cut = att.state.t === 'attack' ? att.state.cut ?? [] : [];
+  const parts = bodyParts(def).filter((p) => !cut.includes(`${def.id}:${p.zone}`));
   for (let k = 1; k <= n; k++) {
     const blade = sweepAt(sw, k, n);
     let best: Hit | null = null;
@@ -125,9 +142,13 @@ function findHit(att: Fighter, def: Fighter, sw: Sweep, n: number): Hit | null {
   return null;
 }
 
-function applyHit(h: Hit, events: SimEvent[]): void {
+function applyHit(h: Hit, events: SimEvent[], rules: Ruleset): void {
   const { attacker: att, defender: def, zone, clean } = h;
-  if (att.state.t === 'attack') att.state.hasHit = true;
+  const passThrough = rules.armPassThrough && clean && (zone === 'armL' || zone === 'armR');
+  if (att.state.t === 'attack') {
+    if (passThrough) (att.state.cut ??= []).push(`${def.id}:${zone}`);   // keep cutting
+    else att.state.hasHit = true;
+  }
   if (def.state.t === 'dead') return;
   def.wounds[zone] += att.weapon.zoneDamage[zone] * (clean ? att.weapon.cleanMultiplier : 1);
   const rule = HUMAN_BODY[zone];
@@ -180,16 +201,18 @@ const enemies = (a: Fighter, b: Fighter) => a.team !== b.team;
  *     Hits are collected, then applied together, so two hits in one tick trade (double KO).
  *  3. Clashes resolve afterwards, earliest first, only between fighters still swinging.
  */
-export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[]): void {
+export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], rules: Ruleset): void {
   const sweeps = fighters.map(sweepOf);
-  const n = Math.max(1, ...sweeps.map(substeps));
+  const clashSweeps = fighters.map((f) => clashSweepOf(f, rules));
+  const n = Math.max(1, ...sweeps.map(substeps), ...clashSweeps.map(substeps));
 
   const clashes: { i: number; j: number; k: number; at: Vec3 }[] = [];
   const kClash = fighters.map(() => Infinity);
   for (let i = 0; i < fighters.length; i++) {
     for (let j = i + 1; j < fighters.length; j++) {
-      const si = sweeps[i], sj = sweeps[j];
+      const si = clashSweeps[i], sj = clashSweeps[j];
       if (!si || !sj || !enemies(fighters[i]!, fighters[j]!)) continue;
+      if (!sweeps[i] && !sweeps[j]) continue;          // two parries-in-waiting don't clash
       const reach = fighters[i]!.weapon.bladeRadius + fighters[j]!.weapon.bladeRadius;
       for (let k = 1; k <= n; k++) {
         const pa = sweepAt(si, k, n), pb = sweepAt(sj, k, n);
@@ -204,6 +227,30 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[]):
     }
   }
 
+  // Guards: the earliest sub-step at which each attacker's blade meets an idle enemy's held sword.
+  const blocks: { i: number; j: number; k: number; at: Vec3 }[] = [];
+  const kBlock = fighters.map(() => Infinity);
+  if (rules.guardBlocks) {
+    fighters.forEach((att, i) => {
+      const sw = sweeps[i];
+      if (!sw || att.state.t !== 'attack' || att.state.hasHit) return;
+      fighters.forEach((def, j) => {
+        if (!enemies(att, def)) return;
+        const g = guardSegment(def);
+        if (!g) return;
+        const reach = att.weapon.bladeRadius + def.weapon.bladeRadius;
+        for (let k = 1; k <= Math.min(n, kClash[i]! - 1); k++) {
+          const p = sweepAt(sw, k, n);
+          const c = closestSegSeg(p.a, p.b, g.a, g.b);
+          if (c.dist2 <= reach * reach) {
+            if (k < kBlock[i]!) { kBlock[i] = k; blocks.push({ i, j, k, at: lerp(p.a, p.b, c.s) }); }
+            break;
+          }
+        }
+      });
+    });
+  }
+
   const hits: Hit[] = [];
   fighters.forEach((att, i) => {
     const sw = sweeps[i];
@@ -214,10 +261,19 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[]):
       const h = findHit(att, def, sw, n);
       if (h && (!best || h.k < best.k || (h.k === best.k && h.d2 < best.d2))) best = h;
     }
-    if (best && best.k < kClash[i]!) hits.push(best);
+    if (best && best.k < kClash[i]! && best.k < kBlock[i]!) hits.push(best);
   });
-  for (const h of hits) applyHit(h, events);
+  for (const h of hits) applyHit(h, events, rules);
 
   clashes.sort((p, q) => p.k - q.k);
   for (const c of clashes) resolveClash(fighters[c.i]!, fighters[c.j]!, c.at, events);
+
+  for (const b of blocks) {
+    const att = fighters[b.i]!, def = fighters[b.j]!;
+    if (att.state.t !== 'attack' || b.k !== kBlock[b.i] || def.state.t !== 'idle') continue;
+    att.state = { t: 'stagger', frame: 0, duration: BLOCKED_FRAMES };
+    att.hitstop = Math.max(att.hitstop, HITSTOP.clash);
+    def.hitstop = Math.max(def.hitstop, HITSTOP.clash);
+    events.push({ type: 'clash', a: att.id, b: def.id, perfect: false, at: b.at, block: true });
+  }
 }

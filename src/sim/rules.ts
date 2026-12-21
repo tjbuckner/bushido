@@ -24,3 +24,27 @@ export const HITSTOP = { hit: 8, kill: 24, clash: 7, perfect: 14 } as const;
 
 /** Enemies on the same plane can't overlap closer than this. Allies pass through each other. */
 export const MIN_SEPARATION = 0.5;
+
+/**
+ * Design switches that change how the game plays. They live in the World (not as globals) so
+ * the experiment runner can compare variants side by side, and so online play can agree on them.
+ */
+export interface Ruleset {
+  /** A clean cut that strikes an arm keeps going and can still reach the head/body behind it. */
+  armPassThrough: boolean;
+  /**
+   * Your held sword is solid (Nidhogg-style): a cut that meets an idle fighter's guarding blade is
+   * blocked. The attacker is knocked back and left open; stance choice now matters on defence.
+   */
+  guardBlocks: boolean;
+  /**
+   * Parry window: a swing's blade can *clash* this many frames before it can *cut*. Lets a
+   * counter-swing thrown into an incoming attack meet it (Bushido Blade's parry), instead of
+   * needing both blades live on the exact same frames.
+   */
+  parryWindow: number;
+}
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6 };
+
+/** Frames an attacker is left open after being blocked by a guard. */
+export const BLOCKED_FRAMES = 22;

@@ -4,6 +4,9 @@ import type { Intent } from '../sim/types';
 import { NO_INTENT } from '../sim/types';
 import type { World } from '../sim/world';
 import { createDuel, stepWorld } from '../sim/world';
+import { DEFAULT_RULES } from '../sim/rules';
+import type { Ruleset } from '../sim/rules';
+import type { Zone } from '../sim/types';
 import type { CharacterLook } from '../render/puppet';
 
 /**
@@ -28,7 +31,18 @@ export const INTRO_TICKS = 100;
 export const OUTCOME_TICKS = 170;
 const SLOWMO_TICKS = 80;          // first part of the outcome plays in slow motion
 
-export interface RoundLog { round: number; winner: number; ticks: number; how: string }
+/** One row per round. Bot-vs-bot experiments and the in-game "export log" button both use this. */
+export interface RoundLog {
+  round: number;
+  winner: number;              // side index, -1 = double kill / timeout
+  ticks: number;
+  how: string;                 // zone of the killing cut, 'trade' or 'timeout'
+  hits: Partial<Record<Zone, number>>;   // every landed cut this round, by zone (fatal included)
+  clashes: number;               // blade-on-blade while both swing
+  perfects: number;
+  blocks: number;                // swings stopped by a held guard
+  disarms: number;
+}
 
 export class Match {
   world!: World;
@@ -40,14 +54,16 @@ export class Match {
   readonly log: RoundLog[] = [];
   private bots: (Bot | null)[] = [];
   private fatalZone = '';
+  private tally = { hits: {} as Partial<Record<Zone, number>>, clashes: 0, perfects: 0, blocks: 0, disarms: 0 };
 
-  constructor(readonly sides: [Side, Side], readonly firstTo = 5, private seed = 1) {
+  constructor(readonly sides: [Side, Side], readonly firstTo = 5, private seed = 1, readonly rules: Ruleset = DEFAULT_RULES) {
     this.nextRound();
   }
 
   nextRound(): void {
     this.round++;
-    this.world = createDuel(KATANA, KATANA, 3.2);
+    this.world = createDuel(KATANA, KATANA, 3.2, this.rules);
+    this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, disarms: 0 };
     this.bots = this.sides.map((s, i) => (s.control.kind === 'bot' ? new Bot(i, s.control.level, this.seed * 1000 + this.round * 2 + i) : null));
     this.phase = 'intro';
     this.phaseTick = 0;
@@ -68,7 +84,13 @@ export class Match {
       return this.phase === 'fight' ? live : NO_INTENT;
     });
     stepWorld(w, intents);
-    for (const e of w.events) if (e.type === 'hit' && e.fatal) this.fatalZone = e.zone;
+    for (const e of w.events) {
+      if (e.type === 'hit') {
+        this.tally.hits[e.zone] = (this.tally.hits[e.zone] ?? 0) + 1;
+        if (e.fatal) this.fatalZone = e.zone;
+      } else if (e.block) this.tally.blocks++;
+      else { this.tally.clashes++; if (e.perfect) this.tally.perfects++; }
+    }
     this.phaseTick++;
 
     if (this.phase === 'intro' && this.phaseTick >= INTRO_TICKS) { this.phase = 'fight'; this.phaseTick = 0; }
@@ -94,9 +116,17 @@ export class Match {
     const zone = this.fatalZone || '?';
     this.fatalZone = '';
     this.lastResult = winner < 0 ? 'DOUBLE KILL' : `${this.sides[winner]!.name} cuts down ${this.sides[1 - winner]!.name}`;
-    this.log.push({ round: this.round, winner, ticks: this.roundTicks, how: winner < 0 ? 'trade' : zone });
+    this.tally.disarms = w.fighters.filter((f) => f.disarmed).length;
+    this.log.push({ round: this.round, winner, ticks: this.roundTicks, how: winner < 0 ? 'trade' : zone, ...this.tally });
     this.phase = 'outcome';
     this.phaseTick = 0;
+  }
+
+  /** Abandon a round that's going nowhere (experiments only). */
+  timeout(): void {
+    this.log.push({ round: this.round, winner: -1, ticks: this.roundTicks, how: 'timeout', ...this.tally,
+      disarms: this.world.fighters.filter((f) => f.disarmed).length });
+    this.nextRound();
   }
 
   rematch(): void {

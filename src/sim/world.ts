@@ -2,7 +2,8 @@ import type { SimEvent } from './combat';
 import { bladeSegment, resolveCombat } from './combat';
 import type { Fighter } from './fighter';
 import { createFighter, isAlive, stepFighter } from './fighter';
-import { MIN_SEPARATION } from './rules';
+import { DEFAULT_RULES, MIN_SEPARATION } from './rules';
+import type { Ruleset } from './rules';
 import type { Intent, WeaponDef } from './types';
 import { NO_INTENT } from './types';
 
@@ -11,13 +12,15 @@ export interface World {
   tick: number;
   events: SimEvent[];          // what happened during the last tick (cleared every tick)
   bounds: { min: number; max: number };   // walls at the ends of the arena (x)
+  rules: Ruleset;
 }
 
 export interface FighterSetup { weapon: WeaponDef; team: number; x: number; facing: 1 | -1 }
 
-export function createWorld(setups: readonly FighterSetup[], bounds = { min: -7, max: 7 }): World {
+export function createWorld(setups: readonly FighterSetup[], bounds = { min: -7, max: 7 }, rules: Ruleset = DEFAULT_RULES): World {
   return {
     bounds,
+    rules,
     fighters: setups.map((s, i) => createFighter(i, s.team, s.weapon, s.x, s.facing)),
     tick: 0,
     events: [],
@@ -25,11 +28,11 @@ export function createWorld(setups: readonly FighterSetup[], bounds = { min: -7,
 }
 
 /** Standard 1v1: fighter 0 on the left facing right, fighter 1 on the right facing left. */
-export function createDuel(w0: WeaponDef, w1: WeaponDef, gap = 3): World {
+export function createDuel(w0: WeaponDef, w1: WeaponDef, gap = 3, rules: Ruleset = DEFAULT_RULES): World {
   return createWorld([
     { weapon: w0, team: 0, x: -gap / 2, facing: 1 },
     { weapon: w1, team: 1, x: gap / 2, facing: -1 },
-  ]);
+  ], undefined, rules);
 }
 
 /** Nearest living enemy by x distance; ties go to the lower id (only matters with 3+ fighters). */
@@ -69,7 +72,7 @@ export function stepWorld(w: World, intents: readonly Intent[]): void {
 
   for (const f of fs) f.pos.x = Math.max(w.bounds.min, Math.min(w.bounds.max, f.pos.x));
 
-  resolveCombat(fs, w.events);
-  for (const f of fs) f.lastBlade = bladeSegment(f);
+  resolveCombat(fs, w.events, w.rules);
+  for (const f of fs) { f.lastBlade = bladeSegment(f); f.lastClashBlade = bladeSegment(f, w.rules.parryWindow); }
   w.tick++;
 }

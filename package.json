@@ -10,6 +10,7 @@
     "smoke": "tsx tests/smoke.ts",
     "bots": "tsx tests/bots.ts",
     "match": "tsx tests/match.ts",
+    "experiment": "tsx scripts/experiment.ts",
     "check": "tsc --noEmit && tsx tests/smoke.ts && tsx tests/bots.ts && tsx tests/match.ts"
   },
   "devDependencies": {

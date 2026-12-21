@@ -10,7 +10,8 @@ export { TICK_RATE };
 export type FState =
   | { t: 'idle' }
   // startTick: world tick the swing began. Used to decide who attacked first in a clash.
-  | { t: 'attack'; move: MoveDef; frame: number; startTick: number; hasHit: boolean }
+  // hasHit: the swing is spent. cut: "defenderId:zone" already struck by a swing that kept going.
+  | { t: 'attack'; move: MoveDef; frame: number; startTick: number; hasHit: boolean; cut?: string[] }
   | { t: 'dodge'; frame: number }
   | { t: 'stagger'; frame: number; duration: number }
   | { t: 'dead' };
@@ -33,6 +34,7 @@ export interface Fighter {
   buffer: { action: Action; ttl: number } | null;
   prev: Intent;                        // last tick's intent, for edge detection
   lastBlade: Seg | null;               // live blade at the end of last tick, for swept hit tests
+  lastClashBlade: Seg | null;          // same, for clash tests (includes the parry window)
 }
 
 export function createFighter(id: number, team: number, weapon: WeaponDef, x: number, facing: 1 | -1): Fighter {
@@ -41,7 +43,7 @@ export function createFighter(id: number, team: number, weapon: WeaponDef, x: nu
   return {
     id, team, weapon, pos: v3(x, 0, 0), vy: 0, facing, stance: 'mid', crouching: false,
     state: { t: 'idle' }, wounds, disarmed: false, hitstop: 0, buffer: null,
-    prev: NO_INTENT, lastBlade: null,
+    prev: NO_INTENT, lastBlade: null, lastClashBlade: null,
   };
 }
 
