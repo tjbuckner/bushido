@@ -1,0 +1,60 @@
+// Pure data types. Nothing in src/sim may import from the renderer or the DOM.
+
+export interface Vec3 { x: number; y: number; z: number }
+export const v3 = (x = 0, y = 0, z = 0): Vec3 => ({ x, y, z });
+
+export type Stance = 'high' | 'mid' | 'low';
+export const STANCES: readonly Stance[] = ['high', 'mid', 'low'];
+
+// BB2 has two attack buttons; each one "parries" the other (see combat.ts resolveClash).
+export type AttackKind = 'normal' | 'reverse';
+
+export type Zone = 'head' | 'torso' | 'armL' | 'armR' | 'legL' | 'legR';
+export const ZONES: readonly Zone[] = ['head', 'torso', 'armL', 'armR', 'legL', 'legR'];
+
+/** One tick of abstract input. Keyboard and gamepad both reduce to this. */
+export interface Intent {
+  moveX: number;        // -1..1 strafe (right positive)
+  moveZ: number;        // -1..1 toward (+) / away (-) from opponent
+  attackNormal: boolean;
+  attackReverse: boolean;
+  stanceCycle: boolean;
+  crouch: boolean;
+}
+export const NO_INTENT: Intent = {
+  moveX: 0, moveZ: 0, attackNormal: false, attackReverse: false, stanceCycle: false, crouch: false,
+};
+
+/** Blade pose in the fighter's local space: x = right, y = up, z = forward. */
+export interface BladeKey { base: Vec3; tip: Vec3 }
+
+export interface MoveDef {
+  id: string;
+  kind: AttackKind;
+  stance: Stance;
+  startup: number;      // frames @60Hz before the blade is live
+  active: number;       // frames the blade can hit
+  recovery: number;     // frames of helplessness afterwards
+  lunge: number;        // metres travelled forward over startup + active
+  from: BladeKey;       // pose at first active frame
+  to: BladeKey;         // pose at last active frame (linearly interpolated)
+}
+
+export type BodyEffect = 'none' | 'slow' | 'weakenAttack' | 'dropWeapon';
+
+/** Properties of the *body*: how much damage a zone can take. Later: per character. */
+export interface BodyRule { limit: number; fatal: boolean; effect: BodyEffect }
+
+export interface WeaponDef {
+  id: string;
+  name: string;
+  bladeRadius: number;
+  cleanHitMinS: number;                 // 0 = hilt .. 1 = tip; hits at/after this are "clean"
+  cleanMultiplier: number;
+  zoneDamage: Record<Zone, number>;     // severity per hit, before the clean multiplier
+  walkSpeed: number;                    // m/s
+  crouchSpeedMul: number;
+  staggerFrames: number;                // long stagger (you lost the clash / got hit)
+  recoilFrames: number;                 // short recoil (you won the clash)
+  moves: MoveDef[];
+}

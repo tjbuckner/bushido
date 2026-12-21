@@ -1,0 +1,46 @@
+import type { BladeKey, MoveDef, WeaponDef } from '../types';
+import { v3 } from '../types';
+
+const BLADE_LEN = 0.75; // ~29.5in blade
+
+/** Build a blade pose from a hand position and a (non-normalised) direction. */
+function key(bx: number, by: number, bz: number, dx: number, dy: number, dz: number): BladeKey {
+  const l = Math.hypot(dx, dy, dz) || 1;
+  return {
+    base: v3(bx, by, bz),
+    tip: v3(bx + (dx / l) * BLADE_LEN, by + (dy / l) * BLADE_LEN, bz + (dz / l) * BLADE_LEN),
+  };
+}
+
+// ALL NUMBERS ARE PLACEHOLDERS to be tuned in the debug view.
+const moves: MoveDef[] = [
+  // HIGH: overhead / diagonal
+  { id: 'katana.high.normal',  kind: 'normal',  stance: 'high', startup: 14, active: 5, recovery: 22, lunge: 0.5,
+    from: key(0.10, 1.65, 0.20, 0, 1, 0.3),      to: key(0.10, 1.25, 0.65, 0, -0.5, 1) },
+  { id: 'katana.high.reverse', kind: 'reverse', stance: 'high', startup: 12, active: 5, recovery: 24, lunge: 0.4,
+    from: key(0.45, 1.20, 0.25, 0.8, 0.5, 0.4),  to: key(-0.20, 1.35, 0.60, -0.7, -0.2, 1) },
+  // MID: horizontal slashes
+  { id: 'katana.mid.normal',   kind: 'normal',  stance: 'mid',  startup: 12, active: 6, recovery: 20, lunge: 0.45,
+    from: key(0.45, 1.20, 0.30, 0.9, 0, 0.4),    to: key(-0.20, 1.20, 0.55, -0.9, 0, 0.5) },
+  { id: 'katana.mid.reverse',  kind: 'reverse', stance: 'mid',  startup: 12, active: 6, recovery: 20, lunge: 0.45,
+    from: key(-0.30, 1.20, 0.30, -0.9, 0, 0.4),  to: key(0.45, 1.20, 0.55, 0.9, 0, 0.5) },
+  // LOW: rising cut / low sweep
+  { id: 'katana.low.normal',   kind: 'normal',  stance: 'low',  startup: 10, active: 5, recovery: 22, lunge: 0.35,
+    from: key(0.30, 0.50, 0.40, 0.5, -0.3, 1),   to: key(-0.10, 1.30, 0.60, -0.4, 0.8, 0.6) },
+  { id: 'katana.low.reverse',  kind: 'reverse', stance: 'low',  startup: 11, active: 5, recovery: 22, lunge: 0.35,
+    from: key(0.45, 0.60, 0.30, 0.9, -0.1, 0.4), to: key(-0.20, 0.60, 0.45, -0.9, -0.1, 0.5) },
+];
+
+export const KATANA: WeaponDef = {
+  id: 'katana',
+  name: 'Katana',
+  bladeRadius: 0.04,
+  cleanHitMinS: 0.35,
+  cleanMultiplier: 2,
+  zoneDamage: { head: 1, torso: 1, armL: 1, armR: 1, legL: 1, legR: 1 },
+  walkSpeed: 2.2,
+  crouchSpeedMul: 0.5,
+  staggerFrames: 40,
+  recoilFrames: 14,
+  moves,
+};
