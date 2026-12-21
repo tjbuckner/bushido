@@ -1,6 +1,6 @@
-import { resolveCombat } from './combat';
+import { bladeSegment, resolveCombat } from './combat';
 import type { Fighter } from './fighter';
-import { createFighter, stepFighter } from './fighter';
+import { createFighter, faceFoe, stepFighter } from './fighter';
 import type { Intent, WeaponDef } from './types';
 
 export interface World { fighters: [Fighter, Fighter]; tick: number }
@@ -16,8 +16,11 @@ const MIN_SEPARATION = 0.5;
 /** Advance exactly one 60 Hz tick. Deterministic: same inputs in = same world out. */
 export function stepWorld(w: World, i0: Intent, i1: Intent): void {
   const [a, b] = w.fighters;
-  stepFighter(a, i0, b);
-  stepFighter(b, i1, a);
+  // Both face from last tick's positions, so fighter 0 being stepped first gives no advantage.
+  faceFoe(a, b);
+  faceFoe(b, a);
+  stepFighter(a, i0, w.tick);
+  stepFighter(b, i1, w.tick);
 
   const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
   const d = Math.hypot(dx, dz);
@@ -28,5 +31,7 @@ export function stepWorld(w: World, i0: Intent, i1: Intent): void {
   }
 
   resolveCombat(a, b);
+  a.lastBlade = bladeSegment(a);
+  b.lastBlade = bladeSegment(b);
   w.tick++;
 }

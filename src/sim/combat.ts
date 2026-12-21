@@ -1,11 +1,10 @@
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
 import { forward, right } from './fighter';
-import type { Vec3, Zone } from './types';
+import type { Capsule, Seg, Vec3, Zone } from './types';
 import { ZONES, v3 } from './types';
 
-export interface Seg { a: Vec3; b: Vec3 }
-export interface Capsule extends Seg { r: number }
+export type { Capsule, Seg };
 
 const sub = (p: Vec3, q: Vec3): Vec3 => v3(p.x - q.x, p.y - q.y, p.z - q.z);
 const dot = (p: Vec3, q: Vec3) => p.x * q.x + p.y * q.y + p.z * q.z;
@@ -81,22 +80,57 @@ export function closestSegSeg(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3) {
   return { dist2: dot(diff, diff), s, t };
 }
 
-interface Hit { attacker: Fighter; defender: Fighter; zone: Zone; clean: boolean }
+// ---------------------------------------------------------------------------------------
+// Swept blades. A blade can move 20+ cm in one 60 Hz tick, more than an arm is thick, so
+// testing only this tick's pose lets swings pass through limbs and through each other.
+// Instead we sample the motion between last tick's pose and this tick's in sub-steps.
 
-function findHit(att: Fighter, def: Fighter): Hit | null {
-  if (att.state.t !== 'attack' || att.state.hasHit) return null;
-  const blade = bladeSegment(att);
-  if (!blade) return null;
+/** How far the blade may move between samples. Thinner than the thinnest capsule. */
+const SWEEP_STEP = 0.04;
+const MAX_SUBSTEPS = 16;
+
+interface Sweep { prev: Seg | null; cur: Seg }
+
+const dist = (p: Vec3, q: Vec3) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
+
+function sweepOf(f: Fighter): Sweep | null {
+  const cur = bladeSegment(f);
+  return cur ? { prev: f.lastBlade, cur } : null;
+}
+
+function substeps(sw: Sweep | null): number {
+  if (!sw || !sw.prev) return 1;
+  const d = Math.max(dist(sw.prev.a, sw.cur.a), dist(sw.prev.b, sw.cur.b));
+  return Math.min(MAX_SUBSTEPS, Math.max(1, Math.ceil(d / SWEEP_STEP)));
+}
+
+/** Blade pose at sub-step k of n (k = n is this tick's pose). */
+function sweepAt(sw: Sweep, k: number, n: number): Seg {
+  if (!sw.prev) return sw.cur;
+  const t = k / n;
+  return { a: lerp(sw.prev.a, sw.cur.a, t), b: lerp(sw.prev.b, sw.cur.b, t) };
+}
+
+interface Hit { attacker: Fighter; defender: Fighter; zone: Zone; clean: boolean; k: number }
+
+/** Earliest sub-step at which att's blade touches def's body. */
+function findHit(att: Fighter, def: Fighter, sw: Sweep | null, n: number): Hit | null {
+  if (!sw || att.state.t !== 'attack' || att.state.hasHit) return null;
   const caps = bodyCapsules(def);
-  let best: { zone: Zone; d2: number; s: number } | null = null;
-  for (const zone of ZONES) {
-    const c = caps[zone];
-    const { dist2, s } = closestSegSeg(blade.a, blade.b, c.a, c.b);
-    const reach = c.r + att.weapon.bladeRadius;
-    if (dist2 <= reach * reach && (!best || dist2 < best.d2)) best = { zone, d2: dist2, s };
+  for (let k = 1; k <= n; k++) {
+    const blade = sweepAt(sw, k, n);
+    let best: { zone: Zone; d2: number; s: number } | null = null;
+    for (const zone of ZONES) {
+      const c = caps[zone];
+      const { dist2, s } = closestSegSeg(blade.a, blade.b, c.a, c.b);
+      const reach = c.r + att.weapon.bladeRadius;
+      if (dist2 <= reach * reach && (!best || dist2 < best.d2)) best = { zone, d2: dist2, s };
+    }
+    if (best) {
+      return { attacker: att, defender: def, zone: best.zone, clean: best.s >= att.weapon.cleanHitMinS, k };
+    }
   }
-  if (!best) return null;
-  return { attacker: att, defender: def, zone: best.zone, clean: best.s >= att.weapon.cleanHitMinS };
+  return null;
 }
 
 function applyHit(h: Hit): void {
@@ -113,15 +147,22 @@ function applyHit(h: Hit): void {
 }
 
 /**
- * Blade-on-blade. This is MY reading of BB2's rules, not a spec; tune it against the game:
- *  - opposite attack kinds in the same stance = "Perfect Defense": the swing that started
- *    later intercepts, attacker gets the long stagger, defender only a short recoil.
- *  - otherwise the intercepting swing is the one left open.
+ * Blade-on-blade. This is MY reading of BB2's rules, not a spec; tune it against the game.
+ * "Attacker" = the swing that started first; "interceptor" = the one that started later.
+ *  - Opposite kinds, same stance = Perfect Defense: attacker gets the long stagger,
+ *    interceptor only a short recoil.
+ *  - Anything else (same kind, OR different stances) = the interceptor is left open.
+ *  - Both started on the same tick = neither side earned it; both get the short recoil.
  */
 function resolveClash(a: Fighter, b: Fighter): void {
   if (a.state.t !== 'attack' || b.state.t !== 'attack') return;
   const sa = a.state, sb = b.state;
-  const [atk, def] = sa.frame >= sb.frame ? [a, b] : [b, a]; // further along = the attacker
+  if (sa.startTick === sb.startTick) {
+    a.state = { t: 'stagger', frame: 0, duration: a.weapon.recoilFrames };
+    b.state = { t: 'stagger', frame: 0, duration: b.weapon.recoilFrames };
+    return;
+  }
+  const [atk, def] = sa.startTick < sb.startTick ? [a, b] : [b, a];
   const perfect = sa.move.kind !== sb.move.kind && sa.move.stance === sb.move.stance;
   const loser = perfect ? atk : def;
   const winner = perfect ? def : atk;
@@ -129,14 +170,27 @@ function resolveClash(a: Fighter, b: Fighter): void {
   winner.state = { t: 'stagger', frame: 0, duration: winner.weapon.recoilFrames };
 }
 
-export function resolveCombat(a: Fighter, b: Fighter): void {
-  const ba = bladeSegment(a), bb = bladeSegment(b);
-  if (ba && bb) {
-    const { dist2 } = closestSegSeg(ba.a, ba.b, bb.a, bb.b);
+export type CombatEvent = 'none' | 'clash' | 'hit';
+
+export function resolveCombat(a: Fighter, b: Fighter): CombatEvent {
+  const swA = sweepOf(a), swB = sweepOf(b);
+  const n = Math.max(substeps(swA), substeps(swB));
+
+  // Earliest sub-step where the two blades touch, if both are live.
+  let kClash = Infinity;
+  if (swA && swB) {
     const reach = a.weapon.bladeRadius + b.weapon.bladeRadius;
-    if (dist2 <= reach * reach) { resolveClash(a, b); return; }
+    for (let k = 1; k <= n; k++) {
+      const pa = sweepAt(swA, k, n), pb = sweepAt(swB, k, n);
+      if (closestSegSeg(pa.a, pa.b, pb.a, pb.b).dist2 <= reach * reach) { kClash = k; break; }
+    }
   }
-  // Collect first, apply second, so simultaneous hits can trade (double KO is legal).
-  const hits = [findHit(a, b), findHit(b, a)].filter((h): h is Hit => h !== null);
-  for (const h of hits) applyHit(h);
+
+  // A body hit only counts if it happened before the blades met. Collect first, apply second,
+  // so two hits in the same tick trade (double KO is legal).
+  const hits = [findHit(a, b, swA, n), findHit(b, a, swB, n)]
+    .filter((h): h is Hit => h !== null && h.k < kClash);
+  if (hits.length) { for (const h of hits) applyHit(h); return 'hit'; }
+  if (kClash !== Infinity) { resolveClash(a, b); return 'clash'; }
+  return 'none';
 }

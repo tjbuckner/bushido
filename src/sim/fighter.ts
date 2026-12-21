@@ -1,12 +1,13 @@
 import { HUMAN_BODY } from './body';
-import type { AttackKind, Intent, MoveDef, Stance, Vec3, WeaponDef, Zone } from './types';
+import type { AttackKind, Intent, MoveDef, Seg, Stance, Vec3, WeaponDef, Zone } from './types';
 import { NO_INTENT, STANCES, ZONES, v3 } from './types';
 
 export const TICK_RATE = 60;
 
 export type FState =
   | { t: 'idle' }
-  | { t: 'attack'; move: MoveDef; frame: number; hasHit: boolean }
+  // startTick: world tick the swing began. Used to decide who attacked first in a clash.
+  | { t: 'attack'; move: MoveDef; frame: number; startTick: number; hasHit: boolean }
   | { t: 'stagger'; frame: number; duration: number }
   | { t: 'dead' };
 
@@ -21,6 +22,7 @@ export interface Fighter {
   wounds: Record<Zone, number>;
   disarmed: boolean;
   prev: Intent;                        // last tick's intent, for edge detection
+  lastBlade: Seg | null;               // live blade at the end of last tick, for swept hit tests
 }
 
 export function createFighter(id: 0 | 1, weapon: WeaponDef, x: number, z: number): Fighter {
@@ -28,7 +30,7 @@ export function createFighter(id: 0 | 1, weapon: WeaponDef, x: number, z: number
   for (const zone of ZONES) wounds[zone] = 0;
   return {
     id, weapon, pos: v3(x, 0, z), yaw: 0, stance: 'mid', crouching: false,
-    state: { t: 'idle' }, wounds, disarmed: false, prev: NO_INTENT,
+    state: { t: 'idle' }, wounds, disarmed: false, prev: NO_INTENT, lastBlade: null,
   };
 }
 
@@ -51,20 +53,24 @@ function moveSpeed(f: Fighter): number {
   return s;
 }
 
-export function startAttack(f: Fighter, kind: AttackKind): boolean {
+/** Lock-on: turn to face the opponent. The world calls this for both fighters before either moves. */
+export function faceFoe(f: Fighter, foe: Fighter): void {
+  if (f.state.t === 'dead') return;
+  f.yaw = Math.atan2(foe.pos.x - f.pos.x, foe.pos.z - f.pos.z);
+}
+
+export function startAttack(f: Fighter, kind: AttackKind, tick: number): boolean {
   const move = f.weapon.moves.find((m) => m.stance === f.stance && m.kind === kind);
   if (!move) return false;
-  f.state = { t: 'attack', move, frame: 0, hasHit: false };
+  f.state = { t: 'attack', move, frame: 0, startTick: tick, hasHit: false };
   return true;
 }
 
-export function stepFighter(f: Fighter, intent: Intent, foe: Fighter): void {
+export function stepFighter(f: Fighter, intent: Intent, tick: number): void {
   const prev = f.prev;
   f.prev = intent;
   if (f.state.t === 'dead') return;
 
-  // Always face the opponent (lock-on). Free camera/strafe comes from moveX.
-  f.yaw = Math.atan2(foe.pos.x - f.pos.x, foe.pos.z - f.pos.z);
   const fwd = forward(f.yaw);
   const rgt = right(f.yaw);
   const s = f.state;
@@ -84,8 +90,8 @@ export function stepFighter(f: Fighter, intent: Intent, foe: Fighter): void {
       f.pos.z += (rgt.z * mx + fwd.z * mz) * sp;
 
       if (!f.disarmed) {
-        if (intent.attackNormal && !prev.attackNormal) startAttack(f, 'normal');
-        else if (intent.attackReverse && !prev.attackReverse) startAttack(f, 'reverse');
+        if (intent.attackNormal && !prev.attackNormal) startAttack(f, 'normal', tick);
+        else if (intent.attackReverse && !prev.attackReverse) startAttack(f, 'reverse', tick);
       }
       break;
     }
