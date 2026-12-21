@@ -72,7 +72,7 @@ class Part:
             loop[self.uv].uv = uvs[i] if uvs else WHITE_UV
         return f
 
-    def loft(self, sections, sides=8, cap_start=True, cap_end=True, color_fn=None, axis='y', origin=(0, 0, 0)):
+    def loft(self, sections, sides=8, cap_start=True, cap_end=True, color_fn=None, axis='y', origin=(0, 0, 0), uv_rect=None):
         """
         A tube through elliptical cross-sections, the basic shape of PS1 limbs.
         sections: list of dicts {t, rx, rz, cx?, cz?, color} along `axis` ('y' or 'z').
@@ -91,12 +91,19 @@ class Part:
                     p = (ox + s.get('cx', 0) + u, oy + s.get('cy', 0) + w, oz + s['t'])
                 ring.append(self.bm.verts.new(to_blender(*p)))
             rings.append(ring)
-        for si in range(len(rings) - 1):
+        n = len(rings) - 1
+        for si in range(n):
             for k in range(sides):
                 a, b = rings[si][k], rings[si][(k + 1) % sides]
                 c, d = rings[si + 1][(k + 1) % sides], rings[si + 1][k]
                 col = color_fn(si, k, sections[si]) if color_fn else sections[si]['color']
-                self._face([a, b, c, d], col)
+                uvs = None
+                if uv_rect:   # wrap the atlas rectangle once around the tube, top to bottom
+                    u0, v0, u1, v1 = uv_rect
+                    U = lambda kk: u0 + (u1 - u0) * kk / sides
+                    V = lambda ss: v1 - (v1 - v0) * ss / n
+                    uvs = [(U(k), V(si)), (U(k + 1), V(si)), (U(k + 1), V(si + 1)), (U(k), V(si + 1))]
+                self._face([a, b, c, d], col, uvs=uvs)
         if cap_start:
             self._face(list(reversed(rings[0])), sections[0]['color'], smooth=False)
         if cap_end:

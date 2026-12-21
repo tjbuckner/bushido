@@ -10,6 +10,7 @@ import type { Seg } from '../sim/types';
 import { v3 } from '../sim/types';
 import { buildDojo } from './arena';
 import { flat } from './ps1';
+import { LIGHT } from './setup';
 
 /**
  * Stages are presentation: the fight happens on the plane z = 0 between x = -half..half. A stage
@@ -62,8 +63,8 @@ export function applyEnv(scene: Scene, env: Env, lights: { hemi: { intensity: nu
   scene.fogColor = c;
   scene.fogStart = env.fogStart;
   scene.fogEnd = env.fogEnd;
-  lights.hemi.intensity = env.hemi;
-  lights.sun.intensity = env.sun;
+  lights.hemi.intensity = env.hemi * LIGHT.fill;
+  lights.sun.intensity = env.sun * LIGHT.key;
 }
 
 function ground(scene: Scene, half: number, color: string, depth = 14): Mesh {

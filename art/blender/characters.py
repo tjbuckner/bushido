@@ -83,9 +83,26 @@ def paint_face(atlas, skin, brow, eye='#141110', mouth='#6a3a2a', stubble=None, 
         for k in range(-5, 6):
             atlas.ellipse(bx + k * 0.9, by + (k * sx) * scowl * 0.5, 1.6, 1.4, hexrgb(brow))  # brow
     mx, my = px(0, -0.068)
-    atlas.ellipse(mx, my, 6.5, 1.1, hexrgb(mouth))
+    atlas.ellipse(mx, my, 5.5, 1.0, hexrgb(mouth))
+    for sx in (-1, 1):                                       # corners turned down: a frown, not a smile
+        atlas.ellipse(mx + sx * 5.5, my - 1.2, 1.6, 1.0, hexrgb(mouth))
     nx, ny = px(0, -0.025)
     atlas.ellipse(nx, ny - 1, 3, 1.2, shade(skin, 0.7), 0.6)                               # nostril shade
+
+
+PATTERN_UV = (0.0, 0.0, 0.5, 0.5)   # bottom-left quarter of the atlas
+
+
+def paint_motif(atlas, base, motif):
+    """Fabric with a scattered light motif (small paired leaves), staggered rows, 64x64 px."""
+    atlas.fill(0, 0, 64, 64, base)
+    for row in range(4):
+        for col in range(4):
+            x = 8 + col * 16 + (8 if row % 2 else 0)
+            y = 8 + row * 16
+            atlas.ellipse(x % 64 - 1.5, y, 2.4, 1.1, motif)
+            atlas.ellipse(x % 64 + 1.5, y + 1.5, 2.4, 1.1, motif)
+            atlas.ellipse(x % 64, y - 1, 1.0, 1.0, shade(motif, 0.8))
 
 
 def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=None):
@@ -107,7 +124,7 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
     return [up, fo]
 
 
-def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', sole='#a8915f', strap='#3a2a20', wraps=None, cord='#d8d0bc', bare=False):
+def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', sole='#a8915f', strap='#3a2a20', wraps=None, cord='#d8d0bc', bare=False, uv_rect=None):
     def pleat(ri, k, s):
         base = s['color']
         return shade(base, 0.82) if pleats and k % 2 == 0 else base
@@ -120,15 +137,17 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
         tabi = '#' + ''.join(f'{int(v * 255):02x}' for v in cloth)
     else:      # hakama legs, pleated
         th = Part('thigh' + name_suffix)
-        th.loft([ring(-0.03, 0.12, 0.11, cloth), ring(0.20, 0.135, 0.125, cloth), ring(0.44, 0.15, 0.145, cloth)],
-                sides=10, color_fn=pleat)
+        tc = (1.0, 1.0, 1.0) if uv_rect else cloth
+        th.loft([ring(-0.03, 0.12, 0.11, tc), ring(0.20, 0.135, 0.125, tc), ring(0.44, 0.15, 0.145, tc)],
+                sides=10, color_fn=pleat, uv_rect=uv_rect)
         sh = Part('shin' + name_suffix)
     if bare:
         pass
     elif wraps:
         # Hakama bloused over the knee, then gaiters wrapped tight down to the ankle with cord ties.
-        sh.loft([ring(-0.02, 0.155, 0.15, cloth), ring(0.10, 0.15, 0.14, cloth), ring(0.19, 0.12, 0.11, cloth),
-                 ring(0.22, 0.07, 0.068, shade(cloth, 0.7))], sides=10, color_fn=pleat, cap_end=False)
+        tc = (1.0, 1.0, 1.0) if uv_rect else cloth
+        sh.loft([ring(-0.02, 0.155, 0.15, tc), ring(0.10, 0.15, 0.14, tc), ring(0.19, 0.12, 0.11, tc),
+                 ring(0.22, 0.07, 0.068, shade(tc, 0.7))], sides=10, color_fn=pleat, cap_end=False, uv_rect=uv_rect)
         wr = hexrgb(wraps)
         secs = [ring(0.20 + 0.025 * i, 0.062 - 0.0022 * i, 0.06 - 0.002 * i, hexrgb(cord) if i in (2, 6) else wr) for i in range(10)]
         sh.loft(secs, sides=8)
@@ -187,8 +206,8 @@ def scabbard(p, start, end, r, color, handle=None, handle_len=0.2):
 
 MUSASHI_COSTUMES = {
     # The Samurai trilogy look: cream crested kimono, headband, hakama tucked into gaiters.
-    0: dict(name='Wanderer', style='hakama', kimono='#c9b08a', crest='#2a2320', hakama='#2e2c33', obi='#ddd0ab',
-            collar='#f0e8d4', hair='#15110e', band='#c9a24e', wraps='#3a3d47'),
+    0: dict(name='Wanderer', style='hakama', kimono='#c9b08a', crest='#2a2320', hakama='#3a4256', obi='#ddd0ab',
+            collar='#f0e8d4', hair='#15110e', band='#c0602a', wraps='#3a3d47', motif='#6c7590'),
     # Bodyguard (Yojimbo / Sanjuro): faded grey kimono to below the knee, no hakama, bare shins, scruffy.
     1: dict(name='The Bodyguard', style='robe', kimono='#6f7178', crest='#d8d2c2', hakama='#6f7178', obi='#3a3833',
             collar='#2e2d2b', hair='#141210'),
@@ -227,10 +246,15 @@ def musashi(atlas, c):
     parts.append(t)
 
     # Pelvis: the top of the hakama (pleated skirt) and two swords at the left hip.
+    pattern = None
+    if 'motif' in c:
+        paint_motif(atlas, hakama, hexrgb(c['motif']))
+        pattern = PATTERN_UV
     pv = Part('pelvis')
     if style == 'hakama':
-        pv.loft([ring(0.06, 0.168, 0.128, hakama), ring(-0.02, 0.18, 0.135, hakama), ring(-0.14, 0.20, 0.15, hakama),
-                 ring(-0.24, 0.21, 0.16, shade(hakama, 0.85))], sides=12, cap_end=False,
+        hc = (1.0, 1.0, 1.0) if pattern else hakama
+        pv.loft([ring(0.06, 0.168, 0.128, hc), ring(-0.02, 0.18, 0.135, hc), ring(-0.14, 0.20, 0.15, hc),
+                 ring(-0.24, 0.21, 0.16, shade(hc, 0.85))], sides=12, cap_end=False, uv_rect=pattern,
                 color_fn=lambda ri, k, s: shade(s['color'], 0.84) if k % 2 == 0 else s['color'])
     elif style == 'robe':
         # Kimono skirt to below the knee; the front panels overlap in a line down the front.
@@ -250,47 +274,45 @@ def musashi(atlas, c):
     scabbard(pv, (-0.19, 0.0, 0.16), (-0.23, -0.05, -0.30), 0.02, hexrgb('#2b1d14'), handle=hexrgb('#1f2433'), handle_len=0.14)
     parts.append(pv)
 
-    # Head: face texture, stubble, a scowl, wild hair held back by a headband, a loose topknot.
+    # Head, after Mifune: heavy low brows and a scowl, stubble, a strong jaw; thick untidy hair swept
+    # back into a bound topknot (chasen) with loose strands, held by the headband.
     atlas.fill(0, 64, 64, 64, skin)                          # the face region starts as plain skin
-    paint_face(atlas, skin, brow='#1a1410', stubble='#7a5a44', scowl=0.6)
+    paint_face(atlas, skin, brow='#120e0b', stubble='#7a5a44', scowl=1.1)
     h = Part('head')
-    head_base(h, skin, jaw=1.06)
+    head_base(h, skin, jaw=1.12)
     rnd = lib.seeded(7)
-    for i in range(18):                                     # wild hair: spikes around the scalp
-        a = rnd.uniform(-2.6, 2.6)                          # around the head, avoiding the face
-        el = rnd.uniform(0.15, 1.25)                        # height on the head
-        bx, by, bz = math.sin(a) * 0.085 * math.cos(el * 0.6), 0.03 + math.sin(el) * 0.1, -math.cos(a) * 0.09 * math.cos(el * 0.6)
-        if bz > 0.04 and by < 0.075:
-            continue                                        # keep the forehead and face clear
-        out = (bx * 2.1, by + rnd.uniform(0.05, 0.11), bz * 2.0 - 0.03)
-        h.cone((bx, by, bz), out, rnd.uniform(0.035, 0.05), shade(hair, rnd.uniform(0.85, 1.2)), sides=4,
-               tip_color=shade(hair, 1.6))
-    h.loft([ring(0.02, 0.095, 0.10, hair, cz=-0.012), ring(0.08, 0.1, 0.106, hair, cz=-0.02),
-            ring(0.13, 0.075, 0.082, hair, cz=-0.02), ring(0.155, 0.02, 0.02, hair, cz=-0.02)], sides=10, cap_start=False)  # scalp
-    h.tube([(0, 0.14, -0.03), (0, 0.19, -0.07), (0, 0.205, -0.12)], [0.022, 0.018, 0.012], hair, sides=5)                  # topknot
+    # Hair volume: a full cap over the top, sides and back, sitting a little proud of the skull.
+    h.loft([ring(-0.085, 0.074, 0.08, hair, cz=-0.055), ring(-0.03, 0.098, 0.1, hair, cz=-0.05),
+            ring(0.04, 0.106, 0.11, hair, cz=-0.035), ring(0.095, 0.104, 0.11, hair, cz=-0.018),
+            ring(0.14, 0.078, 0.086, hair, cz=-0.03), ring(0.17, 0.03, 0.035, hair, cz=-0.045)], sides=12, cap_start=False)
+    # Swept-back clumps give the volume an untidy, hand-cut silhouette.
+    for i in range(12):
+        a = rnd.uniform(-1.9, 1.9) + 3.14159                 # top and back
+        by = rnd.uniform(0.04, 0.15)
+        bx, bz = math.sin(a) * 0.1, math.cos(a) * 0.1 - 0.02
+        tip = (bx * 1.25, by + rnd.uniform(-0.02, 0.03), bz * 1.3 - rnd.uniform(0.03, 0.07))
+        h.cone((bx * 0.9, by, bz * 0.9), tip, rnd.uniform(0.035, 0.05), shade(hair, rnd.uniform(0.85, 1.1)), sides=4,
+               tip_color=shade(hair, 1.35))
+    # The topknot: a thick bound tuft rising from the crown and falling back, tied with a pale cord.
+    h.tube([(0, 0.15, -0.05), (0, 0.205, -0.085), (0, 0.235, -0.13), (0, 0.22, -0.18)], [0.042, 0.036, 0.03, 0.018], hair, sides=6)
+    h.tube([(0, 0.158, -0.052), (0, 0.172, -0.06)], 0.046, hexrgb('#cfc4a8'), sides=6)          # cord binding
+    # A few loose strands over the forehead and temples.
+    for (x, y, z, dx, dy) in ((0.075, 0.07, 0.06, 0.015, -0.06), (-0.078, 0.068, 0.058, -0.015, -0.055)):   # at the temples, off the face
+        h.cone((x, y, z), (x + dx, y + dy, z + 0.012), 0.012, shade(hair, 1.2), sides=3)
     if 'band' in c:                                          # hachimaki headband, knotted at the back with trailing ends
         band = hexrgb(c['band'])
-        h.loft([ring(0.035, 0.1, 0.108, band, cz=-0.004), ring(0.07, 0.1, 0.108, band, cz=-0.006)], sides=12, cap_start=False, cap_end=False)
-        h.box((0, 0.05, -0.115), (0.05, 0.04, 0.03), shade(band, 0.85))
+        h.loft([ring(0.062, 0.11, 0.116, band, cz=-0.008), ring(0.096, 0.108, 0.114, band, cz=-0.012)], sides=12, cap_start=False, cap_end=False)   # on the forehead, above the brows
+        h.box((0, 0.078, -0.126), (0.055, 0.045, 0.035), shade(band, 0.8))
         for sx in (-1, 1):
-            h.tube([(sx * 0.01, 0.045, -0.12), (sx * 0.03, -0.02, -0.17), (sx * 0.05, -0.08, -0.19)], [0.012, 0.011, 0.009], band, sides=4, flat=0.4)
+            h.tube([(sx * 0.01, 0.075, -0.13), (sx * 0.035, -0.02, -0.18), (sx * 0.055, -0.09, -0.2)], [0.013, 0.012, 0.01], band, sides=4, flat=0.4)
     for sx in (-1, 1):
-        h.cone((sx * 0.088, 0.03, -0.01), (sx * 0.1, -0.03, 0.0), 0.02, hair, sides=4)                                       # sideburns
-    # Back of the head: a hair mass down to the nape, plus spikes falling backward.
-    h.loft([ring(-0.075, 0.07, 0.075, hair, cz=-0.035), ring(-0.02, 0.092, 0.095, hair, cz=-0.03),
-            ring(0.04, 0.1, 0.104, hair, cz=-0.026)], sides=10, cap_start=False, cap_end=False)
-    for i in range(10):
-        a = rnd.uniform(2.3, 4.0)                           # back half only
-        by = rnd.uniform(-0.06, 0.07)
-        bx, bz = math.sin(a) * 0.09, math.cos(a) * 0.095 - 0.03
-        h.cone((bx, by, bz), (bx * 1.5, by - rnd.uniform(0.04, 0.09), bz * 1.6 - 0.04), rnd.uniform(0.03, 0.045),
-               shade(hair, rnd.uniform(0.85, 1.15)), sides=4, tip_color=shade(hair, 1.4))
+        h.cone((sx * 0.09, 0.03, -0.005), (sx * 0.1, -0.035, 0.01), 0.02, hair, sides=4)                                    # sideburns
     parts.append(h)
 
     for s in ('L', 'R'):
         parts += arm_parts(s, kimono, shade(kimono, 0.45), skin)
         if style == 'hakama':
-            parts += leg_parts(s, hakama, shade(hakama, 0.6), wraps=c.get('wraps'), tabi=c.get('wraps', '#ddd8cb'), sole='#c2a66a', strap='#8a6a3a')
+            parts += leg_parts(s, hakama, shade(hakama, 0.6), wraps=c.get('wraps'), tabi=c.get('wraps', '#ddd8cb'), sole='#c2a66a', strap='#8a6a3a', uv_rect=pattern)
         else:
             parts += leg_parts(s, skin, skin, bare=True, sole='#c2a66a', strap='#8a6a3a')
 

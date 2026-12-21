@@ -7,6 +7,9 @@ import { Scene } from '@babylonjs/core/scene';
 import type { Camera } from '@babylonjs/core';
 import { PS1, crtOverlay, setupPs1 } from './ps1';
 
+/** Contrast: fill (ambient) down, key (sun) up. Every stage's light levels are multiplied by these. */
+export const LIGHT = { fill: 0.55, key: 1.7 };
+
 /** Engine, scene, lights and fog shared by every page. Call `attach(camera)` once a camera exists. */
 export function createScene(canvas: HTMLCanvasElement, bg = '#17151a') {
   const engine = new Engine(canvas, false, { stencil: false, preserveDrawingBuffer: false }, false);
@@ -20,10 +23,12 @@ export function createScene(canvas: HTMLCanvasElement, bg = '#17151a') {
 
   const hemi = new HemisphericLight('sky', new Vector3(0, 1, 0), scene);
   hemi.diffuse = Color3.FromHexString('#c8c0b0');
-  hemi.groundColor = Color3.FromHexString('#2a2430');
-  hemi.intensity = 0.75;
-  const sun = new DirectionalLight('sun', new Vector3(-0.5, -1, 0.6), scene);
-  sun.intensity = 0.8;
+  hemi.groundColor = Color3.FromHexString('#1c1820');
+  hemi.intensity = 0.75 * LIGHT.fill;
+  // Key light from the front-left and above: hard, warm, like the PS1 fighters' character lighting.
+  const sun = new DirectionalLight('sun', new Vector3(-0.45, -0.85, 0.55), scene);
+  sun.diffuse = Color3.FromHexString('#fff2dc');
+  sun.intensity = 0.8 * LIGHT.key;
 
   const crt = crtOverlay(document.body);
   let reapply = () => {};
