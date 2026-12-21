@@ -107,15 +107,25 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
     return [up, fo]
 
 
-def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', sole='#a8915f', strap='#3a2a20', wraps=None, cord='#d8d0bc'):
+def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', sole='#a8915f', strap='#3a2a20', wraps=None, cord='#d8d0bc', bare=False):
     def pleat(ri, k, s):
         base = s['color']
         return shade(base, 0.82) if pleats and k % 2 == 0 else base
-    th = Part('thigh' + name_suffix)
-    th.loft([ring(-0.03, 0.12, 0.11, cloth), ring(0.20, 0.135, 0.125, cloth), ring(0.44, 0.15, 0.145, cloth)],
-            sides=10, color_fn=pleat)
-    sh = Part('shin' + name_suffix)
-    if wraps:
+    if bare:   # bare legs: thigh and calf shapes in skin, straw sandals, no socks
+        th = Part('thigh' + name_suffix)
+        th.loft([ring(-0.03, 0.08, 0.085, cloth), ring(0.15, 0.085, 0.09, cloth), ring(0.44, 0.06, 0.062, cloth)], sides=8)
+        sh = Part('shin' + name_suffix)
+        sh.loft([ring(-0.02, 0.058, 0.06, cloth), ring(0.12, 0.062, 0.07, cloth, cz=-0.01), ring(0.40, 0.04, 0.042, cloth),
+                 ring(0.44, 0.042, 0.042, cloth)], sides=8)
+        tabi = '#' + ''.join(f'{int(v * 255):02x}' for v in cloth)
+    else:      # hakama legs, pleated
+        th = Part('thigh' + name_suffix)
+        th.loft([ring(-0.03, 0.12, 0.11, cloth), ring(0.20, 0.135, 0.125, cloth), ring(0.44, 0.15, 0.145, cloth)],
+                sides=10, color_fn=pleat)
+        sh = Part('shin' + name_suffix)
+    if bare:
+        pass
+    elif wraps:
         # Hakama bloused over the knee, then gaiters wrapped tight down to the ankle with cord ties.
         sh.loft([ring(-0.02, 0.155, 0.15, cloth), ring(0.10, 0.15, 0.14, cloth), ring(0.19, 0.12, 0.11, cloth),
                  ring(0.22, 0.07, 0.068, shade(cloth, 0.7))], sides=10, color_fn=pleat, cap_end=False)
@@ -176,13 +186,21 @@ def scabbard(p, start, end, r, color, handle=None, handle_len=0.2):
 # Musashi
 
 MUSASHI_COSTUMES = {
-    0: dict(name='Wanderer', kimono='#c9b08a', crest='#2a2320', hakama='#2e2c33', obi='#ddd0ab', collar='#f0e8d4',
-            hair='#15110e', band='#c9a24e', wraps='#3a3d47'),
+    # The Samurai trilogy look: cream crested kimono, headband, hakama tucked into gaiters.
+    0: dict(name='Wanderer', style='hakama', kimono='#c9b08a', crest='#2a2320', hakama='#2e2c33', obi='#ddd0ab',
+            collar='#f0e8d4', hair='#15110e', band='#c9a24e', wraps='#3a3d47'),
+    # Bodyguard (Yojimbo / Sanjuro): faded grey kimono to below the knee, no hakama, bare shins, scruffy.
+    1: dict(name='The Bodyguard', style='robe', kimono='#6f7178', crest='#d8d2c2', hakama='#6f7178', obi='#3a3833',
+            collar='#2e2d2b', hair='#141210'),
+    # Wild Farmer (Seven Samurai's would-be samurai): short ragged kimono, bare legs, sun-darkened skin.
+    2: dict(name='The Wild Farmer', style='ragged', kimono='#a28b67', hakama='#a28b67', obi='#5a4630', collar='#7d6a50',
+            hair='#120f0c', skin='#b58258', band='#8a7448'),
 }
 
 
 def musashi(atlas, c):
-    skin = hexrgb('#c79a70')
+    style = c.get('style', 'hakama')
+    skin = hexrgb(c.get('skin', '#c79a70'))
     kimono, hakama, obi = hexrgb(c['kimono']), hexrgb(c['hakama']), hexrgb(c['obi'])
     collar, hair = hexrgb(c['collar']), hexrgb(c['hair'])
     parts = []
@@ -192,10 +210,14 @@ def musashi(atlas, c):
     t.loft([ring(-0.02, 0.17, 0.13, kimono), ring(0.03, 0.175, 0.135, obi), ring(0.13, 0.175, 0.135, obi),
             ring(0.14, 0.175, 0.133, kimono), ring(0.30, 0.205, 0.138, kimono), ring(0.42, 0.225, 0.132, kimono),
             ring(0.48, 0.205, 0.12, kimono), ring(0.53, 0.090, 0.075, kimono)], sides=12)
-    crest = hexrgb(c.get('crest', '#2a2320'))
-    for (x, y, z) in ((0.11, 0.36, 1), (-0.11, 0.36, 1), (0.0, 0.38, -1), (0.12, 0.22, 1), (-0.13, 0.22, 1)):
-        zz = z * 0.136
-        t.tube([(x, y, zz - z * 0.006), (x, y, zz + z * 0.006)], 0.032, crest, sides=8)          # kamon (crests)
+    if 'crest' in c:
+        crest = hexrgb(c['crest'])
+        spots = ((0.11, 0.36, 1), (-0.11, 0.36, 1), (0.0, 0.38, -1), (0.12, 0.22, 1), (-0.13, 0.22, 1))
+        if style == 'robe':
+            spots = ((0.11, 0.38, 1), (-0.11, 0.38, 1), (0.0, 0.40, -1))     # formal: chest and back only, smaller
+        for (x, y, z) in spots:
+            zz = z * 0.136
+            t.tube([(x, y, zz - z * 0.006), (x, y, zz + z * 0.006)], 0.032 if style != 'robe' else 0.024, crest, sides=8)  # kamon
     t.loft([ring(0.50, 0.055, 0.055, skin), ring(0.64, 0.050, 0.052, skin)], sides=8)                     # neck
     # Crossed collar (left over right): an inner white collar and the kimono's dark edge band.
     for side, col, off in ((1, collar, 0.0), (-1, collar, 0.0), (1, shade(kimono, 0.6), 0.03), (-1, shade(kimono, 0.6), 0.03)):
@@ -206,9 +228,24 @@ def musashi(atlas, c):
 
     # Pelvis: the top of the hakama (pleated skirt) and two swords at the left hip.
     pv = Part('pelvis')
-    pv.loft([ring(0.06, 0.168, 0.128, hakama), ring(-0.02, 0.18, 0.135, hakama), ring(-0.14, 0.20, 0.15, hakama),
-             ring(-0.24, 0.21, 0.16, shade(hakama, 0.85))], sides=12, cap_end=False,
-            color_fn=lambda ri, k, s: shade(s['color'], 0.84) if k % 2 == 0 else s['color'])
+    if style == 'hakama':
+        pv.loft([ring(0.06, 0.168, 0.128, hakama), ring(-0.02, 0.18, 0.135, hakama), ring(-0.14, 0.20, 0.15, hakama),
+                 ring(-0.24, 0.21, 0.16, shade(hakama, 0.85))], sides=12, cap_end=False,
+                color_fn=lambda ri, k, s: shade(s['color'], 0.84) if k % 2 == 0 else s['color'])
+    elif style == 'robe':
+        # Kimono skirt to below the knee; the front panels overlap in a line down the front.
+        pv.loft([ring(0.06, 0.172, 0.132, kimono), ring(-0.15, 0.19, 0.15, kimono), ring(-0.40, 0.2, 0.16, kimono),
+                 ring(-0.52, 0.2, 0.16, shade(kimono, 0.7))], sides=12, cap_end=False)
+        pv.tube([(0.04, 0.05, 0.135), (0.07, -0.25, 0.155), (0.09, -0.51, 0.162)], 0.012, shade(kimono, 0.55), sides=4, flat=0.4)
+    else:
+        # Ragged short kimono: hem at mid-thigh with hanging tatters.
+        pv.loft([ring(0.06, 0.172, 0.132, kimono), ring(-0.12, 0.185, 0.145, kimono), ring(-0.26, 0.19, 0.15, shade(kimono, 0.8))],
+                sides=12, cap_end=False)
+        rnd_t = lib.seeded(3)
+        for k in range(11):
+            a = 2 * math.pi * k / 11
+            x, z = 0.19 * math.cos(a), 0.15 * math.sin(a)
+            pv.cone((x, -0.25, z), (x * 1.05, -0.25 - rnd_t.uniform(0.04, 0.11), z * 1.05), 0.035, shade(kimono, 0.8), sides=3)
     scabbard(pv, (-0.17, 0.02, 0.22), (-0.24, -0.08, -0.55), 0.024, hexrgb('#141414'), handle=hexrgb('#1f2433'), handle_len=0.24)
     scabbard(pv, (-0.19, 0.0, 0.16), (-0.23, -0.05, -0.30), 0.02, hexrgb('#2b1d14'), handle=hexrgb('#1f2433'), handle_len=0.14)
     parts.append(pv)
@@ -239,11 +276,23 @@ def musashi(atlas, c):
             h.tube([(sx * 0.01, 0.045, -0.12), (sx * 0.03, -0.02, -0.17), (sx * 0.05, -0.08, -0.19)], [0.012, 0.011, 0.009], band, sides=4, flat=0.4)
     for sx in (-1, 1):
         h.cone((sx * 0.088, 0.03, -0.01), (sx * 0.1, -0.03, 0.0), 0.02, hair, sides=4)                                       # sideburns
+    # Back of the head: a hair mass down to the nape, plus spikes falling backward.
+    h.loft([ring(-0.075, 0.07, 0.075, hair, cz=-0.035), ring(-0.02, 0.092, 0.095, hair, cz=-0.03),
+            ring(0.04, 0.1, 0.104, hair, cz=-0.026)], sides=10, cap_start=False, cap_end=False)
+    for i in range(10):
+        a = rnd.uniform(2.3, 4.0)                           # back half only
+        by = rnd.uniform(-0.06, 0.07)
+        bx, bz = math.sin(a) * 0.09, math.cos(a) * 0.095 - 0.03
+        h.cone((bx, by, bz), (bx * 1.5, by - rnd.uniform(0.04, 0.09), bz * 1.6 - 0.04), rnd.uniform(0.03, 0.045),
+               shade(hair, rnd.uniform(0.85, 1.15)), sides=4, tip_color=shade(hair, 1.4))
     parts.append(h)
 
     for s in ('L', 'R'):
         parts += arm_parts(s, kimono, shade(kimono, 0.45), skin)
-        parts += leg_parts(s, hakama, shade(hakama, 0.6), wraps=c.get('wraps'), tabi=c.get('wraps', '#ddd8cb'), sole='#c2a66a', strap='#8a6a3a')
+        if style == 'hakama':
+            parts += leg_parts(s, hakama, shade(hakama, 0.6), wraps=c.get('wraps'), tabi=c.get('wraps', '#ddd8cb'), sole='#c2a66a', strap='#8a6a3a')
+        else:
+            parts += leg_parts(s, skin, skin, bare=True, sole='#c2a66a', strap='#8a6a3a')
 
     w = Part('weapon')
     katana(w)

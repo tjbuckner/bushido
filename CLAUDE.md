@@ -69,6 +69,12 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - Viewer camera for inspection: `characters.html?c=musashi&ui=0&ps1=0&crt=0&alpha=0&beta=1.5&radius=0.85&ty=1.62`;
   `scripts/console.ts <url> <secs> <png>` screenshots any page and prints its console.
 
+## Sound
+- `src/render/audio.ts` plays cues from `public/sfx/*.mp3`, which is git-ignored: 効果音ラボ's licence
+  allows use in games but forbids redistributing raw files, and this repo is public. The deployed site
+  is silent until hosting is private (e.g. Cloudflare Pages from a private repo). Missing files = silence.
+- Never script around a site's bot protection (Cloudflare challenges etc.); the owner downloads those by hand.
+
 ## Tools
 - Blender 5.3: `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` (run headless with `--background --python`).
 

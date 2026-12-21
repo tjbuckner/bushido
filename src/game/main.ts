@@ -26,6 +26,7 @@ import type { Intent } from '../sim/types';
 import { NO_INTENT } from '../sim/types';
 import { Bot } from '../bot/bot';
 import { Hud } from './hud';
+import { play, unlockAudio } from '../render/audio';
 import type { Side } from './match';
 import { Match } from './match';
 
@@ -41,7 +42,10 @@ camera.fov = 0.75;
 S.attach(camera);
 const ARENA_HALF = 7;
 let stage: Stage = buildStage(scene, 'dojo', ARENA_HALF);
+let ambience: AudioBufferSourceNode | null = null;
 function setStage(id: StageId): void {
+  ambience?.stop(); ambience = null;
+  if (id === 'grass') ambience = play('wind', { volume: 0.35, loop: true });
   if (stage.id === id) return;
   stage.dispose();
   stage = buildStage(scene, id, ARENA_HALF);
@@ -381,16 +385,21 @@ function afterTick(m: Match): void {
       const att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
       const dir = new Vector3(Math.sign(def.pos.x - att.pos.x) || 1, 0.3, 0);
       effects.blood(at, dir, e.fatal ? 70 : 18);
+      play(e.fatal ? 'kill' : 'cut', { volume: e.fatal ? 1 : 0.8 });
       shake = Math.max(shake, e.fatal ? 0.22 : 0.08);
       if (e.fatal) hud.pop(0.55);
       if (blindOn()) ping(e.defender, 1);
     } else {
       effects.sparks(at, e.perfect ? 28 : 14);
+      play(e.block ? 'block' : e.perfect ? 'parry' : 'clash', { volume: e.perfect ? 1 : 0.85 });
       shake = Math.max(shake, e.perfect ? 0.12 : 0.07);
       if (e.perfect) hud.pop(0.3);
       if (blindOn()) ping(BLIND_TARGET, 1);
     }
   }
+  // Swing whooshes as attacks start, and the draw of the blade when a round begins.
+  for (const f of w.fighters) if (f.state.t === 'attack' && f.state.frame === 0) play('swing', { volume: 0.6 });
+  if (m.phase === 'intro' && m.phaseTick === 20) play('draw', { volume: 0.7 });
   if (blindOn()) {
     // "Sound" from the opponent: footsteps, swings, stance shifts, jumps, dodges.
     const f = w.fighters[BLIND_TARGET]!, v = views[BLIND_TARGET]!;
@@ -457,6 +466,8 @@ function updateStats(): void {
 // ------------------------------------------------------------------------------------------
 // Keyboard shortcuts
 
+for (const ev of ['keydown', 'pointerdown', 'touchstart'] as const) window.addEventListener(ev, unlockAudio, { passive: true });
+
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && match) showMenu(!menuOpen);
   else if (menuOpen) return;
@@ -479,6 +490,7 @@ engine.runRenderLoop(() => {
   const dt = Math.min(engine.getDeltaTime() / 1000, 0.25);
   renderFrame++;
   const pads = scanPads();
+  if (padOrder.length) unlockAudio();
   for (const p of padOrder) if (pads.pressed(p, 9)) showMenu(!menuOpen || !match);   // Options/Start
   if (menuOpen && padOrder.some((p) => pads.pressed(p, 0))) start(mode);              // Cross/A starts
 
@@ -529,6 +541,7 @@ engine.runRenderLoop(() => {
       // After the slow-mo, the round's winner does their victory pose (presentation only).
       const won = m.phase !== 'fight' && m.phase !== 'intro' && m.log.length > 0 && m.log[m.log.length - 1]!.winner === i && f.state.t !== 'dead';
       if (won && m.timeScale === 1) {
+        if (v.winT < 1.45 && v.winT + dt >= 1.45 && p.look.weapon.id === 'katana') play('sheathe', { volume: 0.8 });   // noto
         v.winT += dt;
         p.setJoints(solvePose(victoryPose(p.look.weapon, v.winT), p.look.weapon.offHand));
       } else {

@@ -243,7 +243,7 @@ def make_material(name, atlas_img):
     return mat
 
 
-def bake_ao(objects, strength=0.3, samples=24):
+def bake_ao(objects, strength=0.3, samples=128):   # enough samples that AO isn't blotchy
     """
     Bake ambient occlusion with Cycles into a temp colour attribute and darken 'Col' by it, the
     pre-lit look of PS1 models (creases, under the hair, inside sleeves get darker).
