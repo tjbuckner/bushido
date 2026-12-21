@@ -1,0 +1,49 @@
+import type { Fighter, FState } from './fighter';
+import type { World } from './world';
+
+/**
+ * Fast copies of the world for rollback netcode: save a frame, restore it later, re-simulate.
+ * Static data (weapons, moves, rules) is shared by reference; everything that changes is copied.
+ */
+
+function cloneState(s: FState): FState {
+  return s.t === 'attack' ? { ...s, cut: s.cut ? [...s.cut] : undefined } : { ...s };
+}
+
+function cloneFighter(f: Fighter): Fighter {
+  return {
+    ...f,
+    pos: { ...f.pos },
+    state: cloneState(f.state),
+    wounds: { ...f.wounds },
+    buffer: f.buffer ? { ...f.buffer } : null,
+    // prev (Intent), lastBlade and lastClashBlade are replaced, never mutated, so sharing is safe.
+  };
+}
+
+export function cloneWorld(w: World): World {
+  return { ...w, fighters: w.fighters.map(cloneFighter), events: [...w.events] };
+}
+
+/**
+ * 32-bit FNV-1a hash of everything that matters in the world. Peers compare these to detect a
+ * desync (both sides should compute exactly the same number for the same frame).
+ */
+export function hashWorld(w: World): number {
+  let h = 0x811c9dc5;
+  const mix = (n: number) => {
+    // Hash the exact bits of each number, so 0.1 + 0.2 differences can't hide.
+    const buf = new Float64Array([n]);
+    const bytes = new Uint8Array(buf.buffer);
+    for (let i = 0; i < 8; i++) { h ^= bytes[i]!; h = Math.imul(h, 0x01000193); }
+  };
+  mix(w.tick);
+  for (const f of w.fighters) {
+    mix(f.pos.x); mix(f.pos.y); mix(f.pos.z); mix(f.vy); mix(f.facing); mix(f.hitstop);
+    mix(['idle', 'attack', 'dodge', 'stagger', 'dead'].indexOf(f.state.t));
+    if (f.state.t === 'attack' || f.state.t === 'dodge' || f.state.t === 'stagger') mix(f.state.frame);
+    mix(['low', 'mid', 'high'].indexOf(f.stance)); mix(f.crouching ? 1 : 0); mix(f.disarmed ? 1 : 0);
+    for (const v of Object.values(f.wounds)) mix(v);
+  }
+  return h >>> 0;
+}

@@ -27,6 +27,7 @@ jobs:
       - run: npm run smoke
       - run: npm run bots
       - run: npm run match
+      - run: npm run rollback
       - run: npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/

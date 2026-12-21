@@ -47,6 +47,11 @@
       .mode { text-align: left; padding: 12px 14px; }
       .mode b { display: block; font-size: 16px; }
       .mode small { color: var(--dim); }
+      .online-box { margin-top: 8px; padding: 12px 14px; border: 1px solid var(--line); background: #141210; display: grid; gap: 8px; }
+      .online-box > b { font-size: 16px; } .online-box > small { color: var(--dim); margin-top: -6px; }
+      .room-code { font-size: 44px; font-weight: 800; letter-spacing: 0.3em; color: var(--accent); }
+      .code-in { font: inherit; width: 6ch; text-transform: uppercase; letter-spacing: 0.2em; padding: 7px 10px; background: #0d0c0b; color: var(--ink); border: 1px solid var(--line); }
+      .net-status { color: var(--dim); } .net-error { color: #e0604a; }
       .opts { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center; margin: 18px 0; }
       .opts label { color: var(--dim); }
       .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -67,6 +72,7 @@
         <h1>CHANBARA <span>CLASH</span></h1>
         <div class="tag">one cut is all it takes · prototype build</div>
         <div class="modes" id="modes"></div>
+        <div class="online-box"><b>Online Versus</b><small>play a friend anywhere: create a room and send them the code</small><div id="online"></div></div>
         <div class="opts" id="opts"></div>
         <div class="keys">Keyboard P1  A/D move · W/S stance (S at low = crouch) · J normal cut · K reverse cut · Space jump · L dodge
 Keyboard P2  ←/→ move · ↑/↓ stance · , normal · . reverse · / jump · RShift dodge

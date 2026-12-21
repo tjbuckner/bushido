@@ -4,6 +4,7 @@ import type { Intent } from '../sim/types';
 import { NO_INTENT } from '../sim/types';
 import type { World } from '../sim/world';
 import { createDuel, stepWorld } from '../sim/world';
+import { cloneWorld } from '../sim/snapshot';
 import { DEFAULT_RULES } from '../sim/rules';
 import type { Ruleset } from '../sim/rules';
 import type { Zone } from '../sim/types';
@@ -44,6 +45,12 @@ export interface RoundLog {
   disarms: number;
 }
 
+export interface MatchSnapshot {
+  world: World; phase: Phase; phaseTick: number; round: number; roundTicks: number; lastResult: string;
+  wins: number[]; log: RoundLog[]; fatalZone: string;
+  tally: { hits: Partial<Record<Zone, number>>; clashes: number; perfects: number; blocks: number; disarms: number };
+}
+
 export class Match {
   world!: World;
   phase: Phase = 'intro';
@@ -77,6 +84,12 @@ export class Match {
 
   /** Advance one tick. `human[slot]` is the intent for each human slot. */
   step(human: Intent[]): void {
+    // Game over: any human pressing attack starts a rematch. Decided here (from the synced inputs)
+    // rather than in the UI, so both machines restart on exactly the same frame online.
+    if (this.phase === 'over' && this.phaseTick > 40 && human.some((h) => h?.attackNormal || h?.attackReverse)) {
+      this.rematch();
+      return;
+    }
     const w = this.world;
     const intents = this.sides.map((s, i) => {
       const bot = this.bots[i];
@@ -127,6 +140,26 @@ export class Match {
     this.log.push({ round: this.round, winner: -1, ticks: this.roundTicks, how: 'timeout', ...this.tally,
       disarms: this.world.fighters.filter((f) => f.disarmed).length });
     this.nextRound();
+  }
+
+  /** Everything that changes, for rollback netcode. Bots are not snapshotted (online is human vs human). */
+  snapshot(): MatchSnapshot {
+    return {
+      world: cloneWorld(this.world), phase: this.phase, phaseTick: this.phaseTick, round: this.round,
+      roundTicks: this.roundTicks, lastResult: this.lastResult, wins: this.sides.map((s) => s.wins),
+      log: [...this.log], fatalZone: this.fatalZone,   // entries are never mutated, so sharing them is safe
+      tally: { ...this.tally, hits: { ...this.tally.hits } },
+    };
+  }
+
+  restore(s: MatchSnapshot): void {
+    this.world = cloneWorld(s.world);
+    this.phase = s.phase; this.phaseTick = s.phaseTick; this.round = s.round; this.roundTicks = s.roundTicks;
+    this.lastResult = s.lastResult;
+    this.sides.forEach((side, i) => { side.wins = s.wins[i] ?? 0; });
+    this.log.splice(0, this.log.length, ...s.log);
+    this.fatalZone = s.fatalZone;
+    this.tally = { ...s.tally, hits: { ...s.tally.hits } };
   }
 
   rematch(): void {

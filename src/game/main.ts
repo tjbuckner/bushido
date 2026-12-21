@@ -9,6 +9,12 @@ import { STAGES, applyEnv, buildStage } from '../render/stages';
 import { DEFAULT_RULES } from '../sim/rules';
 import type { Ruleset } from '../sim/rules';
 import { solvePose } from '../sim/skeleton';
+import { hashWorld } from '../sim/snapshot';
+import { Link, newRoomCode, normalizeCode } from '../net/link';
+import type { StartSettings } from '../net/link';
+import { RollbackSession } from '../net/rollback';
+import type { RollbackGame } from '../net/rollback';
+import type { MatchSnapshot } from './match';
 import { MUSASHI } from '../render/characters';
 import { Effects } from '../render/effects';
 import { HitboxOverlay, Puppet } from '../render/puppet';
@@ -18,6 +24,7 @@ import { bladeSegment, bodyParts, jointsOf } from '../sim/combat';
 import { TICK_RATE } from '../sim/rules';
 import type { Intent } from '../sim/types';
 import { NO_INTENT } from '../sim/types';
+import { Bot } from '../bot/bot';
 import { Hud } from './hud';
 import type { Side } from './match';
 import { Match } from './match';
@@ -48,7 +55,7 @@ hud.visible = false;
 // ------------------------------------------------------------------------------------------
 // Settings + menu
 
-type Mode = 'bot' | 'local' | 'botbot';
+type Mode = 'bot' | 'local' | 'botbot' | 'online';
 const settings = {
   p1Costume: 0, p2Costume: 1, botLevel: 5, levelA: 5, levelB: 7,
   blind: false, speed: 1, hitboxes: false,
@@ -95,6 +102,7 @@ function renderMenu(): void {
   mk('bot', 'Practice vs Bot', 'you against the CPU, first to 5 · keyboard or any pad');
   mk('local', 'Local Versus', 'two players on one machine · shared keyboard or two pads');
   mk('botbot', 'Bot vs Bot (debug)', 'watch two CPUs fight · speed, pause, hitboxes, stats');
+  renderOnline();
 
   const opts = document.getElementById('opts')!;
   opts.replaceChildren();
@@ -156,6 +164,8 @@ function buildViews(m: Match): void {
 }
 
 function start(m: Mode): void {
+  if (m === 'online') return;                       // online matches start from the lobby
+  if (net) leaveOnline();
   mode = m;
   const look = MUSASHI;
   let c1 = settings.p1Costume, c2 = settings.p2Costume;
@@ -205,8 +215,129 @@ function merge(a: Intent, b: Intent): Intent {
 
 function humanIntents(): Intent[] {
   if (mode === 'local') return [input.read(P1_KEYS, padOrder[0] ?? null), input.read(P2_KEYS, padOrder[1] ?? null)];
-  if (mode === 'bot') return [merge(input.read(P1_KEYS, padOrder[0] ?? null), input.read(P2_KEYS, null))];
+  if (mode === 'bot' || mode === 'online') return [merge(input.read(P1_KEYS, padOrder[0] ?? null), input.read(P2_KEYS, null))];
   return [];
+}
+
+// ------------------------------------------------------------------------------------------
+// Online: lobby (room codes) and the rollback session.
+
+type OnlineState =
+  | { s: 'idle'; error?: string } | { s: 'working'; text: string } | { s: 'hosting'; code: string }
+  | { s: 'lobby'; code: string; guestCostume: number | null };
+let online: OnlineState = { s: 'idle' };
+let net: { link: Link; slot: 0 | 1; session: RollbackSession<MatchSnapshot> | null } | null = null;
+const onlineEl = document.getElementById('online')!;
+
+function leaveOnline(error?: string): void {
+  net?.link.close();
+  net = null;
+  if (mode === 'online') match = null;
+  online = { s: 'idle', error };
+  showMenu(true);
+}
+
+function wireLink(link: Link, slot: 0 | 1): void {
+  net = { link, slot, session: null };
+  link.onClose = () => { if (net?.link === link) leaveOnline('Your opponent disconnected.'); };
+  link.onMessage = (w) => {
+    if (w.k === 'net') net?.session?.receive(w.m);
+    else if (w.k === 'bye') leaveOnline('Your opponent left.');
+    else if (w.k === 'hello' && online.s === 'lobby') { online = { ...online, guestCostume: w.costume }; renderMenu(); if (dev.autoStart) hostStart(); }
+    else if (w.k === 'start') startOnline(w.s, 1);
+  };
+}
+
+const dev = { autoStart: false, netbot: 0 };   // dev/testing: ?host=CODE auto-starts, &netbot=LEVEL plays for you
+let netBot: Bot | null = null;
+
+async function hostRoom(fixedCode?: string): Promise<void> {
+  online = { s: 'working', text: 'Creating a room…' };
+  renderMenu();
+  try {
+    const code = fixedCode ?? newRoomCode();
+    const link = await Link.host(code, () => { online = { s: 'lobby', code, guestCostume: null }; renderMenu(); });
+    wireLink(link, 0);
+    online = { s: 'hosting', code };
+  } catch (e) { online = { s: 'idle', error: (e as Error).message }; }
+  renderMenu();
+}
+
+async function joinRoom(raw: string): Promise<void> {
+  const code = normalizeCode(raw);
+  if (code.length !== 4) { online = { s: 'idle', error: 'Room codes are 4 letters.' }; renderMenu(); return; }
+  online = { s: 'working', text: `Joining ${code}…` };
+  renderMenu();
+  try {
+    const link = await Link.join(code);
+    wireLink(link, 1);
+    link.send({ k: 'hello', name: 'P2', costume: settings.p1Costume });
+    online = { s: 'lobby', code, guestCostume: null };
+  } catch (e) { online = { s: 'idle', error: (e as Error).message }; }
+  renderMenu();
+}
+
+function hostStart(): void {
+  if (!net || online.s !== 'lobby') return;
+  let guest = online.guestCostume ?? 1;
+  if (guest === settings.p1Costume) guest = (guest + 1) % MUSASHI.costumes.length;
+  const s: StartSettings = { seed: (Date.now() % 100000) + 1, stage: settings.stage, rules: { ...settings.rules }, costumes: [settings.p1Costume, guest], firstTo: 5 };
+  net.link.send({ k: 'start', s });
+  startOnline(s, 0);
+}
+
+function startOnline(s: StartSettings, slot: 0 | 1): void {
+  if (!net) return;
+  mode = 'online';
+  const side = (i: 0 | 1): Side => ({ name: `${i === 0 ? 'HOST' : 'GUEST'}${i === slot ? ' (you)' : ''}`, look: MUSASHI, costume: s.costumes[i], control: { kind: 'human', slot: i }, wins: 0 });
+  const m = new Match([side(0), side(1)], s.firstTo, s.seed, s.rules);
+  match = m;
+  setStage(s.stage as StageId);
+  buildViews(m);
+  effects.clear();
+  lastRound = m.round;
+  paused = false;
+  applyBlindLighting(false);
+  const game: RollbackGame<MatchSnapshot> = {
+    save: () => m.snapshot(), load: (x) => m.restore(x), step: (inputs) => m.step(inputs), hash: () => hashWorld(m.world),
+  };
+  net.session = new RollbackSession(game, slot, (msg) => net?.link.send({ k: 'net', m: msg }), 2, 10,
+    (_f, resim) => { if (!resim) afterTick(m); });
+  netBot = dev.netbot ? new Bot(slot, dev.netbot, s.seed + slot) : null;
+  online = { s: 'idle' };
+  showMenu(false);
+}
+
+function renderOnline(): void {
+  onlineEl.replaceChildren();
+  const o = online;
+  const row = el('div', '', 'row');
+  if (o.s === 'idle' && net?.session) {
+    btn(row, 'Back to the match', true, () => showMenu(false));
+    btn(row, 'Leave match', false, () => leaveOnline());
+    onlineEl.appendChild(row);
+  } else if (o.s === 'idle') {
+    btn(row, 'Create room', false, () => void hostRoom());
+    const inp = document.createElement('input');
+    inp.placeholder = 'CODE'; inp.maxLength = 4; inp.className = 'code-in';
+    inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') void joinRoom(inp.value); };
+    row.appendChild(inp);
+    btn(row, 'Join', false, () => void joinRoom(inp.value));
+    onlineEl.appendChild(row);
+    if (o.error) onlineEl.appendChild(el('div', o.error, 'net-error'));
+  } else if (o.s === 'working') {
+    onlineEl.appendChild(el('div', o.text, 'net-status'));
+  } else if (o.s === 'hosting' || o.s === 'lobby') {
+    onlineEl.appendChild(el('div', o.code, 'room-code'));
+    const url = `${location.origin}${location.pathname}?room=${o.code}`;
+    btn(row, 'Copy invite link', false, () => { void navigator.clipboard?.writeText(url); });
+    btn(row, 'Leave', false, () => leaveOnline());
+    onlineEl.appendChild(row);
+    const ready = o.s === 'lobby';
+    onlineEl.appendChild(el('div', !ready ? 'Waiting for your opponent… send them the code or the link.'
+      : net?.slot === 0 ? 'Opponent connected. Pick the stage and rules above, then start.' : 'Connected! Waiting for the host to start.', 'net-status'));
+    if (ready && net?.slot === 0) btn(onlineEl, 'Start match', true, hostStart);
+  }
 }
 
 // ------------------------------------------------------------------------------------------
@@ -275,7 +406,7 @@ function afterTick(m: Match): void {
 // Debug bar
 
 function renderDebug(): void {
-  const show = !menuOpen && match !== null && (mode === 'botbot' || settings.hitboxes || paused);
+  const show = !menuOpen && match !== null && (mode === 'botbot' || mode === 'online' || settings.hitboxes || paused);
   debugEl.style.display = show ? 'flex' : 'none';
   if (!show) return;
   debugEl.replaceChildren();
@@ -309,6 +440,11 @@ function updateStats(): void {
   const zones: Record<string, number> = {};
   for (const r of log) zones[r.how] = (zones[r.how] ?? 0) + 1;
   const last = log[log.length - 1];
+  const ns = net?.session?.stats;
+  if (mode === 'online' && ns) {
+    s.textContent = `ping ${Math.round(net!.link.rtt)} ms · frame ${ns.frame} · rollbacks ${ns.rollbacks} (deepest ${ns.maxRollbackSeen}f) · waits ${ns.stalls}` + (ns.desync !== null ? ` · DESYNC at ${ns.desync}!` : '');
+    return;
+  }
   s.textContent = mode === 'botbot'
     ? `${match.sides[0].name} ${match.sides[0].wins} – ${match.sides[1].wins} ${match.sides[1].name} · ${log.length} rounds · avg ${avg.toFixed(1)}s\n` +
       `finishing zone: ${Object.entries(zones).map(([z, n]) => `${z} ${n}`).join(' · ') || '-'}` +
@@ -345,26 +481,28 @@ engine.runRenderLoop(() => {
   if (menuOpen && padOrder.some((p) => pads.pressed(p, 0))) start(mode);              // Cross/A starts
 
   const m = match;
-  if (m && !menuOpen) {
+  if (m && (!menuOpen || net?.session)) {            // online games keep running behind the menu
     const speed = mode === 'botbot' ? settings.speed : 1;
-    if (!paused) acc += dt * m.timeScale * speed;
+    if (!paused || net) acc += dt * m.timeScale * speed;
     if (stepOnce) { acc = Math.max(acc, STEP); }
     let steps = 0;
     while (acc >= STEP && steps < 12) {
       m.world.fighters.forEach((f, i) => views[i]?.prev.set(f.pos.x, f.pos.y, f.pos.z));
-      const humans = humanIntents();
-      m.step(humans);
+      if (net?.session) {
+        // Online: the rollback session simulates (and re-simulates) frames; effects fire from onStep.
+        net.session.tick(netBot ? netBot.think(m.world) : menuOpen ? NO_INTENT : humanIntents()[0]!);
+      } else {
+        m.step(humanIntents());
+        afterTick(m);
+      }
       input.endTick();
-      afterTick(m);
       acc -= STEP;
       steps++;
-      if (m.round !== lastRound) {                     // new round: clean the floor, reset views
+      if (match !== m) break;                          // left the match mid-loop
+      if (m.round !== lastRound) {                     // new round or rematch: clean the floor, reset views
         lastRound = m.round;
         effects.clear();
         buildViews(m);
-      }
-      if (m.phase === 'over' && humans.some((h) => h.attackNormal || h.attackReverse) && m.phaseTick > 40) {
-        m.rematch(); lastRound = m.round; effects.clear(); buildViews(m);
       }
       if (stepOnce) { stepOnce = false; acc = 0; break; }
     }
@@ -468,6 +606,11 @@ engine.runRenderLoop(() => {
   if (q.get('ps1') === '0') S.togglePs1(false);
   if (qm === 'bot' || qm === 'local' || qm === 'botbot') start(qm);
   else showMenu(true);
+  dev.netbot = Number(q.get('netbot') ?? 0);
+  const room = q.get('room');
+  if (room) void joinRoom(room);              // invite link: ?room=KXQZ
+  const hostCode = q.get('host');
+  if (hostCode) { dev.autoStart = true; void hostRoom(normalizeCode(hostCode)); }
   // Dev: fast-forward a match (no rendering) to just after the first kill, e.g. to inspect the
   // kill cam. &seed= makes it repeatable.
   const started = match as Match | null;   // assigned inside start(); TS can't see that
