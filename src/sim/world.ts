@@ -10,12 +10,14 @@ export interface World {
   fighters: Fighter[];
   tick: number;
   events: SimEvent[];          // what happened during the last tick (cleared every tick)
+  bounds: { min: number; max: number };   // walls at the ends of the arena (x)
 }
 
 export interface FighterSetup { weapon: WeaponDef; team: number; x: number; facing: 1 | -1 }
 
-export function createWorld(setups: readonly FighterSetup[]): World {
+export function createWorld(setups: readonly FighterSetup[], bounds = { min: -7, max: 7 }): World {
   return {
+    bounds,
     fighters: setups.map((s, i) => createFighter(i, s.team, s.weapon, s.x, s.facing)),
     tick: 0,
     events: [],
@@ -64,6 +66,8 @@ export function stepWorld(w: World, intents: readonly Intent[]): void {
       }
     }
   }
+
+  for (const f of fs) f.pos.x = Math.max(w.bounds.min, Math.min(w.bounds.max, f.pos.x));
 
   resolveCombat(fs, w.events);
   for (const f of fs) f.lastBlade = bladeSegment(f);

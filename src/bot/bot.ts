@@ -1,5 +1,6 @@
 import type { FState, Fighter } from '../sim/fighter';
-import { grounded, isAlive } from '../sim/fighter';
+import { createFighter, grounded, isAlive } from '../sim/fighter';
+import { jointsOf } from '../sim/combat';
 import type { AttackKind, Intent, MoveDef, Stance, WeaponDef } from '../sim/types';
 import { NO_INTENT, STANCES } from '../sim/types';
 import type { World } from '../sim/world';
@@ -59,15 +60,32 @@ export function seededRng(seed: number): () => number {
   };
 }
 
-/** How far in front of the fighter a move can reach, roughly (tip + lunge + a body radius). */
-export function moveReach(m: MoveDef): number {
-  return Math.max(m.from.tip.z, m.to.tip.z) + m.lunge + 0.15;
+/**
+ * How far in front of the fighter a move can reach: the furthest blade tip over its active frames
+ * (measured on the real posed skeleton), plus the lunge, plus roughly a body radius. Cached.
+ */
+const reachCache = new Map<MoveDef, number>();
+export function moveReach(weapon: WeaponDef, m: MoveDef): number {
+  let r = reachCache.get(m);
+  if (r === undefined) {
+    const f = createFighter(0, 0, weapon, 0, 1);
+    f.stance = m.stance;
+    let tip = 0;
+    for (let fr = m.startup; fr < m.startup + m.active; fr++) {
+      f.state = { t: 'attack', move: m, frame: fr, startTick: 0, hasHit: false };
+      const j = jointsOf(f);
+      tip = Math.max(tip, j.handR.z + j.dir.z * (weapon.bladeStart + weapon.bladeLength));
+    }
+    r = tip + m.lunge + 0.12;
+    reachCache.set(m, r);
+  }
+  return r;
 }
-const weaponReach = (w: WeaponDef) => Math.max(...w.moves.map(moveReach));
+const weaponReach = (w: WeaponDef) => Math.max(...w.moves.map((m) => moveReach(w, m)));
 
 type Phase = 'startup' | 'active' | 'recovery';
 interface Seen {
-  alive: boolean; team: number; x: number; stance: Stance; state: FState['t'];
+  alive: boolean; team: number; weapon: WeaponDef; x: number; stance: Stance; state: FState['t'];
   move: MoveDef | null; startTick: number; phase: Phase | null;
 }
 
@@ -79,7 +97,7 @@ function observe(f: Fighter): Seen {
     phase = s.frame < m.startup ? 'startup' : s.frame < m.startup + m.active ? 'active' : 'recovery';
   }
   return {
-    alive: isAlive(f), team: f.team, x: f.pos.x, stance: f.stance, state: s.t,
+    alive: isAlive(f), team: f.team, weapon: f.weapon, x: f.pos.x, stance: f.stance, state: s.t,
     move: s.t === 'attack' ? s.move : null, startTick: s.t === 'attack' ? s.startTick : -1, phase,
   };
 }
@@ -119,13 +137,13 @@ export class Bot {
     const dist = Math.abs(dx);
     const toward = dx >= 0 ? 1 : -1;
     const myMove = (k: AttackKind) => me.weapon.moves.find((m) => m.stance === me.stance && m.kind === k);
-    const inRange = (k: AttackKind) => { const m = myMove(k); return !!m && dist <= moveReach(m); };
+    const inRange = (k: AttackKind) => { const m = myMove(k); return !!m && dist <= moveReach(me.weapon, m); };
     const canAct = me.state.t === 'idle' && grounded(me);
     const swingId = `${target.startTick}:${target.x.toFixed(2)}`;
 
     if (canAct && !this.queued) {
       // 1) An enemy swing is coming and we'd be in range of it: maybe react.
-      if (target.phase === 'startup' && target.move && dist <= moveReach(target.move) + 0.3 &&
+      if (target.phase === 'startup' && target.move && dist <= moveReach(target.weapon, target.move) + 0.3 &&
           !this.judged.has(swingId)) {
         this.judged.add(swingId);
         if (this.rng() < T.read) {

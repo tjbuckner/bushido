@@ -2,7 +2,9 @@ import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
 import { HITSTOP } from './rules';
 import type { Capsule, Seg, Vec3, Zone } from './types';
-import { ZONES, v3 } from './types';
+import { v3 } from './types';
+import type { BodyPart, Joints } from './skeleton';
+import { partsOf, poseOf, solvePose } from './skeleton';
 
 export type { Capsule, Seg };
 
@@ -20,41 +22,25 @@ export function toWorld(f: Fighter, p: Vec3): Vec3 {
   return v3(f.pos.x + f.facing * p.z, f.pos.y + p.y, f.pos.z - f.facing * p.x);
 }
 
-/** The live blade this tick, or null if the fighter isn't in active frames. */
+/** The live blade this tick, or null if the fighter isn't in active frames. Taken from the pose. */
 export function bladeSegment(f: Fighter): Seg | null {
   const s = f.state;
   if (s.t !== 'attack') return null;
   const m = s.move;
   if (s.frame < m.startup || s.frame >= m.startup + m.active) return null;
-  const t = m.active <= 1 ? 0 : (s.frame - m.startup) / (m.active - 1);
-  return {
-    a: toWorld(f, lerp(m.from.base, m.to.base, clamp01(t))),
-    b: toWorld(f, lerp(m.from.tip, m.to.tip, clamp01(t))),
-  };
+  const j = jointsOf(f);
+  const w = f.weapon;
+  const at = (d: number) => v3(j.handR.x + j.dir.x * d, j.handR.y + j.dir.y * d, j.handR.z + j.dir.z * d);
+  return { a: toWorld(f, at(w.bladeStart)), b: toWorld(f, at(w.bladeStart + w.bladeLength)) };
 }
 
-/** Placeholder skeleton until real rigs exist (fighter-local space). The renderer reuses it. */
-export const BODY_CAPSULES: Readonly<Record<Zone, Readonly<Capsule>>> = {
-  head:  { a: v3(0, 1.65, 0),        b: v3(0, 1.65, 0),        r: 0.12 },
-  torso: { a: v3(0, 1.05, 0),        b: v3(0, 1.45, 0),        r: 0.20 },
-  armL:  { a: v3(-0.30, 1.40, 0.05), b: v3(-0.35, 1.00, 0.10), r: 0.07 },
-  armR:  { a: v3(0.30, 1.40, 0.05),  b: v3(0.35, 1.00, 0.10),  r: 0.07 },
-  legL:  { a: v3(-0.12, 0.10, 0),    b: v3(-0.12, 0.85, 0),    r: 0.10 },
-  legR:  { a: v3(0.12, 0.10, 0),     b: v3(0.12, 0.85, 0),     r: 0.10 },
-};
+export const jointsOf = (f: Fighter): Joints => solvePose(poseOf(f), f.weapon.offHand);
 
-export function bodyCapsules(f: Fighter): Record<Zone, Capsule> {
-  const k = f.crouching ? 0.6 : 1;
-  const out = {} as Record<Zone, Capsule>;
-  for (const z of ZONES) {
-    const c = BODY_CAPSULES[z];
-    out[z] = {
-      a: toWorld(f, v3(c.a.x, c.a.y * k, c.a.z)),
-      b: toWorld(f, v3(c.b.x, c.b.y * k, c.b.z)),
-      r: c.r,
-    };
-  }
-  return out;
+/** Hit capsules in world space, from the same pose the renderer draws. */
+export function bodyParts(f: Fighter): BodyPart[] {
+  return partsOf(jointsOf(f)).map((p) => ({
+    zone: p.zone, cap: { a: toWorld(f, p.cap.a), b: toWorld(f, p.cap.b), r: p.cap.r },
+  }));
 }
 
 /** Closest points between segments p1-q1 and p2-q2 (Ericson, Real-Time Collision Detection). */
@@ -120,12 +106,11 @@ interface Hit { attacker: Fighter; defender: Fighter; zone: Zone; clean: boolean
 
 /** Earliest sub-step at which att's blade touches def's body. */
 function findHit(att: Fighter, def: Fighter, sw: Sweep, n: number): Hit | null {
-  const caps = bodyCapsules(def);
+  const parts = bodyParts(def);
   for (let k = 1; k <= n; k++) {
     const blade = sweepAt(sw, k, n);
     let best: Hit | null = null;
-    for (const zone of ZONES) {
-      const c = caps[zone];
+    for (const { zone, cap: c } of parts) {
       const { dist2, s } = closestSegSeg(blade.a, blade.b, c.a, c.b);
       const reach = c.r + att.weapon.bladeRadius;
       if (dist2 <= reach * reach && (!best || dist2 < best.d2)) {

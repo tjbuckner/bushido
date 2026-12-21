@@ -55,6 +55,12 @@ export interface BodyRule { limit: number; fatal: boolean; effect: BodyEffect }
 export interface WeaponDef {
   id: string;
   name: string;
+  twoHanded: boolean;
+  offHand: number;                      // two-handed: left hand sits this far down the grip
+  /** Guard pose per stance: right-hand position and weapon direction, fighter-local. */
+  guard: Record<Stance, { hand: Vec3; dir: Vec3 }>;
+  bladeStart: number;                   // metres from the hand to where the cutting part begins
+  bladeLength: number;
   bladeRadius: number;
   cleanHitMinS: number;                 // 0 = hilt .. 1 = tip; hits at/after this are "clean"
   cleanMultiplier: number;

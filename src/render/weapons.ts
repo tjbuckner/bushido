@@ -1,4 +1,6 @@
 import type { WeaponLook } from './puppet';
+import { KATANA } from '../sim/data/katana';
+import { v3 } from '../sim/types';
 
 // Weapon models. Each is built along the 'weapon' bone: origin = right hand, +y = toward the
 // tip/business end, so the grip extends into -y. Guard poses are fighter-local hand position +
@@ -7,12 +9,8 @@ import type { WeaponLook } from './puppet';
 const STEEL = '#c9ced6', IRON = '#2c2c30', WRAP = '#1f2433', WOOD = '#6e4a2a', BRASS = '#b08d3c';
 
 export const KATANA_LOOK: WeaponLook = {
-  id: 'katana', name: 'Katana', twoHanded: true, offHand: 0.13,
-  guard: {
-    high: { hand: [0.05, 1.72, 0.2], dir: [0, 0.85, -0.45] },   // jodan: raised overhead
-    mid:  { hand: [0.05, 1.1, 0.32], dir: [0, 0.45, 1] },       // chudan: tip at the throat
-    low:  { hand: [0.05, 0.98, 0.3], dir: [0, -0.5, 1] },       // gedan: tip toward the knees
-  },
+  id: 'katana', name: 'Katana', twoHanded: KATANA.twoHanded, offHand: KATANA.offHand,
+  guard: KATANA.guard, // the sim weapon is the source of truth
   build(d) {
     d.box('weapon', [0.03, 0.27, 0.035], [0, -0.12, 0], WRAP);            // tsuka (handle)
     d.cyl('weapon', 0.012, 0.085, 0.085, [0, 0.03, 0], IRON, 8);          // tsuba (guard)
@@ -25,9 +23,9 @@ export const KATANA_LOOK: WeaponLook = {
 export const NAGINATA_LOOK: WeaponLook = {
   id: 'naginata', name: 'Naginata', twoHanded: true, offHand: 0.5,
   guard: {
-    high: { hand: [0.1, 1.35, 0.18], dir: [0, 0.9, 0.45] },
-    mid:  { hand: [0.08, 1.05, 0.3], dir: [0, 0.2, 1] },
-    low:  { hand: [0.1, 0.95, 0.3], dir: [0, -0.35, 1] },
+    high: { hand: v3(0.1, 1.35, 0.18), dir: v3(0, 0.9, 0.45) },
+    mid:  { hand: v3(0.08, 1.05, 0.3), dir: v3(0, 0.2, 1) },
+    low:  { hand: v3(0.1, 0.95, 0.3), dir: v3(0, -0.35, 1) },
   },
   build(d) {
     d.cyl('weapon', 1.7, 0.04, 0.04, [0, -0.2, 0], '#2a1714', 6);       // lacquered shaft
@@ -40,9 +38,9 @@ export const NAGINATA_LOOK: WeaponLook = {
 export const KANABO_LOOK: WeaponLook = {
   id: 'kanabo', name: 'Kanabō', twoHanded: true, offHand: 0.15,
   guard: {
-    high: { hand: [0.16, 1.4, 0.06], dir: [0.1, 0.5, -0.85] },  // resting on the shoulder
-    mid:  { hand: [0.08, 1.05, 0.3], dir: [0, 0.75, 0.65] },
-    low:  { hand: [0.12, 0.86, 0.28], dir: [0, -0.5, 1] },      // dragging the head forward
+    high: { hand: v3(0.16, 1.4, 0.06), dir: v3(0.1, 0.5, -0.85) },  // resting on the shoulder
+    mid:  { hand: v3(0.08, 1.05, 0.3), dir: v3(0, 0.75, 0.65) },
+    low:  { hand: v3(0.12, 0.86, 0.28), dir: v3(0, -0.5, 1) },      // dragging the head forward
   },
   build(d) {
     d.cyl('weapon', 0.32, 0.045, 0.045, [0, -0.12, 0], '#7a1f1f', 6);     // wrapped handle
@@ -59,9 +57,9 @@ export const KANABO_LOOK: WeaponLook = {
 export const REVOLVER_LOOK: WeaponLook = {
   id: 'revolver', name: 'Revolver', twoHanded: false, offHand: 0,
   guard: {
-    high: { hand: [0.2, 1.42, 0.45], dir: [0, 0, 1] },          // aimed at head height
-    mid:  { hand: [0.2, 1.08, 0.32], dir: [0, 0, 1] },          // fired from the hip
-    low:  { hand: [0.24, 0.98, 0.12], dir: [0, -1, 0.15] },     // pointed at the ground
+    high: { hand: v3(0.2, 1.42, 0.45), dir: v3(0, 0, 1) },          // aimed at head height
+    mid:  { hand: v3(0.2, 1.08, 0.32), dir: v3(0, 0, 1) },          // fired from the hip
+    low:  { hand: v3(0.24, 0.98, 0.12), dir: v3(0, -1, 0.15) },     // pointed at the ground
   },
   build(d) {
     d.cyl('weapon', 0.2, 0.022, 0.022, [0, 0.11, 0.03], IRON, 6);         // barrel
@@ -73,9 +71,9 @@ export const REVOLVER_LOOK: WeaponLook = {
 export const CANE_SWORD_LOOK: WeaponLook = {
   id: 'cane', name: 'Cane sword', twoHanded: false, offHand: 0,
   guard: {
-    high: { hand: [0.15, 1.3, 0.14], dir: [0.1, -0.3, -0.95] }, // reverse grip, blade along the arm
-    mid:  { hand: [0.18, 1.05, 0.16], dir: [0, -0.55, -0.85] },
-    low:  { hand: [0.2, 0.95, 0.3], dir: [0, -1, 0.25] },       // tapping the ground like a cane
+    high: { hand: v3(0.15, 1.3, 0.14), dir: v3(0.1, -0.3, -0.95) }, // reverse grip, blade along the arm
+    mid:  { hand: v3(0.18, 1.05, 0.16), dir: v3(0, -0.55, -0.85) },
+    low:  { hand: v3(0.2, 0.95, 0.3), dir: v3(0, -1, 0.25) },       // tapping the ground like a cane
   },
   build(d) {
     d.cyl('weapon', 0.2, 0.032, 0.032, [0, -0.07, 0], '#8b6a43', 6);      // handle
