@@ -66,6 +66,14 @@ export function flat(scene: Scene, hex: string): StandardMaterial {
   return mat;
 }
 
+/** A non-shiny material with PS1 vertex snapping, for textured / vertex-coloured models. */
+export function ps1Material(scene: Scene, name: string): StandardMaterial {
+  const mat = new StandardMaterial(name, scene);
+  mat.specularColor = Color3.Black();
+  new Ps1VertexSnap(mat);
+  return mat;
+}
+
 ShaderStore.ShadersStore['ps1DitherFragmentShader'] = `
   precision highp float;
   varying vec2 vUV;

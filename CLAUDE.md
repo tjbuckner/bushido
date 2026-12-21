@@ -5,9 +5,11 @@ mechanics + Nidhogg's tug-of-war structure + a PS1/CRT look. Players are in diff
 online play (rollback netcode, room codes) is a core requirement, not a stretch goal.
 
 ## IP rules
-- Never copy another game's assets, names, characters, levels or look (BB2, Nidhogg, etc.).
-- Historical figures are fine (Musashi, Tomoe Gozen, Benkei...). Film characters get original
-  names and are archetype homages only; never model a real actor's likeness or use their name.
+- Non-commercial fan project for friends (owner's decision, 2026-12-21). Never copy another game's
+  assets (models, textures, sounds, levels); reference screenshots are for looking at only.
+- Historical figures, film-character homages and real people (e.g. famous directors as cameos) are
+  allowed as stylised caricatures. Keep it affectionate; no defamatory or degrading portrayals.
+- Reference images live in `reference/` (gitignored, never published or committed).
 
 ## Commands (PowerShell-friendly)
 - `npm run dev`: Vite dev server (`--host`, so other devices on the LAN can open it)
@@ -52,6 +54,20 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - Deep imports drop side effects: e.g. `import '@babylonjs/core/Meshes/instancedMesh'` before `createInstance()`.
 - Portraits/thumbnails: bake PNGs with headless Chrome screenshots of `mockups.html?view=portrait&c=<id>` at 512px
   (headless windows have a minimum width; off-camera render-target captures are unreliable).
+
+## Character models (Blender)
+- `art/blender/`: `lib.py` (lofts, tubes, atlas painting, AO bake, export), `characters.py` (one
+  builder per character + costume palettes), `build.py`. Run `npm run models [-- musashi]`.
+- Output `public/models/<id>-<costume>.glb` + `.png` atlas. Each mesh is named after a bone and
+  authored in that bone's local game space (see `characters.py` header); `lib.to_blender` handles
+  axes (verified by `build.py -- axes` + viewer `?axestest=1`).
+- Loader (`src/render/models.ts`): bakes the glTF root transform, converts linear vertex colours to
+  sRGB, loads the atlas PNG directly, and sets `hasVertexAlpha = false` (RGBA colours otherwise make
+  meshes transparent and the body renders inside-out).
+- `CharacterLook.models` maps costume -> model; missing costumes fall back to the primitive `dress()`.
+  `?models=v1` on any page forces the primitive versions for comparison.
+- Viewer camera for inspection: `characters.html?c=musashi&ui=0&ps1=0&crt=0&alpha=0&beta=1.5&radius=0.85&ty=1.62`;
+  `scripts/console.ts <url> <secs> <png>` screenshots any page and prints its console.
 
 ## Tools
 - Blender 5.3: `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` (run headless with `--background --python`).

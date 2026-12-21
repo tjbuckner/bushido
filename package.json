@@ -13,6 +13,7 @@
     "experiment": "tsx scripts/experiment.ts",
     "rollback": "tsx tests/rollback.ts",
     "online-e2e": "tsx scripts/online-e2e.ts",
+    "models": "tsx scripts/models.ts",
     "check": "tsc --noEmit && tsx tests/smoke.ts && tsx tests/bots.ts && tsx tests/match.ts && tsx tests/rollback.ts"
   },
   "devDependencies": {
@@ -24,6 +25,7 @@
   },
   "dependencies": {
     "@babylonjs/core": "^9.40.0",
+    "@babylonjs/loaders": "^9.40.0",
     "peerjs": "^1.5.5"
   }
 }

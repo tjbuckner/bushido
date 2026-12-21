@@ -3,9 +3,10 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { ROSTER } from '../render/characters';
 import type { CharacterLook } from '../render/puppet';
-import { HitboxOverlay, Puppet } from '../render/puppet';
+import { HitboxOverlay, MODELS, Puppet, preloadLooks } from '../render/puppet';
 import { PS1, flat } from '../render/ps1';
 import { createScene } from '../render/setup';
+import { loadModel } from '../render/models';
 import { bladeSegment, jointsOf } from '../sim/combat';
 import { KATANA } from '../sim/data/katana';
 import type { Fighter } from '../sim/fighter';
@@ -46,6 +47,8 @@ function makeSlot(look: CharacterLook, costume: number): Slot {
   const sim = look.weapon.id === 'katana' ? createFighter(0, 0, KATANA, 0, 1) : null;
   return { look, costume, puppet, hitboxes, sim };
 }
+if (new URLSearchParams(location.search).get('models') === 'v1') MODELS.enabled = false;
+await preloadLooks(scene, ROSTER);
 const slots: Slot[] = ROSTER.map((look) => makeSlot(look, 0));
 
 const state = {
@@ -190,5 +193,27 @@ if (q.get('ps1') === '0') S.togglePs1(false);
 if (q.get('crt') === '0') S.toggleCrt(false);
 if (q.get('ui') === '0') for (const id of ['info', 'controls']) document.getElementById(id)!.style.display = 'none';
 
+// Dev: ?axestest=1 checks that Blender exports land on the right game axes (see art/blender).
+if (q.get('axestest')) {
+  void loadModel(scene, `${import.meta.env.BASE_URL}models/axes-test.glb`).then((t) => {
+    const m = t.parts.get('torso')!;
+    console.log('KINDS ' + m.getVerticesDataKinds().join(','));
+    const pos = m.getVerticesData('position')!, col = m.getVerticesData('color') ?? new Float32Array(pos.length / 3 * 4);
+    const at = (axis: 0 | 1 | 2) => {
+      let best = 0;
+      for (let i = 0; i < pos.length / 3; i++) if (pos[i * 3 + axis]! > pos[best * 3 + axis]!) best = i;
+      return { pos: [pos[best * 3]!, pos[best * 3 + 1]!, pos[best * 3 + 2]!].map((v) => +v.toFixed(2)), rgb: [col[best * 4]!, col[best * 4 + 1]!, col[best * 4 + 2]!].map((v) => +v.toFixed(2)) };
+    };
+    let lo = 0;
+    for (let i = 0; i < pos.length / 3; i++) if (pos[i * 3 + 1]! < pos[lo * 3 + 1]!) lo = i;
+    console.log('AXES ' + JSON.stringify({ maxX: at(0), maxY: at(1), maxZ: at(2), grey: col[lo * 4]!.toFixed(3) }));
+  });
+}
+
 layout();
+// Dev camera: &alpha=&beta=&radius=&ty= (radians, metres), e.g. a front close-up: alpha=0&beta=1.45&radius=0.9&ty=1.6
+for (const [k, set] of [['alpha', (v: number) => { camera.alpha = v; }], ['beta', (v: number) => { camera.beta = v; }], ['radius', (v: number) => { camera.radius = v; }], ['ty', (v: number) => { camera.target.y = v; }]] as const) {
+  const v = q.get(k);
+  if (v !== null) set(Number(v));
+}
 engine.runRenderLoop(() => scene.render());

@@ -5,6 +5,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import type { LinesMesh, Mesh, Scene } from '@babylonjs/core';
 import { flat } from './ps1';
+import { loadedModel, preloadModel } from './models';
 import type { BodyPart, Joints } from '../sim/skeleton';
 import type { Seg, Vec3, WeaponDef } from '../sim/types';
 
@@ -83,6 +84,32 @@ export interface CharacterLook {
   weapon: WeaponLook;
   costumes: Costume[];
   dress(d: Dresser, c: Costume): void;
+  /** Blender models per costume index (paths under public/). Missing = use dress() primitives. */
+  models?: Record<number, string>;
+}
+
+/** Load every Blender model these characters use, so Puppets can be built synchronously. */
+export async function preloadLooks(scene: Scene, looks: CharacterLook[]): Promise<void> {
+  const urls = looks.flatMap((l) => l.costumes.map((_, i) => modelUrl(l, i))).filter((u): u is string => !!u);
+  await Promise.all(urls.map((u) => preloadModel(scene, u).catch((e) => console.warn('model failed', u, e))));
+}
+
+/** URL of the Blender model for a costume, if there is one (and v2 models are enabled). */
+export const MODELS = { enabled: true };
+export function modelUrl(look: CharacterLook, costume: number): string | undefined {
+  const path = MODELS.enabled ? look.models?.[costume] : undefined;
+  return path ? `${import.meta.env.BASE_URL}${path}` : undefined;
+}
+
+let shadowMat: StandardMaterial | null = null;
+function shadowMaterial(scene: Scene): StandardMaterial {
+  if (shadowMat && shadowMat.getScene() === scene) return shadowMat;
+  shadowMat = new StandardMaterial('shadow', scene);
+  shadowMat.diffuseColor = Color3.Black();
+  shadowMat.specularColor = Color3.Black();
+  shadowMat.alpha = 0.45;
+  shadowMat.disableLighting = true;
+  return shadowMat;
 }
 
 // ------------------------------------------------------------------------------------------
@@ -116,10 +143,42 @@ export class Puppet {
       bones[b].rotationQuaternion = Quaternion.Identity();
     }
     this.bones = bones;
-    const d = new Dresser(scene, bones);
-    look.dress(d, costume);
-    look.weapon.build(d);
-    this.meshes = d.meshes;
+    const ci = Math.max(0, look.costumes.indexOf(costume));
+    const url = modelUrl(look, ci);
+    const tpl = url ? loadedModel(url) : undefined;
+    if (tpl) {
+      // Blender model: clone each part onto its bone (geometry is shared with the template).
+      this.meshes = [];
+      for (const [name, mesh] of tpl.parts) {
+        const bone = bones[name as Bone];
+        if (!bone) continue;
+        const m = mesh.clone(`${look.id}-${name}`, bone)!;
+        m.position.setAll(0); m.rotationQuaternion = null; m.rotation.setAll(0); m.scaling.setAll(1);
+        m.setEnabled(true);
+        this.meshes.push(m);
+      }
+    } else {
+      const d = new Dresser(scene, bones);
+      look.dress(d, costume);
+      look.weapon.build(d);
+      this.meshes = d.meshes;
+    }
+    // Drop shadow: a soft dark disc on the floor, like every PS1 fighter.
+    this.shadow = MeshBuilder.CreateDisc('shadow', { radius: 0.42 * look.scale, tessellation: 14 }, scene);
+    this.shadow.rotation.x = Math.PI / 2;
+    this.shadow.parent = this.root;
+    this.shadow.position.y = 0.006;
+    this.shadow.material = shadowMaterial(scene);
+    this.meshes.push(this.shadow);
+  }
+
+  readonly shadow: Mesh;
+
+  /** Keep the shadow on the floor (y = 0) while the fighter jumps, shrinking with height. */
+  updateShadow(): void {
+    const h = this.root.position.y;
+    this.shadow.position.y = 0.006 - h;
+    this.shadow.scaling.setAll(Math.max(0.4, 1 - h * 0.6));
   }
 
   setJoints(j: Joints): void {

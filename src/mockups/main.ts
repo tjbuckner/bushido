@@ -7,7 +7,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { idlePose, victoryPose } from '../render/anim';
 import { EXILE, MUSASHI, OUTLAW, SNOW, STARTERS, WARLORD } from '../render/characters';
 import type { CharacterLook } from '../render/puppet';
-import { Puppet } from '../render/puppet';
+import { MODELS, Puppet, preloadLooks } from '../render/puppet';
 import { flat } from '../render/ps1';
 import { createScene } from '../render/setup';
 import type { StageId } from '../render/stages';
@@ -78,6 +78,8 @@ async function compose(id: string): Promise<void> {
   const RIGHT = Math.PI / 2, LEFT = -Math.PI / 2, CAMERA = Math.PI;
 
   let stage: { update(dt: number, b: never[]): void } | null = null;
+  if (q.get('models') === 'v1') MODELS.enabled = false;
+  await preloadLooks(scene, STARTERS);
 
   // Start rendering right away: Babylon finishes compiling new materials while the loop runs,
   // and the portrait captures below wait on that.

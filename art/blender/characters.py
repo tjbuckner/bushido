@@ -1,0 +1,273 @@
+"""
+Character models. Each builder makes the parts for one costume and returns them; build() bakes,
+exports and returns the file paths. Coordinates are GAME space per bone (see lib.py), metres.
+
+Bone frames (must match src/sim/skeleton.ts LIMB and src/render/puppet.ts):
+  pelvis   origin hips, +y up            torso    origin hips, +y to the neck (0.55)
+  head     origin head centre, +y up     upperArm origin shoulder, +y to elbow (0.28)
+  foreArm  origin elbow, +y to wrist/hand (0.27; the fist sits past the end)
+  thigh    origin hip joint, +y to knee (0.43)   shin  origin knee, +y to ankle (0.43)
+  foot     origin ankle, y up, z forward  weapon   origin right hand, +y toward the tip
+  root     model origin on the floor (props)
+Arms and legs are built symmetric, so left/right only differ by name.
+"""
+import math
+import os
+
+import lib
+from lib import Part, hexrgb, mix, shade
+
+LIMB = dict(torso=0.55, upperArm=0.28, foreArm=0.27, thigh=0.43, shin=0.43)
+
+
+def ring(t, rx, rz, color, cx=0.0, cz=0.0):
+    return dict(t=t, rx=rx, rz=rz, cx=cx, cz=cz, color=color)
+
+
+# ---------------------------------------------------------------------------------------------
+# Shared body pieces
+
+def head_base(p, skin, face_on_front=True, jaw=1.0):
+    """
+    Head as a lofted ellipsoid with a chin, cheekbones and a brow ridge, a wedge nose and ears.
+    Front-facing faces sample the painted face texture; the rest use the skin vertex colour.
+    """
+    secs = [
+        ring(-0.135, 0.030, 0.030, skin, cz=0.045),
+        ring(-0.120, 0.050 * jaw, 0.055, skin, cz=0.035),           # chin
+        ring(-0.085, 0.074 * jaw, 0.082, skin, cz=0.018),           # jaw
+        ring(-0.040, 0.086, 0.095, skin, cz=0.008),                 # cheeks
+        ring(0.010, 0.092, 0.100, skin),                            # eyes
+        ring(0.055, 0.094, 0.102, skin, cz=-0.004),                 # brow / temples
+        ring(0.095, 0.082, 0.094, skin, cz=-0.010),
+        ring(0.125, 0.052, 0.064, skin, cz=-0.012),
+        ring(0.140, 0.015, 0.020, skin, cz=-0.012),
+    ]
+    rings = p.loft(secs, sides=12, cap_start=True, cap_end=True)
+    # Faces pointing forward get face-texture UVs and a white vertex colour (the texture has the skin).
+    if face_on_front:
+        for f in p.bm.faces:
+            c = sum((v.co for v in f.verts), lib.Vector((0, 0, 0))) / len(f.verts)
+            # Blender coords back to game: x = -bx, z = -by, y = bz
+            gx, gy, gz = -c.x, c.z, -c.y
+            if gz > 0.035 and -0.13 < gy < 0.12:
+                for loop in f.loops:
+                    v = loop.vert.co
+                    loop[p.uv].uv = lib.face_uv(-v.x, v.z)
+                    loop[p.col] = (1, 1, 1, 1)
+    p.cone((0, -0.005, 0.095), (0, -0.04, 0.125), 0.018, skin, sides=4)                   # nose
+    for sx in (-1, 1):
+        p.box((sx * 0.093, 0.0, 0.0), (0.02, 0.05, 0.035), shade(skin, 0.9))              # ears
+    return rings
+
+
+def paint_face(atlas, skin, brow, eye='#141110', mouth='#6a3a2a', stubble=None, scowl=0.0, closed=False):
+    """Paint eyes, brows, mouth (and optional stubble) into the face region of the atlas."""
+    px = lib.face_px
+    dark = hexrgb(eye)
+    if stubble:
+        sc = hexrgb(stubble)
+        for y in range(-120, -30, 6):
+            for x in range(-80, 81, 6):
+                if (x / 80) ** 2 + ((y + 75) / 55) ** 2 < 1:
+                    u, v = px(x / 1000, y / 1000)
+                    atlas.ellipse(u, v, 1.6, 1.6, sc, 0.35)
+    for sx in (-1, 1):
+        ex, ey = px(sx * 0.040, 0.012)
+        if closed:
+            atlas.ellipse(ex, ey, 4.5, 0.9, dark)
+        else:
+            atlas.ellipse(ex, ey, 4.2, 2.2, (0.93, 0.9, 0.84))                            # eye white
+            atlas.ellipse(ex + sx * -0.6, ey, 2.0, 2.1, dark)                              # iris
+        bx, by = px(sx * 0.042, 0.042)
+        for k in range(-5, 6):
+            atlas.ellipse(bx + k * 0.9, by + (k * sx) * scowl * 0.5, 1.6, 1.4, hexrgb(brow))  # brow
+    mx, my = px(0, -0.068)
+    atlas.ellipse(mx, my, 6.5, 1.1, hexrgb(mouth))
+    nx, ny = px(0, -0.025)
+    atlas.ellipse(nx, ny - 1, 3, 1.2, shade(skin, 0.7), 0.6)                               # nostril shade
+
+
+def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=None):
+    up = Part('upperArm' + name_suffix)
+    rz = (0.07, 0.10, 0.14, 0.15) if wide else (0.06, 0.06, 0.055, 0.05)
+    up.loft([ring(-0.02, 0.07, rz[0], sleeve), ring(0.06, 0.08, rz[1], sleeve),
+             ring(0.20, 0.085, rz[2], sleeve, cz=-0.02), ring(0.30, 0.085, rz[3], sleeve, cz=-0.03)], sides=8)
+    fo = Part('foreArm' + name_suffix)
+    if wide:   # the sleeve continues past the elbow and opens wide; the bare forearm comes out of it
+        fo.loft([ring(-0.02, 0.085, 0.15, sleeve, cz=-0.03), ring(0.08, 0.08, 0.13, sleeve, cz=-0.02),
+                 ring(0.10, 0.075, 0.12, shade(sleeve, 0.55), cz=-0.02)], sides=8, cap_end=False)
+        fo.loft([ring(0.09, 0.06, 0.1, sleeve_inner), ring(0.1, 0.03, 0.03, sleeve_inner)], sides=8, cap_start=False, cap_end=False)
+    arm_col = forearm_cloth or skin
+    fo.loft([ring(0.06, 0.036, 0.034, arm_col), ring(0.24, 0.030, 0.030, arm_col)], sides=7)
+    # The fist: big, as in every 90s fighter, so a grip reads at 240p.
+    fo.loft([ring(0.235, 0.034, 0.030, skin), ring(0.26, 0.048, 0.042, skin), ring(0.31, 0.050, 0.044, skin),
+             ring(0.34, 0.032, 0.030, skin)], sides=7)
+    fo.cone((0.04, 0.27, 0.02), (0.045, 0.30, 0.055), 0.016, skin, sides=4)                # thumb
+    return [up, fo]
+
+
+def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', sole='#a8915f', strap='#3a2a20', wraps=None, cord='#d8d0bc'):
+    def pleat(ri, k, s):
+        base = s['color']
+        return shade(base, 0.82) if pleats and k % 2 == 0 else base
+    th = Part('thigh' + name_suffix)
+    th.loft([ring(-0.03, 0.12, 0.11, cloth), ring(0.20, 0.135, 0.125, cloth), ring(0.44, 0.15, 0.145, cloth)],
+            sides=10, color_fn=pleat)
+    sh = Part('shin' + name_suffix)
+    if wraps:
+        # Hakama bloused over the knee, then gaiters wrapped tight down to the ankle with cord ties.
+        sh.loft([ring(-0.02, 0.155, 0.15, cloth), ring(0.10, 0.15, 0.14, cloth), ring(0.19, 0.12, 0.11, cloth),
+                 ring(0.22, 0.07, 0.068, shade(cloth, 0.7))], sides=10, color_fn=pleat, cap_end=False)
+        wr = hexrgb(wraps)
+        secs = [ring(0.20 + 0.025 * i, 0.062 - 0.0022 * i, 0.06 - 0.002 * i, hexrgb(cord) if i in (2, 6) else wr) for i in range(10)]
+        sh.loft(secs, sides=8)
+    else:
+        sh.loft([ring(-0.02, 0.155, 0.15, cloth), ring(0.22, 0.17, 0.15, cloth, cz=-0.01), ring(0.37, 0.185, 0.145, cloth, cz=-0.03),
+             ring(0.40, 0.185, 0.145, hem, cz=-0.03)], sides=10, color_fn=pleat, cap_end=False)
+        sh.loft([ring(0.395, 0.18, 0.14, shade(cloth, 0.55), cz=-0.03), ring(0.396, 0.04, 0.04, shade(cloth, 0.55))], sides=10, cap_start=False)   # inner hem
+    ft = Part('foot' + name_suffix)
+    # Feet a touch oversized and pushed forward so the toes show past the hakama hem (PS1 licence).
+    ft.loft([dict(t=-0.06, rx=0.04, rz=0.05, cy=0.0, color=hexrgb(tabi)),           # heel/ankle up into the hem
+             dict(t=-0.03, rx=0.042, rz=0.045, cy=-0.012, color=hexrgb(tabi)),
+             dict(t=0.06, rx=0.052, rz=0.036, cy=-0.032, color=hexrgb(tabi)),
+             dict(t=0.20, rx=0.050, rz=0.030, cy=-0.040, color=hexrgb(tabi)),
+             dict(t=0.27, rx=0.036, rz=0.022, cy=-0.046, color=hexrgb(tabi))], sides=8, axis='z')
+    ft.box((0, -0.066, 0.11), (0.115, 0.022, 0.36), hexrgb(sole))                        # zori sole
+    for z in (0.17, 0.2):
+        ft.box((0, -0.03, z), (0.105, 0.014, 0.016), hexrgb(strap))                       # thongs
+    return [th, sh, ft]
+
+
+def katana(p, wrap='#1f2433', wrap_light='#c9c0a8', guard='#2c2c30', steel='#c9ced6', collar='#b08d3c'):
+    # Tsuka (handle): diamond wrap suggested by alternating bands.
+    bands = []
+    n = 9
+    for i in range(n + 1):
+        t = -0.27 + 0.27 * i / n
+        bands.append(ring(t, 0.016, 0.02, hexrgb(wrap) if i % 2 else hexrgb(wrap_light)))
+    p.loft(bands, sides=6)
+    p.loft([ring(-0.285, 0.018, 0.022, hexrgb(guard)), ring(-0.265, 0.018, 0.022, hexrgb(guard))], sides=6)   # kashira
+    p.loft([ring(0.020, 0.040, 0.048, hexrgb(guard)), ring(0.032, 0.040, 0.048, hexrgb(guard))], sides=10)    # tsuba
+    p.loft([ring(0.032, 0.010, 0.020, hexrgb(collar)), ring(0.058, 0.009, 0.019, hexrgb(collar))], sides=6)   # habaki
+    # Blade: thin diamond section with a gentle curve (sori) toward the spine, tapering to the tip.
+    pts, radii = [], []
+    for i in range(9):
+        t = i / 8
+        pts.append((0, 0.058 + 0.71 * t, -0.03 * t * t))
+        radii.append(0.017 * (1 - 0.35 * t))
+    p.tube(pts, radii, hexrgb(steel), sides=4, flat=0.38, up=(1, 0, 0))
+    p.cone((0, 0.768, -0.03), (0, 0.82, -0.045), 0.011, hexrgb(steel), sides=4)               # kissaki
+
+
+def scabbard(p, start, end, r, color, handle=None, handle_len=0.2):
+    sx, sy, sz = start
+    ex, ey, ez = end
+    pts = [(sx + (ex - sx) * t, sy + (ey - sy) * t - 0.03 * math.sin(math.pi * t), sz + (ez - sz) * t) for t in (0, 0.33, 0.66, 1)]
+    p.tube(pts, r, color, sides=6, flat=0.7)
+    if handle:
+        dx, dy, dz = sx - ex, sy - ey, sz - ez
+        ln = math.sqrt(dx * dx + dy * dy + dz * dz)
+        hx, hy, hz = sx + dx / ln * handle_len, sy + dy / ln * handle_len, sz + dz / ln * handle_len
+        p.tube([(sx, sy, sz), (hx, hy, hz)], r * 0.9, handle, sides=6, flat=0.8)
+
+
+# ---------------------------------------------------------------------------------------------
+# Musashi
+
+MUSASHI_COSTUMES = {
+    0: dict(name='Wanderer', kimono='#c9b08a', crest='#2a2320', hakama='#2e2c33', obi='#ddd0ab', collar='#f0e8d4',
+            hair='#15110e', band='#c9a24e', wraps='#3a3d47'),
+}
+
+
+def musashi(atlas, c):
+    skin = hexrgb('#c79a70')
+    kimono, hakama, obi = hexrgb(c['kimono']), hexrgb(c['hakama']), hexrgb(c['obi'])
+    collar, hair = hexrgb(c['collar']), hexrgb(c['hair'])
+    parts = []
+
+    # Torso: kimono with a wide obi, a crossed collar, and the neck.
+    t = Part('torso')
+    t.loft([ring(-0.02, 0.17, 0.13, kimono), ring(0.03, 0.175, 0.135, obi), ring(0.13, 0.175, 0.135, obi),
+            ring(0.14, 0.175, 0.133, kimono), ring(0.30, 0.205, 0.138, kimono), ring(0.42, 0.225, 0.132, kimono),
+            ring(0.48, 0.205, 0.12, kimono), ring(0.53, 0.090, 0.075, kimono)], sides=12)
+    crest = hexrgb(c.get('crest', '#2a2320'))
+    for (x, y, z) in ((0.11, 0.36, 1), (-0.11, 0.36, 1), (0.0, 0.38, -1), (0.12, 0.22, 1), (-0.13, 0.22, 1)):
+        zz = z * 0.136
+        t.tube([(x, y, zz - z * 0.006), (x, y, zz + z * 0.006)], 0.032, crest, sides=8)          # kamon (crests)
+    t.loft([ring(0.50, 0.055, 0.055, skin), ring(0.64, 0.050, 0.052, skin)], sides=8)                     # neck
+    # Crossed collar (left over right): an inner white collar and the kimono's dark edge band.
+    for side, col, off in ((1, collar, 0.0), (-1, collar, 0.0), (1, shade(kimono, 0.6), 0.03), (-1, shade(kimono, 0.6), 0.03)):
+        pts = [(side * (0.055 + off), 0.53, 0.06), (side * (0.02 + off * 0.5), 0.40, 0.125), (-side * (0.05 - off), 0.17, 0.135)]
+        t.tube(pts, 0.022, col, sides=4, flat=0.35)
+    t.box((0.07, 0.08, 0.13), (0.1, 0.05, 0.03), shade(obi, 1.4), rot=(0, 0, 0.3))           # obi knot fold
+    parts.append(t)
+
+    # Pelvis: the top of the hakama (pleated skirt) and two swords at the left hip.
+    pv = Part('pelvis')
+    pv.loft([ring(0.06, 0.168, 0.128, hakama), ring(-0.02, 0.18, 0.135, hakama), ring(-0.14, 0.20, 0.15, hakama),
+             ring(-0.24, 0.21, 0.16, shade(hakama, 0.85))], sides=12, cap_end=False,
+            color_fn=lambda ri, k, s: shade(s['color'], 0.84) if k % 2 == 0 else s['color'])
+    scabbard(pv, (-0.17, 0.02, 0.22), (-0.24, -0.08, -0.55), 0.024, hexrgb('#141414'), handle=hexrgb('#1f2433'), handle_len=0.24)
+    scabbard(pv, (-0.19, 0.0, 0.16), (-0.23, -0.05, -0.30), 0.02, hexrgb('#2b1d14'), handle=hexrgb('#1f2433'), handle_len=0.14)
+    parts.append(pv)
+
+    # Head: face texture, stubble, a scowl, wild hair held back by a headband, a loose topknot.
+    atlas.fill(0, 64, 64, 64, skin)                          # the face region starts as plain skin
+    paint_face(atlas, skin, brow='#1a1410', stubble='#7a5a44', scowl=0.6)
+    h = Part('head')
+    head_base(h, skin, jaw=1.06)
+    rnd = lib.seeded(7)
+    for i in range(18):                                     # wild hair: spikes around the scalp
+        a = rnd.uniform(-2.6, 2.6)                          # around the head, avoiding the face
+        el = rnd.uniform(0.15, 1.25)                        # height on the head
+        bx, by, bz = math.sin(a) * 0.085 * math.cos(el * 0.6), 0.03 + math.sin(el) * 0.1, -math.cos(a) * 0.09 * math.cos(el * 0.6)
+        if bz > 0.04 and by < 0.075:
+            continue                                        # keep the forehead and face clear
+        out = (bx * 2.1, by + rnd.uniform(0.05, 0.11), bz * 2.0 - 0.03)
+        h.cone((bx, by, bz), out, rnd.uniform(0.035, 0.05), shade(hair, rnd.uniform(0.85, 1.2)), sides=4,
+               tip_color=shade(hair, 1.6))
+    h.loft([ring(0.02, 0.095, 0.10, hair, cz=-0.012), ring(0.08, 0.1, 0.106, hair, cz=-0.02),
+            ring(0.13, 0.075, 0.082, hair, cz=-0.02), ring(0.155, 0.02, 0.02, hair, cz=-0.02)], sides=10, cap_start=False)  # scalp
+    h.tube([(0, 0.14, -0.03), (0, 0.19, -0.07), (0, 0.205, -0.12)], [0.022, 0.018, 0.012], hair, sides=5)                  # topknot
+    if 'band' in c:                                          # hachimaki headband, knotted at the back with trailing ends
+        band = hexrgb(c['band'])
+        h.loft([ring(0.035, 0.1, 0.108, band, cz=-0.004), ring(0.07, 0.1, 0.108, band, cz=-0.006)], sides=12, cap_start=False, cap_end=False)
+        h.box((0, 0.05, -0.115), (0.05, 0.04, 0.03), shade(band, 0.85))
+        for sx in (-1, 1):
+            h.tube([(sx * 0.01, 0.045, -0.12), (sx * 0.03, -0.02, -0.17), (sx * 0.05, -0.08, -0.19)], [0.012, 0.011, 0.009], band, sides=4, flat=0.4)
+    for sx in (-1, 1):
+        h.cone((sx * 0.088, 0.03, -0.01), (sx * 0.1, -0.03, 0.0), 0.02, hair, sides=4)                                       # sideburns
+    parts.append(h)
+
+    for s in ('L', 'R'):
+        parts += arm_parts(s, kimono, shade(kimono, 0.45), skin)
+        parts += leg_parts(s, hakama, shade(hakama, 0.6), wraps=c.get('wraps'), tabi=c.get('wraps', '#ddd8cb'), sole='#c2a66a', strap='#8a6a3a')
+
+    w = Part('weapon')
+    katana(w)
+    parts.append(w)
+    return parts, skin
+
+
+BUILDERS = {'musashi': (musashi, MUSASHI_COSTUMES)}
+
+
+def build(cid, out_dir):
+    fn, costumes = BUILDERS[cid]
+    results = []
+    for ci, costume in costumes.items():
+        lib.reset_scene()
+        atlas = lib.Atlas(f'{cid}_{ci}_atlas', (1, 1, 1))
+        parts, skin = fn(atlas, costume)
+        img = atlas.save(os.path.join(out_dir, f'{cid}-{ci}.png'))
+        mat = lib.make_material(f'{cid}_{ci}', img)
+        objs = [p.build(mat) for p in parts]
+        lib.bake_ao(objs)
+        path = os.path.join(out_dir, f'{cid}-{ci}.glb')
+        lib.export_glb(path)
+        tris = sum(len(o.data.polygons) for o in objs)
+        print(f'{cid}-{ci}: {len(objs)} parts, {tris} faces')
+        results.append((ci, path))
+    return results

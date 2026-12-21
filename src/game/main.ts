@@ -17,7 +17,7 @@ import type { RollbackGame } from '../net/rollback';
 import type { MatchSnapshot } from './match';
 import { MUSASHI } from '../render/characters';
 import { Effects } from '../render/effects';
-import { HitboxOverlay, Puppet } from '../render/puppet';
+import { HitboxOverlay, MODELS, Puppet, preloadLooks } from '../render/puppet';
 import { flat } from '../render/ps1';
 import { createScene } from '../render/setup';
 import { bladeSegment, bodyParts, jointsOf } from '../sim/combat';
@@ -48,6 +48,8 @@ function setStage(id: StageId): void {
   applyEnv(scene, stage.env, S);
 }
 const effects = new Effects(scene);
+if (new URLSearchParams(location.search).get('models') === 'v1') MODELS.enabled = false;
+await preloadLooks(scene, [MUSASHI]);
 const input = new InputManager();
 const hud = new Hud(document.body);
 hud.visible = false;
@@ -523,6 +525,7 @@ engine.runRenderLoop(() => {
       p.root.position.set(v.prev.x + (f.pos.x - v.prev.x) * alpha, v.prev.y + (f.pos.y - v.prev.y) * alpha, v.prev.z + (f.pos.z - v.prev.z) * alpha);
       if (f.hitstop > 0 && (f.state.t === 'stagger' || f.state.t === 'dead')) p.root.position.x += renderFrame % 2 ? 0.025 : -0.025;
       p.root.rotation.y = (f.facing * Math.PI) / 2;
+      p.updateShadow();
       // After the slow-mo, the round's winner does their victory pose (presentation only).
       const won = m.phase !== 'fight' && m.phase !== 'intro' && m.log.length > 0 && m.log[m.log.length - 1]!.winner === i && f.state.t !== 'dead';
       if (won && m.timeScale === 1) {

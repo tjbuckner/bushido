@@ -56,6 +56,7 @@ export const MUSASHI: CharacterLook = {
   blurb: 'Unkempt, unbeaten ronin. The all-rounder: balanced reach and speed, the best parry ' +
     'timing, and a short sword at his hip he can throw without losing his katana.',
   scale: 1.0, weapon: KATANA_LOOK,
+  models: { 0: 'models/musashi-0.glb' },
   costumes: [
     { name: 'Wanderer', colors: { top: '#6b5a45', legs: '#45444c', sash: '#2a221c', feet: '#8a7550', hair: '#17130f' }, flags: { hakama: true } },
     { name: 'The Bodyguard', colors: { top: '#56606b', legs: '#56606b', sash: '#262626', feet: '#7d6a48', hair: '#1c1a18', crest: '#e8e2d0' }, flags: { robe: true, crest: true } },
