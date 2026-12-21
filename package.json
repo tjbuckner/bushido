@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "smoke": "tsx tests/smoke.ts",
     "bots": "tsx tests/bots.ts",
-    "check": "tsc --noEmit && tsx tests/smoke.ts && tsx tests/bots.ts"
+    "match": "tsx tests/match.ts",
+    "check": "tsc --noEmit && tsx tests/smoke.ts && tsx tests/bots.ts && tsx tests/match.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

@@ -1,0 +1,81 @@
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { Mesh, Scene } from '@babylonjs/core';
+import { flat } from './ps1';
+
+/**
+ * Presentation-only particles: blood spray that pools on the floor, and clash sparks.
+ * Render code may use Math.random; none of this feeds back into the sim.
+ */
+
+interface Particle { mesh: Mesh; vel: Vector3; life: number; kind: 'blood' | 'spark'; landed: boolean }
+
+const MAX_DECALS = 260;
+
+export class Effects {
+  private live: Particle[] = [];
+  private decals: Mesh[] = [];
+  private bloodMats: StandardMaterial[];
+  private sparkMat: StandardMaterial;
+
+  constructor(private scene: Scene) {
+    this.bloodMats = ['#7a0a0e', '#9c1016', '#5e070a'].map((c) => flat(scene, c));
+    this.sparkMat = new StandardMaterial('spark', scene);
+    this.sparkMat.emissiveColor = Color3.FromHexString('#fff2b0');
+    this.sparkMat.diffuseColor = Color3.Black();
+    this.sparkMat.disableLighting = true;
+  }
+
+  /** Blood spray from `at`, thrown along `dir` (the cut's direction). Kills spray a lot more. */
+  blood(at: Vector3, dir: Vector3, amount: number): void {
+    for (let i = 0; i < amount; i++) {
+      const s = 0.025 + Math.random() * 0.04;
+      const m = MeshBuilder.CreateBox('blood', { size: s }, this.scene);
+      m.material = this.bloodMats[i % this.bloodMats.length]!;
+      m.position.copyFrom(at);
+      m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+      const speed = 1.5 + Math.random() * 3.5;
+      const vel = dir.scale(speed).add(new Vector3((Math.random() - 0.5) * 1.6, 1 + Math.random() * 2.6, (Math.random() - 0.5) * 1.6));
+      this.live.push({ mesh: m, vel, life: 3, kind: 'blood', landed: false });
+    }
+  }
+
+  sparks(at: Vector3, amount = 14): void {
+    for (let i = 0; i < amount; i++) {
+      const m = MeshBuilder.CreateBox('spark', { width: 0.012, height: 0.012, depth: 0.06 }, this.scene);
+      m.material = this.sparkMat;
+      m.position.copyFrom(at);
+      const vel = new Vector3(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).normalize().scale(3 + Math.random() * 3);
+      m.lookAt(at.add(vel));
+      this.live.push({ mesh: m, vel, life: 0.18 + Math.random() * 0.15, kind: 'spark', landed: false });
+    }
+  }
+
+  update(dt: number): void {
+    this.live = this.live.filter((p) => {
+      p.life -= dt;
+      if (p.kind === 'blood') p.vel.y -= 9.8 * dt;
+      p.mesh.position.addInPlace(p.vel.scale(dt));
+      if (p.kind === 'blood' && p.mesh.position.y <= 0.004) {
+        // Land: flatten into a little pool on the floor and keep it until the round resets.
+        p.mesh.position.y = 0.004 + Math.random() * 0.002;
+        p.mesh.rotation.set(0, Math.random() * 3, 0);
+        p.mesh.scaling.set(1.8 + Math.random() * 1.5, 0.05, 1.4 + Math.random() * 1.5);
+        this.decals.push(p.mesh);
+        if (this.decals.length > MAX_DECALS) this.decals.shift()!.dispose();
+        return false;
+      }
+      if (p.life <= 0) { p.mesh.dispose(); return false; }
+      return true;
+    });
+  }
+
+  clear(): void {
+    for (const p of this.live) p.mesh.dispose();
+    for (const d of this.decals) d.dispose();
+    this.live = [];
+    this.decals = [];
+  }
+}

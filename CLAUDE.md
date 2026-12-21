@@ -1,4 +1,4 @@
-# Bushido (working title)
+# Chanbara Clash (repo: bushido)
 
 Side-view, online, low-poly sword-fighting game for a group of friends: Bushido Blade 2's duel
 mechanics + Nidhogg's tug-of-war structure + a PS1/CRT look. Players are in different states, so
@@ -11,7 +11,7 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 
 ## Commands (PowerShell-friendly)
 - `npm run dev`: Vite dev server (`--host`, so other devices on the LAN can open it)
-- `npm run check`: typecheck + smoke test + bot-vs-bot test. Run before every commit.
+- `npm run check`: typecheck + smoke + bot-vs-bot + round-flow tests. Run before every commit.
 - `npm run build`: typecheck + static build to `dist/` (pages: `index.html`, `characters.html`)
 - Deploy: push to `main` → GitHub Actions → https://tjbuckner.github.io/bushido/
   (`BASE_PATH` env sets Vite's `base`; a custom domain later means `BASE_PATH=/`)
@@ -19,6 +19,8 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 ## Layout
 - `src/sim`: the game. Pure, deterministic, renderer-free. `stepWorld(world, intents[])` = one 60 Hz tick.
 - `src/sim/data`: weapons as data. `src/sim/rules.ts`: global feel constants (hitstop, jump, dodge).
+- `src/sim/skeleton.ts`: pose from fighter state + IK -> hit capsules. The renderer draws the same joints.
+- `src/game`: the playable page (`index.html`): menu, `match.ts` round flow (render-free), `hud.ts`, main loop.
 - `src/bot`: practice bot, levels 1-9. A fake controller: reads the world, returns an `Intent`.
 - `src/input`: keyboard/gamepad → `Intent`. Keyboard must always work with no pad.
 - `src/render`: Babylon.js. `puppet.ts` rigid-segment fighters posed by IK, `characters.ts` /
@@ -26,11 +28,21 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   (`@babylonjs/core/Meshes/meshBuilder`), never the package root: the root pulls in all of it (5x bigger).
 - `src/viewer`: character viewer page.
 
+## Dev URLs (game page)
+- `?mode=botbot&a=5&b=9&speed=2&hitboxes=1` bot vs bot; `?mode=bot&blind=1` blind prototype
+- `&seed=3&until=kill&after=12` fast-forward to just after the first kill (repeatable)
+- Headless screenshots: Chrome `--headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --screenshot=...` against `vite preview`
+
+## Tools
+- Blender 5.3: `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` (run headless with `--background --python`).
+
 ## Architecture rules
 - `src/sim` never imports DOM, renderer, `Math.random` or wall-clock time. Same inputs = same world.
 - Sim math is `+ - * /` and `Math.sqrt` only (exactly specified by IEEE 754). No sin/cos/atan2/hypot:
   they can differ across browsers and would desync online play. Data files may precompute with sqrt.
-- Game-feel timing (hitstop, slow-mo, buffers) lives in the sim, so it is identical for every player.
+- Game-feel timing lives in deterministic code, so it is identical for every player: hitstop and
+  input buffers in the sim, round flow and kill-cam slow motion in `src/game/match.ts`.
+  Purely visual effects (blood, sparks, shake) may use Math.random in `src/render`/`src/game/main.ts`.
 - Nothing may favour a fighter by index (step order, tie-breaks). The smoke test checks index and
   left/right mirror symmetry.
 - The sim supports N fighters on teams (1v1, relay 2v2, brawl). No friendly fire.

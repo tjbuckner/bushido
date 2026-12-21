@@ -1,0 +1,424 @@
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { Mesh } from '@babylonjs/core';
+import { InputManager, P1_KEYS, P2_KEYS } from '../input/input';
+import { buildDojo } from '../render/arena';
+import { MUSASHI } from '../render/characters';
+import { Effects } from '../render/effects';
+import { HitboxOverlay, Puppet } from '../render/puppet';
+import { flat } from '../render/ps1';
+import { createScene } from '../render/setup';
+import { bladeSegment, bodyParts, jointsOf } from '../sim/combat';
+import { TICK_RATE } from '../sim/rules';
+import type { Intent } from '../sim/types';
+import { NO_INTENT } from '../sim/types';
+import { Hud } from './hud';
+import type { Side } from './match';
+import { Match } from './match';
+
+// ------------------------------------------------------------------------------------------
+// Scene
+
+const canvas = document.getElementById('c') as HTMLCanvasElement;
+const S = createScene(canvas, '#141216');
+const { engine, scene } = S;
+const camera = new FreeCamera('cam', new Vector3(0, 1.4, -5), scene);
+camera.minZ = 0.05;
+camera.fov = 0.75;
+S.attach(camera);
+const ARENA_HALF = 7;
+buildDojo(scene, ARENA_HALF);
+const effects = new Effects(scene);
+const input = new InputManager();
+const hud = new Hud(document.body);
+hud.visible = false;
+
+// ------------------------------------------------------------------------------------------
+// Settings + menu
+
+type Mode = 'bot' | 'local' | 'botbot';
+const settings = {
+  p1Costume: 0, p2Costume: 1, botLevel: 5, levelA: 5, levelB: 7,
+  blind: false, speed: 1, hitboxes: false,
+  seed: null as number | null,           // fixed seed for repeatable bot matches (dev)
+};
+let mode: Mode = 'bot';
+let match: Match | null = null;
+let menuOpen = true;
+let paused = false, stepOnce = false;
+const debugEl = document.getElementById('debug')!;
+const menuEl = document.getElementById('menu')!;
+
+function el(tag: string, text = '', cls = ''): HTMLElement {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+function btn(parent: HTMLElement, label: string, on: boolean, fn: () => void): HTMLButtonElement {
+  const b = el('button', label) as HTMLButtonElement;
+  if (on) b.classList.add('on');
+  b.onclick = fn;
+  parent.appendChild(b);
+  return b;
+}
+function stepper(parent: HTMLElement, value: number, min: number, max: number, set: (v: number) => void, fmt = (v: number) => String(v)): void {
+  const row = el('div', '', 'row');
+  btn(row, '−', false, () => { set(Math.max(min, value - 1)); renderMenu(); renderDebug(); });
+  row.appendChild(el('span', fmt(value)));
+  btn(row, '+', false, () => { set(Math.min(max, value + 1)); renderMenu(); renderDebug(); });
+  parent.appendChild(row);
+}
+
+function renderMenu(): void {
+  const modes = document.getElementById('modes')!;
+  modes.replaceChildren();
+  const mk = (m: Mode, title: string, sub: string) => {
+    const b = btn(modes, '', false, () => start(m));
+    b.className = 'mode';
+    b.innerHTML = `<b>${title}</b><small>${sub}</small>`;
+  };
+  mk('bot', 'Practice vs Bot', 'you against the CPU, first to 5 · keyboard or any pad');
+  mk('local', 'Local Versus', 'two players on one machine · shared keyboard or two pads');
+  mk('botbot', 'Bot vs Bot (debug)', 'watch two CPUs fight · speed, pause, hitboxes, stats');
+
+  const opts = document.getElementById('opts')!;
+  opts.replaceChildren();
+  const costumes = MUSASHI.costumes;
+  opts.appendChild(el('label', 'P1 costume'));
+  stepper(opts, settings.p1Costume, 0, costumes.length - 1, (v) => { settings.p1Costume = v; }, (v) => costumes[v]!.name);
+  opts.appendChild(el('label', 'P2 costume'));
+  stepper(opts, settings.p2Costume, 0, costumes.length - 1, (v) => { settings.p2Costume = v; }, (v) => costumes[v]!.name);
+  opts.appendChild(el('label', 'CPU level'));
+  stepper(opts, settings.botLevel, 1, 9, (v) => { settings.botLevel = v; });
+  opts.appendChild(el('label', 'Blind prototype'));
+  const row = el('div', '', 'row');
+  btn(row, settings.blind ? 'on: you see by sound' : 'off', settings.blind, () => { settings.blind = !settings.blind; renderMenu(); });
+  row.appendChild(el('small', 'vs Bot only: the Blind Wanderer idea'));
+  opts.appendChild(row);
+  opts.appendChild(el('label', 'Fighter'));
+  opts.appendChild(el('span', 'Musashi only for now (the katana is the only weapon in the sim)'));
+}
+
+function showMenu(on: boolean): void {
+  menuOpen = on;
+  menuEl.style.display = on ? '' : 'none';
+  hud.visible = !on && match !== null;
+  if (on) renderMenu();
+  renderDebug();
+}
+
+// ------------------------------------------------------------------------------------------
+// Fighters on screen
+
+interface View {
+  puppet: Puppet; hitboxes: HitboxOverlay;
+  prev: Vector3; deathT: number;
+  // blind prototype bookkeeping
+  vis: number; lastX: number; moved: number; lastStance: string; lastState: string; lastAirborne: boolean;
+}
+let views: View[] = [];
+
+function buildViews(m: Match): void {
+  for (const v of views) { v.puppet.dispose(); v.hitboxes.enabled = false; }
+  views = m.sides.map((s, i) => {
+    const f = m.world.fighters[i]!;
+    return {
+      puppet: new Puppet(scene, s.look, s.look.costumes[s.costume]), hitboxes: new HitboxOverlay(scene),
+      prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0,
+      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false,
+    };
+  });
+}
+
+function start(m: Mode): void {
+  mode = m;
+  const look = MUSASHI;
+  let c1 = settings.p1Costume, c2 = settings.p2Costume;
+  if (c1 === c2) c2 = (c2 + 1) % look.costumes.length;          // mirror match: always tell them apart
+  const human = (slot: number, name: string): Side => ({ name, look, costume: slot === 0 ? c1 : c2, control: { kind: 'human', slot }, wins: 0 });
+  const bot = (level: number, costume: number, name = `CPU Lv${level}`): Side => ({ name, look, costume, control: { kind: 'bot', level }, wins: 0 });
+  const sides: [Side, Side] =
+    m === 'bot' ? [human(0, 'P1'), bot(settings.botLevel, c2)]
+    : m === 'local' ? [human(0, 'P1'), human(1, 'P2')]
+    : [bot(settings.levelA, c1, `A · Lv${settings.levelA}`), bot(settings.levelB, c2, `B · Lv${settings.levelB}`)];
+  match = new Match(sides, m === 'botbot' ? 1e9 : 5, settings.seed ?? (Date.now() % 100000) + 1);
+  buildViews(match);
+  effects.clear();
+  lastRound = match.round;
+  paused = false;
+  applyBlindLighting(m === 'bot' && settings.blind);
+  showMenu(false);
+}
+
+// ------------------------------------------------------------------------------------------
+// Input: keyboard always works; each gamepad is claimed by pressing any button on it.
+
+const padOrder: number[] = [];
+let prevPadButtons: boolean[][] = [];
+function scanPads(): { pressed: (pad: number, b: number) => boolean } {
+  const pads = navigator.getGamepads();
+  const now: boolean[][] = [];
+  for (const p of pads) {
+    if (!p) continue;
+    now[p.index] = p.buttons.map((b) => b.pressed);
+    if (now[p.index]!.some(Boolean) && !padOrder.includes(p.index)) padOrder.push(p.index);
+  }
+  const prev = prevPadButtons;
+  prevPadButtons = now;
+  return { pressed: (pad, b) => !!now[pad]?.[b] && !prev[pad]?.[b] };
+}
+
+function merge(a: Intent, b: Intent): Intent {
+  const pick = (x: number, y: number) => (Math.abs(x) >= Math.abs(y) ? x : y);
+  return {
+    moveX: pick(a.moveX, b.moveX), moveY: pick(a.moveY, b.moveY),
+    attackNormal: a.attackNormal || b.attackNormal, attackReverse: a.attackReverse || b.attackReverse,
+    jump: a.jump || b.jump, dodge: a.dodge || b.dodge,
+  };
+}
+
+function humanIntents(): Intent[] {
+  if (mode === 'local') return [input.read(P1_KEYS, padOrder[0] ?? null), input.read(P2_KEYS, padOrder[1] ?? null)];
+  if (mode === 'bot') return [merge(input.read(P1_KEYS, padOrder[0] ?? null), input.read(P2_KEYS, null))];
+  return [];
+}
+
+// ------------------------------------------------------------------------------------------
+// Feel: screen shake, flashes, blood, sparks, the blind prototype's sound pings.
+
+let shake = 0;
+let renderFrame = 0;
+let lastRound = 0;
+const rings: { mesh: Mesh; t: number }[] = [];
+const BLIND_VIEWER = 0, BLIND_TARGET = 1;
+const blindOn = () => mode === 'bot' && settings.blind;
+
+function applyBlindLighting(on: boolean): void {
+  S.hemi.intensity = on ? 0.22 : 0.75;
+  S.sun.intensity = on ? 0.15 : 0.8;
+  scene.fogStart = on ? 1.5 : 8;
+  scene.fogEnd = on ? 7 : 22;
+}
+
+function ping(i: number, strength: number): void {
+  const v = views[i];
+  const f = match?.world.fighters[i];
+  if (!v || !f) return;
+  v.vis = Math.max(v.vis, strength);
+  const ring = MeshBuilder.CreateTorus('ping', { diameter: 0.4, thickness: 0.02, tessellation: 16 }, scene);
+  ring.material = flat(scene, '#e8e2d0');
+  ring.position.set(f.pos.x, 0.05 + f.pos.y, f.pos.z);
+  rings.push({ mesh: ring, t: 0 });
+}
+
+/** Called after every sim tick: turn sim events and state changes into effects. */
+function afterTick(m: Match): void {
+  const w = m.world;
+  for (const e of w.events) {
+    const at = new Vector3(e.at.x, e.at.y, e.at.z);
+    if (e.type === 'hit') {
+      const att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
+      const dir = new Vector3(Math.sign(def.pos.x - att.pos.x) || 1, 0.3, 0);
+      effects.blood(at, dir, e.fatal ? 70 : 18);
+      shake = Math.max(shake, e.fatal ? 0.22 : 0.08);
+      if (e.fatal) hud.pop(0.55);
+      if (blindOn()) ping(e.defender, 1);
+    } else {
+      effects.sparks(at, e.perfect ? 28 : 14);
+      shake = Math.max(shake, e.perfect ? 0.12 : 0.07);
+      if (e.perfect) hud.pop(0.3);
+      if (blindOn()) ping(BLIND_TARGET, 1);
+    }
+  }
+  if (blindOn()) {
+    // "Sound" from the opponent: footsteps, swings, stance shifts, jumps, dodges.
+    const f = w.fighters[BLIND_TARGET]!, v = views[BLIND_TARGET]!;
+    v.moved += Math.abs(f.pos.x - v.lastX);
+    if (v.moved > 0.55) { ping(BLIND_TARGET, 0.35); v.moved = 0; }
+    if (f.state.t !== v.lastState && (f.state.t === 'attack' || f.state.t === 'dodge')) ping(BLIND_TARGET, f.state.t === 'attack' ? 0.9 : 0.5);
+    if (f.stance !== v.lastStance) ping(BLIND_TARGET, 0.55);
+    const air = f.pos.y > 0;
+    if (air !== v.lastAirborne) ping(BLIND_TARGET, 0.6);
+    v.lastX = f.pos.x; v.lastStance = f.stance; v.lastState = f.state.t; v.lastAirborne = air;
+  }
+}
+
+// ------------------------------------------------------------------------------------------
+// Debug bar
+
+function renderDebug(): void {
+  const show = !menuOpen && match !== null && (mode === 'botbot' || settings.hitboxes || paused);
+  debugEl.style.display = show ? 'flex' : 'none';
+  if (!show) return;
+  debugEl.replaceChildren();
+  if (mode === 'botbot') {
+    debugEl.appendChild(el('span', 'A'));
+    stepper(debugEl, settings.levelA, 1, 9, (v) => { settings.levelA = v; start('botbot'); });
+    debugEl.appendChild(el('span', 'B'));
+    stepper(debugEl, settings.levelB, 1, 9, (v) => { settings.levelB = v; start('botbot'); });
+    for (const sp of [0.25, 0.5, 1, 2, 4]) btn(debugEl, `${sp}×`, settings.speed === sp, () => { settings.speed = sp; renderDebug(); });
+  }
+  btn(debugEl, paused ? 'resume (\\)' : 'pause (\\)', paused, () => { paused = !paused; renderDebug(); });
+  if (paused) btn(debugEl, 'step (.)', false, () => { stepOnce = true; });
+  btn(debugEl, 'hitboxes (H)', settings.hitboxes, () => { settings.hitboxes = !settings.hitboxes; renderDebug(); });
+  debugEl.appendChild(el('span', '', 'stats'));
+  updateStats();
+}
+
+function updateStats(): void {
+  const s = debugEl.querySelector('.stats');
+  if (!s || !match) return;
+  const log = match.log;
+  const avg = log.length ? log.reduce((a, r) => a + r.ticks, 0) / log.length / TICK_RATE : 0;
+  const zones: Record<string, number> = {};
+  for (const r of log) zones[r.how] = (zones[r.how] ?? 0) + 1;
+  const last = log[log.length - 1];
+  s.textContent = mode === 'botbot'
+    ? `${match.sides[0].name} ${match.sides[0].wins} – ${match.sides[1].wins} ${match.sides[1].name} · ${log.length} rounds · avg ${avg.toFixed(1)}s\n` +
+      `finishing zone: ${Object.entries(zones).map(([z, n]) => `${z} ${n}`).join(' · ') || '-'}` +
+      (last ? ` · last: R${last.round} ${last.winner < 0 ? 'trade' : match.sides[last.winner]!.name} (${(last.ticks / TICK_RATE).toFixed(1)}s)` : '')
+    : `tick ${match.world.tick}${paused ? ' · PAUSED' : ''}`;
+}
+
+// ------------------------------------------------------------------------------------------
+// Keyboard shortcuts
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && match) showMenu(!menuOpen);
+  else if (menuOpen) return;
+  else if (e.code === 'KeyH') { settings.hitboxes = !settings.hitboxes; renderDebug(); }
+  else if (e.code === 'KeyP') S.togglePs1();
+  else if (e.code === 'KeyC') S.toggleCrt();
+  else if (e.code === 'Backslash') { paused = !paused; renderDebug(); }
+  else if (e.code === 'Period' && paused) stepOnce = true;
+});
+
+// ------------------------------------------------------------------------------------------
+// Main loop: fixed 60 Hz simulation, render interpolated between the last two sim states.
+
+const STEP = 1 / TICK_RATE;
+let acc = 0;
+const camPos = new Vector3(0, 1.4, -5);
+const camTarget = new Vector3(0, 1, 0);
+
+engine.runRenderLoop(() => {
+  const dt = Math.min(engine.getDeltaTime() / 1000, 0.25);
+  renderFrame++;
+  const pads = scanPads();
+  for (const p of padOrder) if (pads.pressed(p, 9)) showMenu(!menuOpen || !match);   // Options/Start
+  if (menuOpen && padOrder.some((p) => pads.pressed(p, 0))) start(mode);              // Cross/A starts
+
+  const m = match;
+  if (m && !menuOpen) {
+    const speed = mode === 'botbot' ? settings.speed : 1;
+    if (!paused) acc += dt * m.timeScale * speed;
+    if (stepOnce) { acc = Math.max(acc, STEP); }
+    let steps = 0;
+    while (acc >= STEP && steps < 12) {
+      m.world.fighters.forEach((f, i) => views[i]?.prev.set(f.pos.x, f.pos.y, f.pos.z));
+      const humans = humanIntents();
+      m.step(humans);
+      input.endTick();
+      afterTick(m);
+      acc -= STEP;
+      steps++;
+      if (m.round !== lastRound) {                     // new round: clean the floor, reset views
+        lastRound = m.round;
+        effects.clear();
+        buildViews(m);
+      }
+      if (m.phase === 'over' && humans.some((h) => h.attackNormal || h.attackReverse) && m.phaseTick > 40) {
+        m.rematch(); lastRound = m.round; effects.clear(); buildViews(m);
+      }
+      if (stepOnce) { stepOnce = false; acc = 0; break; }
+    }
+    if (paused) acc = 0;
+    if (renderFrame % 15 === 0) updateStats();
+  } else {
+    input.endTick();
+  }
+
+  // Draw fighters.
+  const alpha = Math.min(1, acc / STEP);
+  const ts = m?.timeScale ?? 1;
+  if (m) {
+    m.world.fighters.forEach((f, i) => {
+      const v = views[i];
+      if (!v) return;
+      const p = v.puppet;
+      p.root.position.set(v.prev.x + (f.pos.x - v.prev.x) * alpha, v.prev.y + (f.pos.y - v.prev.y) * alpha, v.prev.z + (f.pos.z - v.prev.z) * alpha);
+      if (f.hitstop > 0 && (f.state.t === 'stagger' || f.state.t === 'dead')) p.root.position.x += renderFrame % 2 ? 0.025 : -0.025;
+      p.root.rotation.y = (f.facing * Math.PI) / 2;
+      p.setJoints(jointsOf(f));
+      if (f.state.t === 'dead') {
+        v.deathT += dt * ts;
+        const u = Math.min(1, v.deathT / 0.7);
+        p.model.rotation.x = -u * u * 1.45;                               // topple backwards
+      } else { v.deathT = 0; p.model.rotation.x = 0; }
+      v.hitboxes.enabled = settings.hitboxes && !(blindOn() && i === BLIND_TARGET);
+      if (settings.hitboxes) v.hitboxes.update(bodyParts(f), bladeSegment(f));
+      if (blindOn() && i === BLIND_TARGET) {
+        v.vis = Math.max(0, v.vis - dt * 1.4);
+        p.setVisibility(f.state.t === 'dead' ? 1 : v.vis);
+      } else p.setVisibility(1);
+    });
+  }
+  for (let i = rings.length - 1; i >= 0; i--) {
+    const r = rings[i]!;
+    r.t += dt;
+    r.mesh.scaling.setAll(1 + r.t * 9);
+    r.mesh.visibility = Math.max(0, 1 - r.t / 0.6);
+    if (r.t > 0.6) { r.mesh.dispose(); rings.splice(i, 1); }
+  }
+  effects.update(dt * ts);
+
+  // Camera: side view framing both fighters; closes in on the victim during the kill cam.
+  if (m) {
+    const fs = m.world.fighters;
+    const xs = fs.map((f) => f.pos.x);
+    let midX = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const dist = Math.max(...xs) - Math.min(...xs);
+    let z = -Math.max(3.8, dist * 0.85 + 2.8), y = 1.3 + dist * 0.04;
+    const victim = fs.find((f) => f.state.t === 'dead');
+    if (m.phase === 'outcome' && victim && m.timeScale < 1) { midX = victim.pos.x; z = -2.9; y = 1.15; }
+    const k = 1 - Math.exp(-dt * 5);
+    camPos.x += (midX - camPos.x) * k; camPos.y += (y - camPos.y) * k; camPos.z += (z - camPos.z) * k;
+    camTarget.x += (midX - camTarget.x) * k;
+  }
+  shake *= Math.exp(-dt * 9);
+  const sx = (Math.random() - 0.5) * shake, sy = (Math.random() - 0.5) * shake;
+  camera.position.set(camPos.x + sx, camPos.y + sy, camPos.z);
+  camera.setTarget(new Vector3(camTarget.x + sx * 0.5, 1.0 + sy * 0.5, 0));
+
+  if (m && !menuOpen) hud.update(m, blindOn() ? 'blind: you see your opponent only when they make a sound' : '');
+  scene.render();
+});
+
+// Debug-friendly deep links: ?mode=botbot&a=5&b=9&speed=2&hitboxes=1
+{
+  const q = new URLSearchParams(location.search);
+  const qm = q.get('mode');
+  if (q.get('a')) settings.levelA = Number(q.get('a'));
+  if (q.get('b')) settings.levelB = Number(q.get('b'));
+  if (q.get('speed')) settings.speed = Number(q.get('speed'));
+  if (q.get('hitboxes') === '1') settings.hitboxes = true;
+  if (q.get('blind') === '1') settings.blind = true;
+  if (q.get('seed')) settings.seed = Number(q.get('seed'));
+  if (q.get('ps1') === '0') S.togglePs1(false);
+  if (qm === 'bot' || qm === 'local' || qm === 'botbot') start(qm);
+  else showMenu(true);
+  // Dev: fast-forward a match (no rendering) to just after the first kill, e.g. to inspect the
+  // kill cam. &seed= makes it repeatable.
+  const started = match as Match | null;   // assigned inside start(); TS can't see that
+  if (started && q.get('until') === 'kill') {
+    const m = started;
+    for (let t = 0; t < 60 * 120 && !(m.phase === 'outcome' && m.phaseTick >= Number(q.get('after') ?? 12)); t++) {
+      m.world.fighters.forEach((f, i) => views[i]?.prev.set(f.pos.x, f.pos.y, f.pos.z));
+      m.step(humanIntents());
+      afterTick(m);
+    }
+  }
+}
+void NO_INTENT;
