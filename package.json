@@ -8,7 +8,8 @@
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",
     "smoke": "tsx tests/smoke.ts",
-    "check": "tsc --noEmit && tsx tests/smoke.ts"
+    "bots": "tsx tests/bots.ts",
+    "check": "tsc --noEmit && tsx tests/smoke.ts && tsx tests/bots.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

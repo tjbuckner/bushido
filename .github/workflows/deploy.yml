@@ -25,6 +25,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run smoke
+      - run: npm run bots
       - run: npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
