@@ -59,6 +59,8 @@ export interface WeaponDef {
   offHand: number;                      // two-handed: left hand sits this far down the grip
   /** Guard pose per stance: right-hand position and weapon direction, fighter-local. */
   guard: Record<Stance, { hand: Vec3; dir: Vec3 }>;
+  /** One-handed weapons: where the free left hand sits per stance (a shield, a parasol...). */
+  offGuard?: Record<Stance, Vec3>;
   bladeStart: number;                   // metres from the hand to where the cutting part begins
   bladeLength: number;
   bladeRadius: number;

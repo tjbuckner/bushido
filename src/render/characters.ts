@@ -1,6 +1,6 @@
 import type { CharacterLook, Costume, Dresser } from './puppet';
 import { LIMB } from '../sim/skeleton';
-import { CANE_SWORD_LOOK, KANABO_LOOK, KATANA_LOOK, NAGINATA_LOOK, REVOLVER_LOOK } from './weapons';
+import { CANE_SWORD_LOOK, KANABO_LOOK, KATANA_LOOK, NAGINATA_LOOK, PARASOL_SWORD_LOOK, REVOLVER_LOOK, YUMI_LOOK } from './weapons';
 
 // Candidate roster, first pass. Historical figures are fair game; film characters get original
 // names and are archetype homages (no actor likenesses). All shapes are primitive placeholders.
@@ -179,4 +179,106 @@ export const OUTLAW: CharacterLook = {
   },
 };
 
-export const ROSTER: CharacterLook[] = [MUSASHI, TOMOE, BENKEI, WANDERER, OUTLAW];
+/** A family crest (mon): a ring, simple enough to read at 240p. */
+function crest(d: Dresser, at: [number, number, number], color: string): void {
+  d.cyl('torso', 0.005, 0.07, 0.07, at, color, 10, [Math.PI / 2, 0, 0]);
+}
+
+export const EXILE: CharacterLook = {
+  id: 'exile', name: 'The Exile', title: 'Name TBD · pushes his son in a cart of weapons',
+  blurb: 'A disgraced executioner on the road with his son. Slow while pushing the cart, but he can ' +
+    'park it and draw a different weapon from it mid-round (spear, short blade...), and the boy ' +
+    'tosses things at enemies on a cooldown.',
+  scale: 1.02, weapon: KATANA_LOOK,
+  costumes: [
+    { name: 'Mourning Black', colors: { top: '#1d1c21', legs: '#3c3b42', mon: '#e8e2d0', hat: '#b49a5e', cart: '#5a3b24' } },
+    { name: 'Road Hat', colors: { top: '#2f3a34', legs: '#2b2b2b', mon: '#d6cfb8', hat: '#c4a868', cart: '#4a3424' }, flags: { kasa: true } },
+  ],
+  dress(d, c) {
+    const f = c.flags ?? {};
+    const hair = '#141210', top = col(c, 'top');
+    body(d, { skin: '#c39268', top, sleeve: top, legs: col(c, 'legs'), feet: '#8a7550', sash: '#56505a' }, { bigSleeves: true, hakama: true });
+    skirt(d, col(c, 'legs'), 0.3, 0.38, 0.5);
+    crest(d, [0.09, 0.42, 0.108], col(c, 'mon'));
+    crest(d, [0, 0.4, -0.108], col(c, 'mon'));
+    d.ball('head', [0.21, 0.13, 0.23], [0, 0.07, -0.02], hair, 2);                // tied-back hair
+    d.cyl('head', 0.09, 0.04, 0.04, [0, 0.12, -0.12], hair, 5, [1.1, 0, 0]);      // topknot
+    for (const x of [-0.045, 0.045]) d.box('head', [0.05, 0.014, 0.02], [x, 0.04, 0.1], hair);   // level brows
+    if (f.kasa) d.cyl('head', 0.14, 0.04, 0.6, [0, 0.13, 0], col(c, 'hat'), 10);  // straw travelling hat
+    // The cart, parked behind him: a wooden box on two big wheels, the boy inside, a spear in the rack.
+    const cart = col(c, 'cart');
+    d.box('root', [0.5, 0.42, 0.7], [-0.55, 0.62, -0.75], cart);
+    d.box('root', [0.52, 0.04, 0.72], [-0.55, 0.85, -0.75], '#2e2018');
+    for (const x of [-0.82, -0.28]) d.cyl('root', 0.05, 0.62, 0.62, [x, 0.31, -0.78], '#2e2018', 10, [0, 0, Math.PI / 2]);
+    for (const x of [-0.72, -0.38]) d.box('root', [0.03, 0.03, 0.5], [x, 0.95, -0.22], '#2e2018', [-0.6, 0, 0]);   // handles
+    d.ball('root', [0.15, 0.16, 0.15], [-0.55, 1.0, -0.8], '#c9986c');               // the boy
+    d.ball('root', [0.15, 0.08, 0.15], [-0.55, 1.07, -0.82], '#141210', 2);
+    d.box('root', [0.2, 0.18, 0.14], [-0.55, 0.9, -0.8], '#8a2f2a');
+    d.cyl('root', 1.5, 0.025, 0.025, [-0.35, 1.1, -0.95], '#3a2a1e', 6, [0.25, 0, 0]);   // spear in the rack
+    d.box('root', [0.015, 0.2, 0.04], [-0.35, 1.85, -0.77], '#c9ced6', [0.25, 0, 0]);
+  },
+};
+
+export const SNOW: CharacterLook = {
+  id: 'snow', name: 'The Snow Avenger', title: 'Name TBD · born in prison to take revenge',
+  blurb: 'Pale, calm and fast. Her parasol hides a straight blade: the open canopy in her left ' +
+    'hand blocks thrown weapons and bullets, and she can snap it shut to stab with both.',
+  scale: 0.94, weapon: PARASOL_SWORD_LOOK,
+  costumes: [
+    { name: 'Winter White', colors: { kimono: '#dedad2', obi: '#2b2633', collar: '#9e1b25', canopy: '#a3202b', rib: '#e8e2d0' } },
+    { name: 'Night Indigo', colors: { kimono: '#27304a', obi: '#a3202b', collar: '#dedad2', canopy: '#e3ded2', rib: '#27304a' } },
+  ],
+  dress(d, c) {
+    const kimono = col(c, 'kimono'), hair = '#0f0d10';
+    body(d, { skin: '#e2c2a6', top: kimono, sleeve: kimono, legs: kimono, feet: '#2a2026', sash: col(c, 'obi') }, { bigSleeves: true });
+    skirt(d, kimono, 0.86, 0.34, 0.42);                                              // long, narrow kimono
+    d.box('torso', [0.36, 0.14, 0.23], [0, 0.12, 0], col(c, 'obi'));                // wide obi
+    d.box('torso', [0.12, 0.2, 0.02], [0, 0.44, 0.108], col(c, 'collar'));
+    d.ball('head', [0.2, 0.14, 0.22], [0, 0.08, -0.01], hair, 2);
+    d.ball('head', [0.14, 0.12, 0.12], [0, 0.12, -0.13], hair, 2);                   // bun
+    d.box('head', [0.2, 0.012, 0.012], [0, 0.14, -0.13], '#c9a144', [0, 0, 0.3]);   // hairpin
+    // Parasol in the left hand: shaft, then a canopy opening away from her like a shield.
+    d.cyl('foreArmL', 0.5, 0.02, 0.02, [0, LIMB.foreArm + 0.2, 0], '#a8834f', 6);
+    d.cyl('foreArmL', 0.26, 0.04, 0.95, [0, LIMB.foreArm + 0.36, 0], col(c, 'canopy'), 12);
+    d.cyl('foreArmL', 0.02, 0.96, 0.96, [0, LIMB.foreArm + 0.24, 0], col(c, 'rib'), 12);
+  },
+};
+
+export const WARLORD: CharacterLook = {
+  id: 'warlord', name: 'The Fog Warlord', title: 'Name TBD · a general undone by prophecy',
+  blurb: 'Armoured lord with a longbow. Deadly at range and slow up close; he has to keep you ' +
+    'out of reach. His second costume wears the arrows of his own archers.',
+  scale: 1.06, weapon: YUMI_LOOK,
+  costumes: [
+    { name: 'Black Lacquer', colors: { armor: '#1e1d22', lace: '#6b1d24', trim: '#b08d3c', under: '#3a3530' } },
+    { name: 'Betrayed', colors: { armor: '#2b2620', lace: '#3a4a5a', trim: '#8c8270', under: '#4a4038' }, flags: { arrows: true } },
+  ],
+  dress(d, c) {
+    const f = c.flags ?? {};
+    const armor = col(c, 'armor'), lace = col(c, 'lace'), trim = col(c, 'trim');
+    body(d, { skin: '#b9875f', top: armor, sleeve: col(c, 'under'), forearm: armor, hand: '#3a2a20', legs: col(c, 'under'), feet: '#2a1c14' }, { hakama: true });
+    skirt(d, col(c, 'under'), 0.3, 0.4, 0.52);
+    d.box('torso', [0.4, 0.4, 0.26], [0, 0.31, 0], armor);                         // dō
+    for (const y of [0.18, 0.27, 0.36, 0.45]) d.box('torso', [0.41, 0.02, 0.27], [0, y, 0], lace);   // lacing rows
+    for (const [x, z] of [[-0.11, 0.14], [0.11, 0.14], [0, -0.14]] as const) d.box('pelvis', [0.2, 0.26, 0.03], [x, -0.14, z], armor); // tassets
+    for (const s of ['L', 'R'] as const) d.box(`upperArm${s}`, [0.18, 0.22, 0.05], [s === 'L' ? -0.07 : 0.07, 0.15, 0], armor, [0, 1.57, 0]);
+    d.box('head', [0.15, 0.08, 0.05], [0, -0.075, 0.085], '#1a1410');               // beard
+    for (const x of [-0.045, 0.045]) d.box('head', [0.06, 0.025, 0.02], [x, 0.04, 0.1], '#1a1410', [0, 0, x > 0 ? -0.3 : 0.3]); // fierce brows
+    d.ball('head', [0.25, 0.16, 0.26], [0, 0.1, -0.01], armor, 3);                  // kabuto bowl
+    d.cyl('head', 0.12, 0.26, 0.4, [0, 0.0, -0.04], armor, 8);                      // neck guard
+    d.box('head', [0.03, 0.22, 0.015], [-0.07, 0.24, 0.12], trim, [0, 0, 0.45]);    // crest horns
+    d.box('head', [0.03, 0.22, 0.015], [0.07, 0.24, 0.12], trim, [0, 0, -0.45]);
+    d.box('torso', [0.14, 0.42, 0.1], [0.08, 0.38, -0.16], '#3a2a1e', [0, 0, -0.2]); // quiver
+    for (const x of [0.04, 0.08, 0.12]) d.box('torso', [0.012, 0.25, 0.012], [x, 0.66, -0.16], '#d8d2c0', [0, 0, -0.2]);
+    if (f.arrows) {                                                                 // the famous ending
+      for (const [y, z, rx, ry] of [[0.3, 0.13, 1.2, 0.3], [0.42, 0.13, 1.4, -0.4], [0.2, 0.13, 1.0, 0.1], [0.35, -0.13, -1.3, 0.2], [0.5, 0.13, 1.6, 0.6]] as const) {
+        d.box('torso', [0.012, 0.6, 0.012], [0, y, z + Math.sign(z) * 0.2], '#d8d2c0', [rx, ry, 0]);
+      }
+    }
+  },
+};
+
+/** The starting five, then the bench. */
+export const STARTERS: CharacterLook[] = [MUSASHI, EXILE, SNOW, WARLORD, OUTLAW];
+export const ROSTER: CharacterLook[] = [...STARTERS, TOMOE, BENKEI, WANDERER];
+

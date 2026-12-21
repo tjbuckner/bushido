@@ -56,7 +56,7 @@ export function solveJoint(root: Vec3, target: Vec3, a: number, b: number, pole:
 const STANCE_BEND: Record<Stance, number> = { high: 0, mid: 0.03, low: 0.08 };
 
 /** Standing guard for a weapon and stance. */
-export function guardPose(weapon: Pick<WeaponDef, 'guard' | 'twoHanded'>, stance: Stance, crouching = false): Pose {
+export function guardPose(weapon: Pick<WeaponDef, 'guard' | 'twoHanded' | 'offGuard'>, stance: Stance, crouching = false): Pose {
   const g = weapon.guard[stance];
   const bend = STANCE_BEND[stance] + (crouching ? 0.32 : 0);
   const hipsY = 0.92 - bend;
@@ -65,7 +65,7 @@ export function guardPose(weapon: Pick<WeaponDef, 'guard' | 'twoHanded'>, stance
     lean: stance === 'low' || crouching ? 0.08 : 0.03,
     handR: add(g.hand, v3(0, -bend * 0.6, 0)),
     dir: g.dir,
-    handL: weapon.twoHanded ? null : v3(-0.24, hipsY + 0.1, 0.08),
+    handL: weapon.twoHanded ? null : weapon.offGuard?.[stance] ?? v3(-0.24, hipsY + 0.1, 0.08),
     footR: v3(0.13, 0.07, 0.2),
     footL: v3(-0.13, 0.07, -0.22),
   };

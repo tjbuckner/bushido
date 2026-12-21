@@ -1,0 +1,70 @@
+import type { Pose } from '../sim/skeleton';
+import { guardPose } from '../sim/skeleton';
+import type { Stance, Vec3 } from '../sim/types';
+import { v3 } from '../sim/types';
+import type { WeaponLook } from './puppet';
+
+/**
+ * Presentation-only animation: idle breathing for menus, victory poses. These never affect the
+ * sim; in a match the sim pose is drawn as-is, and these only play when the outcome is decided.
+ */
+
+const lerp = (a: Vec3, b: Vec3, t: number) => v3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
+const ease = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
+const add = (a: Vec3, b: Vec3) => v3(a.x + b.x, a.y + b.y, a.z + b.z);
+
+/** Guard pose with breathing, a slow weight shift and a little blade wobble. */
+export function idlePose(weapon: WeaponLook, stance: Stance, t: number): Pose {
+  const p = guardPose(weapon, stance);
+  const breathe = Math.sin(t * 2.2) * 0.01;
+  const shift = Math.sin(t * 0.7) * 0.02;
+  return {
+    ...p,
+    hips: add(p.hips, v3(shift, breathe * 0.6, 0)),
+    handR: add(p.handR, v3(shift * 0.5, breathe, Math.sin(t * 1.3) * 0.01)),
+    dir: add(p.dir, v3(Math.sin(t * 1.1) * 0.03, Math.sin(t * 1.7) * 0.02, 0)),
+    handL: p.handL ? add(p.handL, v3(0, breathe, 0)) : null,
+  };
+}
+
+interface Key { t: number; hand: Vec3; dir: Vec3; handL?: Vec3 | null; hips?: number }
+
+function playKeys(keys: Key[], base: Pose, t: number): Pose {
+  let i = 0;
+  while (i < keys.length - 1 && t > keys[i + 1]!.t) i++;
+  const a = keys[i]!, b = keys[Math.min(i + 1, keys.length - 1)]!;
+  const u = b.t > a.t ? ease((t - a.t) / (b.t - a.t)) : 1;
+  const hipsA = a.hips ?? base.hips.y, hipsB = b.hips ?? base.hips.y;
+  const handL = a.handL === undefined && b.handL === undefined ? base.handL
+    : lerp(a.handL ?? base.handL ?? v3(-0.24, 1.0, 0.08), b.handL ?? base.handL ?? v3(-0.24, 1.0, 0.08), u);
+  return {
+    ...base,
+    hips: v3(base.hips.x, hipsA + (hipsB - hipsA) * u, base.hips.z),
+    handR: lerp(a.hand, b.hand, u), dir: lerp(a.dir, b.dir, u), handL,
+  };
+}
+
+/**
+ * Victory pose, `t` seconds after the win. Katana: chiburi (flick the blood off) then noto (slide
+ * the blade home into the scabbard at the left hip), the classic chanbara finish. Everyone else
+ * raises their weapon.
+ */
+export function victoryPose(weapon: WeaponLook, t: number): Pose {
+  const base = guardPose(weapon, 'mid');
+  const g = weapon.guard.mid;
+  if (weapon.id === 'katana') {
+    return playKeys([
+      { t: 0.0, hand: g.hand, dir: g.dir },
+      { t: 0.35, hand: v3(0.1, 1.45, 0.3), dir: v3(0.2, 0.6, 0.6) },                 // raise
+      { t: 0.55, hand: v3(0.36, 1.0, 0.28), dir: v3(0.55, -0.7, 0.45), handL: v3(-0.2, 1.0, 0.1) }, // flick down
+      { t: 1.05, hand: v3(0.36, 1.0, 0.28), dir: v3(0.55, -0.7, 0.45), handL: v3(-0.2, 1.0, 0.1) }, // hold
+      { t: 1.45, hand: v3(-0.06, 1.08, 0.62), dir: v3(0.1, -0.3, -1), handL: v3(-0.2, 0.98, 0.16) }, // tip to the scabbard
+      { t: 2.2, hand: v3(-0.12, 1.0, 0.3), dir: v3(0.1, -0.3, -1), handL: v3(-0.22, 0.97, 0.14), hips: 0.93 }, // slide home
+    ], base, t);
+  }
+  return playKeys([
+    { t: 0, hand: g.hand, dir: g.dir },
+    { t: 0.5, hand: v3(0.12, 1.85, 0.1), dir: v3(0, 1, 0.15), handL: v3(-0.3, 1.5, 0.15) },
+    { t: 3, hand: v3(0.12, 1.85, 0.1), dir: v3(0, 1, 0.15), handL: v3(-0.3, 1.5, 0.15) },
+  ], base, t);
+}

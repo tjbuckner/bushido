@@ -80,3 +80,44 @@ export const CANE_SWORD_LOOK: WeaponLook = {
     d.cyl('weapon', 0.7, 0.026, 0.022, [0, 0.38, 0], '#a7855a', 6);       // "cane" (the scabbard)
   },
 };
+
+/** Snow Avenger: a straight blade hidden in a parasol's handle. The canopy is in her left hand. */
+export const PARASOL_SWORD_LOOK: WeaponLook = {
+  id: 'parasol', name: 'Parasol sword', twoHanded: false, offHand: 0,
+  guard: {
+    high: { hand: v3(0.12, 1.55, 0.25), dir: v3(0, 0.3, 1) },
+    mid:  { hand: v3(0.15, 1.12, 0.35), dir: v3(0, 0.15, 1) },
+    low:  { hand: v3(0.18, 0.95, 0.3), dir: v3(0.1, -0.45, 1) },
+  },
+  offGuard: {                                                   // parasol held out as a shield
+    high: v3(-0.12, 1.45, 0.32),
+    mid:  v3(-0.15, 1.25, 0.34),
+    low:  v3(-0.18, 1.05, 0.32),
+  },
+  build(d) {
+    d.cyl('weapon', 0.2, 0.03, 0.03, [0, -0.07, 0], '#a8834f', 6);        // bamboo handle
+    d.box('weapon', [0.018, 0.58, 0.03], [0, 0.32, 0], STEEL);            // straight blade
+  },
+};
+
+/** Fog Warlord: a tall asymmetric yumi, gripped a third of the way up. Arrows are drawn in the left hand. */
+export const YUMI_LOOK: WeaponLook = {
+  id: 'yumi', name: 'Yumi (longbow)', twoHanded: false, offHand: 0,
+  guard: {
+    high: { hand: v3(0.12, 1.42, 0.38), dir: v3(0, 1, 0.12) },
+    mid:  { hand: v3(0.14, 1.15, 0.38), dir: v3(0, 1, 0.05) },
+    low:  { hand: v3(0.16, 0.95, 0.3), dir: v3(0.1, 1, 0.45) },
+  },
+  offGuard: { high: v3(-0.02, 1.42, 0.2), mid: v3(-0.04, 1.2, 0.22), low: v3(-0.06, 1.0, 0.2) },
+  build(d) {
+    const BOW = '#2a1c14';
+    // Upper limb (long) and lower limb (short), each bent slightly forward like a drawn yumi.
+    d.box('weapon', [0.025, 0.55, 0.03], [0, 0.3, 0.03], BOW, [0.1, 0, 0]);
+    d.box('weapon', [0.025, 0.5, 0.03], [0, 0.82, 0.07], BOW, [-0.05, 0, 0]);
+    d.box('weapon', [0.025, 0.42, 0.03], [0, 1.27, 0.03], BOW, [-0.25, 0, 0]);
+    d.box('weapon', [0.025, 0.4, 0.03], [0, -0.22, 0.03], BOW, [-0.15, 0, 0]);
+    d.box('weapon', [0.025, 0.3, 0.03], [0, -0.55, 0.0], BOW, [0.3, 0, 0]);
+    d.box('weapon', [0.035, 0.1, 0.04], [0, 0, 0.02], '#c9b48a');                // grip wrap
+    d.box('weapon', [0.005, 2.1, 0.005], [0, 0.38, -0.07], '#d8d2c0');          // string
+  },
+};

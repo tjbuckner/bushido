@@ -42,6 +42,15 @@ export class Effects {
     }
   }
 
+  /** One slow drop from a wound; it falls straight down and pools. */
+  drip(at: Vector3): void {
+    const m = MeshBuilder.CreateBox('drop', { size: 0.018 + Math.random() * 0.012 }, this.scene);
+    m.material = this.bloodMats[Math.floor(Math.random() * this.bloodMats.length)]!;
+    m.position.copyFrom(at);
+    const vel = new Vector3((Math.random() - 0.5) * 0.3, -0.2, (Math.random() - 0.5) * 0.3);
+    this.live.push({ mesh: m, vel, life: 4, kind: 'blood', landed: false });
+  }
+
   sparks(at: Vector3, amount = 14): void {
     for (let i = 0; i < amount; i++) {
       const m = MeshBuilder.CreateBox('spark', { width: 0.012, height: 0.012, depth: 0.06 }, this.scene);

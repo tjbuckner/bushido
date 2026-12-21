@@ -64,11 +64,11 @@ function layout(): void {
     const visible = state.lineup || i === state.index;
     s.puppet.root.setEnabled(visible);
     s.hitboxes.enabled = visible && state.hitboxes;
-    s.puppet.root.position.set(state.lineup ? (i - (slots.length - 1) / 2) * 1.3 : 0, 0, 0);
+    s.puppet.root.position.set(state.lineup ? (i - (slots.length - 1) / 2) * 1.2 : 0, 0, 0);
     s.puppet.root.rotation.y = state.lineup ? Math.PI : Math.PI / 2;   // lineup faces camera; solo faces right
   });
   camera.target.set(0, state.lineup ? 1.0 : 1.05, 0);
-  camera.radius = state.lineup ? 7.5 : 3.6;
+  camera.radius = state.lineup ? 2.5 + slots.length * 0.95 : 3.6;
   if (!state.lineup) { camera.alpha = -Math.PI / 2; camera.beta = 1.35; }
   const s = slots[state.index]!;
   const el = (id: string) => document.getElementById(id)!;

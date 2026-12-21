@@ -3,7 +3,12 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core';
 import { InputManager, P1_KEYS, P2_KEYS } from '../input/input';
-import { buildDojo } from '../render/arena';
+import { idlePose, victoryPose } from '../render/anim';
+import type { Stage, StageId } from '../render/stages';
+import { STAGES, applyEnv, buildStage } from '../render/stages';
+import { DEFAULT_RULES } from '../sim/rules';
+import type { Ruleset } from '../sim/rules';
+import { solvePose } from '../sim/skeleton';
 import { MUSASHI } from '../render/characters';
 import { Effects } from '../render/effects';
 import { HitboxOverlay, Puppet } from '../render/puppet';
@@ -28,7 +33,13 @@ camera.minZ = 0.05;
 camera.fov = 0.75;
 S.attach(camera);
 const ARENA_HALF = 7;
-buildDojo(scene, ARENA_HALF);
+let stage: Stage = buildStage(scene, 'dojo', ARENA_HALF);
+function setStage(id: StageId): void {
+  if (stage.id === id) return;
+  stage.dispose();
+  stage = buildStage(scene, id, ARENA_HALF);
+  applyEnv(scene, stage.env, S);
+}
 const effects = new Effects(scene);
 const input = new InputManager();
 const hud = new Hud(document.body);
@@ -42,6 +53,8 @@ const settings = {
   p1Costume: 0, p2Costume: 1, botLevel: 5, levelA: 5, levelB: 7,
   blind: false, speed: 1, hitboxes: false,
   seed: null as number | null,           // fixed seed for repeatable bot matches (dev)
+  stage: 'dojo' as StageId,
+  rules: { ...DEFAULT_RULES } as Ruleset,
 };
 let mode: Mode = 'bot';
 let match: Match | null = null;
@@ -97,6 +110,16 @@ function renderMenu(): void {
   btn(row, settings.blind ? 'on: you see by sound' : 'off', settings.blind, () => { settings.blind = !settings.blind; renderMenu(); });
   row.appendChild(el('small', 'vs Bot only: the Blind Wanderer idea'));
   opts.appendChild(row);
+  opts.appendChild(el('label', 'Stage'));
+  const si = STAGES.findIndex((s) => s.id === settings.stage);
+  stepper(opts, si, 0, STAGES.length - 1, (v) => { settings.stage = STAGES[v]!.id; }, (v) => STAGES[v]!.name);
+  opts.appendChild(el('label', 'Rules'));
+  const rules = el('div', '', 'row');
+  const r = settings.rules;
+  btn(rules, r.armPassThrough ? 'clean cuts pass through arms' : 'arms stop the blade', r.armPassThrough, () => { r.armPassThrough = !r.armPassThrough; renderMenu(); });
+  btn(rules, `guard blocks: ${r.guardBlocks ? 'on' : 'off'}`, r.guardBlocks, () => { r.guardBlocks = !r.guardBlocks; renderMenu(); });
+  btn(rules, `parry window: ${r.parryWindow}f`, r.parryWindow > 0, () => { r.parryWindow = (r.parryWindow + 3) % 12; renderMenu(); });
+  opts.appendChild(rules);
   opts.appendChild(el('label', 'Fighter'));
   opts.appendChild(el('span', 'Musashi only for now (the katana is the only weapon in the sim)'));
 }
@@ -114,7 +137,7 @@ function showMenu(on: boolean): void {
 
 interface View {
   puppet: Puppet; hitboxes: HitboxOverlay;
-  prev: Vector3; deathT: number;
+  prev: Vector3; deathT: number; winT: number; dripT: number;
   // blind prototype bookkeeping
   vis: number; lastX: number; moved: number; lastStance: string; lastState: string; lastAirborne: boolean;
 }
@@ -126,7 +149,7 @@ function buildViews(m: Match): void {
     const f = m.world.fighters[i]!;
     return {
       puppet: new Puppet(scene, s.look, s.look.costumes[s.costume]), hitboxes: new HitboxOverlay(scene),
-      prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0,
+      prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
       vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false,
     };
   });
@@ -143,7 +166,8 @@ function start(m: Mode): void {
     m === 'bot' ? [human(0, 'P1'), bot(settings.botLevel, c2)]
     : m === 'local' ? [human(0, 'P1'), human(1, 'P2')]
     : [bot(settings.levelA, c1, `A · Lv${settings.levelA}`), bot(settings.levelB, c2, `B · Lv${settings.levelB}`)];
-  match = new Match(sides, m === 'botbot' ? 1e9 : 5, settings.seed ?? (Date.now() % 100000) + 1);
+  match = new Match(sides, m === 'botbot' ? 1e9 : 5, settings.seed ?? (Date.now() % 100000) + 1, { ...settings.rules });
+  setStage(settings.stage);
   buildViews(match);
   effects.clear();
   lastRound = match.round;
@@ -196,10 +220,12 @@ const BLIND_VIEWER = 0, BLIND_TARGET = 1;
 const blindOn = () => mode === 'bot' && settings.blind;
 
 function applyBlindLighting(on: boolean): void {
-  S.hemi.intensity = on ? 0.22 : 0.75;
-  S.sun.intensity = on ? 0.15 : 0.8;
-  scene.fogStart = on ? 1.5 : 8;
-  scene.fogEnd = on ? 7 : 22;
+  applyEnv(scene, stage.env, S);
+  if (!on) return;
+  S.hemi.intensity *= 0.3;
+  S.sun.intensity *= 0.2;
+  scene.fogStart = 1.5;
+  scene.fogEnd = 7;
 }
 
 function ping(i: number, strength: number): void {
@@ -263,6 +289,14 @@ function renderDebug(): void {
   btn(debugEl, paused ? 'resume (\\)' : 'pause (\\)', paused, () => { paused = !paused; renderDebug(); });
   if (paused) btn(debugEl, 'step (.)', false, () => { stepOnce = true; });
   btn(debugEl, 'hitboxes (H)', settings.hitboxes, () => { settings.hitboxes = !settings.hitboxes; renderDebug(); });
+  btn(debugEl, 'export log', false, () => {
+    if (!match) return;
+    const data = { exported: new Date().toISOString(), rules: match.rules, sides: match.sides.map((s) => ({ name: s.name, control: s.control, wins: s.wins })), rounds: match.log };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+    a.download = `chanbara-log-${Date.now()}.json`;
+    a.click();
+  });
   debugEl.appendChild(el('span', '', 'stats'));
   updateStats();
 }
@@ -351,7 +385,29 @@ engine.runRenderLoop(() => {
       p.root.position.set(v.prev.x + (f.pos.x - v.prev.x) * alpha, v.prev.y + (f.pos.y - v.prev.y) * alpha, v.prev.z + (f.pos.z - v.prev.z) * alpha);
       if (f.hitstop > 0 && (f.state.t === 'stagger' || f.state.t === 'dead')) p.root.position.x += renderFrame % 2 ? 0.025 : -0.025;
       p.root.rotation.y = (f.facing * Math.PI) / 2;
-      p.setJoints(jointsOf(f));
+      // After the slow-mo, the round's winner does their victory pose (presentation only).
+      const won = m.phase !== 'fight' && m.phase !== 'intro' && m.log.length > 0 && m.log[m.log.length - 1]!.winner === i && f.state.t !== 'dead';
+      if (won && m.timeScale === 1) {
+        v.winT += dt;
+        p.setJoints(solvePose(victoryPose(p.look.weapon, v.winT), p.look.weapon.offHand));
+      } else {
+        v.winT = 0;
+        p.setJoints(m.phase === 'intro' ? solvePose(idlePose(p.look.weapon, f.stance, performance.now() / 1000 + i), p.look.weapon.offHand) : jointsOf(f));
+      }
+      // Wounds bleed: drips from cut limbs while alive, a slow pool once dead.
+      const wounded = (Object.keys(f.wounds) as (keyof typeof f.wounds)[]).filter((z) => f.wounds[z] > 0);
+      if (wounded.length && m.phase !== 'intro') {
+        v.dripT += dt * ts * (f.state.t === 'dead' ? 6 : 1.5 * wounded.length);
+        while (v.dripT >= 1) {
+          v.dripT -= 1;
+          if (f.state.t === 'dead') effects.drip(new Vector3(f.pos.x - f.facing * Math.random() * 1.1, 0.12, f.pos.z + (Math.random() - 0.5) * 0.4));
+          else {
+            const parts = bodyParts(f).filter((bp) => wounded.includes(bp.zone));
+            const bp = parts[Math.floor(Math.random() * parts.length)];
+            if (bp) { const u = Math.random(); effects.drip(new Vector3(bp.cap.a.x + (bp.cap.b.x - bp.cap.a.x) * u, bp.cap.a.y + (bp.cap.b.y - bp.cap.a.y) * u, bp.cap.a.z + (bp.cap.b.z - bp.cap.a.z) * u)); }
+          }
+        }
+      }
       if (f.state.t === 'dead') {
         v.deathT += dt * ts;
         const u = Math.min(1, v.deathT / 0.7);
@@ -373,6 +429,7 @@ engine.runRenderLoop(() => {
     if (r.t > 0.6) { r.mesh.dispose(); rings.splice(i, 1); }
   }
   effects.update(dt * ts);
+  stage.update(dt * ts, m ? m.world.fighters.flatMap((f) => [bladeSegment(f), f.lastBlade].filter((s): s is NonNullable<typeof s> => !!s)) : []);
 
   // Camera: side view framing both fighters; closes in on the victim during the kill cam.
   if (m) {
@@ -406,6 +463,8 @@ engine.runRenderLoop(() => {
   if (q.get('hitboxes') === '1') settings.hitboxes = true;
   if (q.get('blind') === '1') settings.blind = true;
   if (q.get('seed')) settings.seed = Number(q.get('seed'));
+  const qs = STAGES.find((s) => s.id === q.get('stage'));
+  if (qs) settings.stage = qs.id;
   if (q.get('ps1') === '0') S.togglePs1(false);
   if (qm === 'bot' || qm === 'local' || qm === 'botbot') start(qm);
   else showMenu(true);

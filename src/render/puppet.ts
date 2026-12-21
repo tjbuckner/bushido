@@ -16,11 +16,12 @@ import type { Seg, Vec3, WeaponDef } from '../sim/types';
  */
 
 export type Bone =
+  | 'root'                       // the model origin on the floor; never posed (props like a cart)
   | 'pelvis' | 'torso' | 'head'
   | 'upperArmL' | 'foreArmL' | 'upperArmR' | 'foreArmR'
   | 'thighL' | 'shinL' | 'footL' | 'thighR' | 'shinR' | 'footR'
   | 'weapon';
-const BONES: Bone[] = ['pelvis', 'torso', 'head', 'upperArmL', 'foreArmL', 'upperArmR', 'foreArmR',
+const BONES: Bone[] = ['root', 'pelvis', 'torso', 'head', 'upperArmL', 'foreArmL', 'upperArmR', 'foreArmR',
   'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR', 'weapon'];
 
 export type V = [number, number, number];
@@ -61,7 +62,7 @@ export class Dresser {
 }
 
 /** A weapon model. Guard poses use the same shape as the sim's WeaponDef, so sim code can pose it. */
-export interface WeaponLook extends Pick<WeaponDef, 'guard' | 'twoHanded' | 'offHand'> {
+export interface WeaponLook extends Pick<WeaponDef, 'guard' | 'twoHanded' | 'offHand' | 'offGuard'> {
   id: string;
   name: string;
   build(d: Dresser): void;                 // meshes on the 'weapon' bone; +y points at the business end
