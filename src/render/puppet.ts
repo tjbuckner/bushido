@@ -187,7 +187,7 @@ export class Puppet {
     this.shadow = MeshBuilder.CreateDisc('shadow', { radius: 0.42 * look.scale, tessellation: 14 }, scene);
     this.shadow.rotation.x = Math.PI / 2;
     this.shadow.parent = this.root;
-    this.shadow.position.y = 0.006;
+    this.shadow.position.y = 0.03;    // above plank seams (0.012) and fallen leaves (0.025)
     this.shadow.material = shadowMaterial(scene);
     this.meshes.push(this.shadow);
   }
@@ -197,7 +197,7 @@ export class Puppet {
   /** Keep the shadow on the floor (y = 0) while the fighter jumps, shrinking with height. */
   updateShadow(): void {
     const h = this.root.position.y;
-    this.shadow.position.y = 0.006 - h;
+    this.shadow.position.y = 0.03 - h;
     this.shadow.scaling.setAll(Math.max(0.4, 1 - h * 0.6));
   }
 

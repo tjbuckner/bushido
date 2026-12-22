@@ -71,7 +71,7 @@ RegisterClass('BABYLON.Ps1VertexSnap', Ps1VertexSnap);
  * the floor, nudged toward the camera, and doesn't write depth itself (so decals never fight each
  * other). Polygon offset (zOffset) can't do this: it's ignored once a shader writes gl_FragDepth.
  */
-export function makeDecal(mat: StandardMaterial, bias = 0.00025): StandardMaterial {
+export function makeDecal(mat: StandardMaterial, bias = 0.0015): StandardMaterial {
   new Ps1VertexSnap(mat, bias);
   mat.disableDepthWrite = true;
   return mat;

@@ -166,7 +166,7 @@ export class Effects {
         // Land: flatten into a little pool on the floor and keep it until the round resets.
         // Splat: stretched along the direction it was travelling.
         const flat2 = new Vector3(p.vel.x, 0, p.vel.z);
-        p.mesh.position.y = 0.003;
+        p.mesh.position.y = 0.028;   // above plank seams and leaves
         p.mesh.rotation.set(0, flat2.length() > 0.01 ? Math.atan2(flat2.x, flat2.z) : Math.random() * 3, 0);
         p.mesh.scaling.set(1.5 + Math.random() * 2, 0.05, Math.min(0.2, 0.03 + flat2.length() * 0.015) * (1 + Math.random() * 0.6));
         p.mesh.material = this.poolMats[Math.floor(Math.random() * this.poolMats.length)]!;
