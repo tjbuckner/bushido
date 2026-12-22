@@ -100,11 +100,12 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
   };
 
   const matchItem = (): Item => ({
-    label: 'Match', value: () => (S.structure === 'tug' ? 'Tug of war' : S.queue ? 'Winner stays on' : 'Duel · first to 5'),
+    label: 'Match', value: () => (S.structure === 'tug' ? 'Tug of war' : S.structure === 'iai' ? 'The draw · first to 3' : S.queue ? 'Winner stays on' : 'Duel · first to 5'),
     sub: S.structure === 'tug' ? 'A kill gives you right of way: run for your end of the map.'
+      : S.structure === 'iai' ? 'Iaijutsu: swords sheathed. Wait for the  !  then press a cut. Too soon and you lose. Fastest draws are saved.'
       : S.queue ? 'A line of players, two controllers: win and you stay on; lose and you hand over the pad. First to 5 wins.'
       : 'Bushido Blade rules: one clean cut ends the round.',
-    change: () => { S.structure = S.structure === 'tug' ? 'duel' : 'tug'; S.queue = 0; S.fighters = 2; },   // winner stays on: Party modes
+    change: () => { S.structure = S.structure === 'duel' ? 'tug' : S.structure === 'tug' ? 'iai' : 'duel'; S.queue = 0; S.fighters = 2; },   // winner stays on: Party modes
   });
   /** Party modes (bigger groups), one at a time: winner stays on, relay, brawl. Offline only. */
   const partyItems = (): Item[] => [
@@ -221,7 +222,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       body: (b) => {
         const a = ctx.playable[S.picks.p1], c = ctx.playable[S.picks.p2];
         b.append(h('div', 'vs-left', a?.name ?? ''), h('div', 'vs-mark', 'VS'), h('div', 'vs-right', c?.name ?? ''),
-          h('div', 'vs-info', `${ctx.stages.find((s) => s.id === S.stage)?.name ?? ''} · ${S.structure === 'tug' ? 'Tug of war' : 'Duel'}`));
+          h('div', 'vs-info', `${ctx.stages.find((s) => s.id === S.stage)?.name ?? ''} · ${S.structure === 'tug' ? 'Tug of war' : S.structure === 'iai' ? 'The draw' : 'Duel'}`));
       },
       enter: () => { const t = window.setTimeout(() => ctx.startMatch(pending), 2200); return () => window.clearTimeout(t); },
       anyKey: () => ctx.startMatch(pending),

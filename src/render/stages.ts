@@ -43,6 +43,7 @@ export const STAGES = [
   { id: 'bamboo', name: 'Bamboo Grove' },
   { id: 'snow', name: 'Snow Bridge' },
   { id: 'grass', name: 'Windswept Hill' },
+  { id: 'dusk', name: 'Sunset Field' },
 ] as const;
 export type StageId = typeof STAGES[number]['id'];
 
@@ -60,6 +61,7 @@ export function buildStage(scene: Scene, id: StageId, half: number, opts: { haza
     case 'bamboo': stage = bamboo(scene, half); break;
     case 'snow': stage = snowBridge(scene, half, !!opts.hazards); break;
     case 'grass': stage = grassHill(scene, half); break;
+    case 'dusk': stage = duskField(scene, half); break;
     default:
       buildDojo(scene, half);
       dojoProps(scene, half);
@@ -401,6 +403,71 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
         m.rotation.x += dt * 2.5 * p.s; m.rotation.z += dt * 1.7;
         if (m.position.y < 0.03 || m.position.x < -half - 7 || m.position.x > half + 7) { m.position.set(wdir > 0 ? rnd(-half - 7, half) : rnd(-half, half + 7), rnd(3, 5.5), rnd(-2, 7)); }
       }
+    },
+  };
+}
+
+/**
+ * Sunset Field (the iaijutsu draw's stage): a huge setting sun on the horizon, the sky burning from
+ * gold to deep red, hills and grass in black. Fighters are drawn as silhouettes against it (main.ts),
+ * the end of Sanjuro by way of a PS1 title screen. The sky, sun and hills are unlit and unfogged.
+ */
+function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
+  const unlit = (name: string, tex: DynamicTexture | null, color = '#000000') => {
+    const m = new StandardMaterial(name, scene);
+    m.disableLighting = true; m.fogEnabled = false; m.specularColor = Color3.Black();
+    if (tex) { m.emissiveTexture = tex; m.diffuseTexture = tex; } else m.emissiveColor = Color3.FromHexString(color);
+    return m;
+  };
+  // Sky: a tall gradient card far behind, low-res so it bands like a PS1 backdrop.
+  const sky = new DynamicTexture('dusk-sky', { width: 8, height: 64 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
+  {
+    const g = sky.getContext() as unknown as CanvasRenderingContext2D;
+    const grad = g.createLinearGradient(0, 0, 0, 64);
+    grad.addColorStop(0, '#1c0a1c'); grad.addColorStop(0.35, '#5a1426'); grad.addColorStop(0.62, '#b8341e');
+    grad.addColorStop(0.8, '#ee7a2c'); grad.addColorStop(0.9, '#ffc25a'); grad.addColorStop(1, '#ffd98a');
+    g.fillStyle = grad; g.fillRect(0, 0, 8, 64); sky.update(false);
+  }
+  const card = MeshBuilder.CreatePlane('dusk-sky', { width: 160, height: 34 }, scene);
+  card.position.set(0, 12.5, 42); card.material = unlit('dusk-sky', sky);
+  // The sun: a big disc sitting on the horizon, with a softer halo behind it.
+  const halo = MeshBuilder.CreateDisc('dusk-halo', { radius: 14, tessellation: 28 }, scene);
+  halo.position.set(0, 1.2, 41.5); halo.material = unlit('dusk-halo', null, '#ff9a3c');
+  (halo.material as StandardMaterial).alpha = 0.35;
+  const sun = MeshBuilder.CreateDisc('dusk-sun', { radius: 10, tessellation: 28 }, scene);
+  sun.position.set(0, 1.2, 41); sun.material = unlit('dusk-sun', null, '#ffe08a');
+  // Black hills on the horizon (flattened spheres), covering the bottom of the sun.
+  const hillMat = unlit('dusk-hill', null, '#120608');
+  for (const [x, w, h, z] of [[-30, 40, 3.2, 36], [-2, 34, 1.6, 34], [24, 44, 2.6, 37], [50, 30, 3.8, 38], [-58, 30, 4.4, 38]] as const) {
+    const hill = MeshBuilder.CreateSphere('dusk-hill', { diameter: 1, segments: 6 }, scene);
+    hill.scaling.set(w, h * 2, 6); hill.position.set(x, 0, z); hill.material = hillMat;
+  }
+  // The field: near-black ground and grass blades swaying in the evening wind.
+  const ground = MeshBuilder.CreateGround('dusk-ground', { width: 200, height: 80 }, scene);
+  ground.position.set(0, -0.005, 30); ground.material = unlit('dusk-ground', null, '#140806');
+  const blade = MeshBuilder.CreateBox('dusk-blade', { width: 0.03, height: 1, depth: 0.01 }, scene);
+  blade.position.y = 0.5; blade.bakeCurrentTransformIntoVertices();
+  blade.material = unlit('dusk-blade', null, '#0a0304'); blade.isVisible = false;
+  const blades: { m: InstancedMesh; x: number; phase: number }[] = [];
+  const band = (z0: number, z1: number, count: number, hMin: number, hMax: number) => {
+    for (let i = 0; i < count; i++) {
+      const m = blade.createInstance('dg'), x = rnd(-half - 8, half + 8);
+      m.scaling.y = rnd(hMin, hMax); m.position.set(x, 0, rnd(z0, z1)); m.rotation.y = rnd(-0.6, 0.6);
+      blades.push({ m, x, phase: Math.random() * 6 });
+    }
+  };
+  band(0.5, 6, 700, 0.3, 0.8);
+  band(6, 26, 900, 0.3, 0.9);              // a black fringe along the horizon, in front of the sun
+  band(-0.45, 0.45, 160, 0.06, 0.18);      // short tufts on the fighting line (never hide feet)
+  band(-1.6, -0.5, 260, 0.35, 0.7);
+  let t = 0;
+  return {
+    id: 'dusk', name: 'Sunset Field',
+    env: { clear: '#1c0a1c', fogStart: 30, fogEnd: 90, hemi: 0.35, sun: 0.25, ground: '#140806' },
+    update(dt) {
+      t += dt;
+      const wind = 0.18 + 0.12 * Math.sin(t * 0.7);
+      for (const b of blades) b.m.rotation.z = Math.sin(t * 1.8 + b.x * 0.6 + b.phase) * 0.12 - wind;
     },
   };
 }

@@ -15,6 +15,8 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { IaiState } from './iai';
+import { reactionMs } from './iai';
 import { KillCallout } from './killcam';
 import { FilmGrain } from '../render/film';
 import { LOOK, LOOKS, playerColors, type LookId } from '../render/ps1';
@@ -455,6 +457,55 @@ function buildViews(m: Match): void {
       vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, severZone: null, sever: null, heldSide: null, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null, face: new FaceDriver(),
     };
   });
+  for (const v of views) silhouette(v.puppet, m.structure === 'iai');
+  applyMono();
+}
+
+/** Iaijutsu draw leaderboard: the fastest human draws on this machine (top 10, saved in the browser). */
+const IAI_KEY = 'chanbara.iai.best';
+type IaiRow = { ms: number; name: string; at: string };
+const iaiBoard: IaiRow[] = (() => { try { return JSON.parse(localStorage.getItem(IAI_KEY) ?? '[]') as IaiRow[]; } catch { return []; } })();
+let iaiSaved = -1, iaiRecord = false;
+/** The line under the winner: each human's draw time, the best on this machine, and a new record. */
+function iaiSub(m: Match): string {
+  if (m.phase !== 'outcome' || !m.iai) return '';
+  const st = m.iai;
+  const rows = m.sides.flatMap((s, i) => { const ms = s.control.kind === 'human' ? reactionMs(st, i) : null; return ms === null ? [] : [{ i, ms }]; });
+  if (iaiSaved !== m.roundSeq && !killReplay && !player) {
+    iaiSaved = m.roundSeq;
+    const before = iaiBoard[0]?.ms ?? Infinity;
+    for (const r of rows) iaiBoard.push({ ms: r.ms, name: m.memberName(r.i), at: new Date().toISOString().slice(0, 10) });
+    iaiBoard.sort((a, b) => a.ms - b.ms).splice(10);
+    iaiRecord = rows.some((r) => r.ms < before);
+    try { localStorage.setItem(IAI_KEY, JSON.stringify(iaiBoard)); } catch { /* private mode */ }
+  }
+  const mine = rows.map((r) => `${m.memberName(r.i)} ${r.ms} ms`).join(' · ');
+  const best = iaiBoard[0] ? `best ${iaiBoard[0].ms} ms` : '';
+  return [mine, iaiRecord ? 'NEW RECORD' : best].filter(Boolean).join(' · ');
+}
+
+/** Iaijutsu draw: the signal's clack, and each draw (the first one flashes the screen white). */
+function iaiTick(st: IaiState, t: number): void {
+  if (t === st.signalAt && st.fault < 0) { play('clap', { volume: 1 }); hud.pop(0.5); }
+  const drew = st.press.flatMap((p, i) => (p === t ? [i] : []));
+  if (!drew.length) return;
+  play('draw', { volume: 0.9, rate: 1.2 });
+  if (st.press.every((p, i) => p < 0 || p === t || drew.includes(i))) {
+    const fl = document.querySelector<HTMLElement>('.iai-flash') ?? document.body.appendChild(Object.assign(document.createElement('div'), { className: 'iai-flash' }));
+    fl.style.cssText = 'position:fixed;inset:0;background:#fff8e8;pointer-events:none;z-index:40;opacity:0.85;transition:none';
+    requestAnimationFrame(() => requestAnimationFrame(() => { fl.style.transition = 'opacity 0.35s ease-out'; fl.style.opacity = '0'; }));
+  }
+}
+
+/** The iaijutsu draw shows the fighters as black silhouettes against the sunset (Sunset Field). */
+// An overlay pass in flat near-black over each mesh (no material swap: the puppets are pooled and
+// their own materials stay untouched for the other modes).
+const SIL_COLOR = new Color3(0.035, 0.012, 0.018);
+function silhouette(p: Puppet, on: boolean): void {
+  for (const mesh of p.root.getChildMeshes()) {
+    if (mesh.metadata?.bladeLine) continue;
+    mesh.renderOverlay = on; mesh.overlayColor = SIL_COLOR; mesh.overlayAlpha = on ? 1 : 0;
+  }
 }
 
 /**
@@ -475,6 +526,7 @@ function warmEffects(on: boolean): void {
       v.ghost.setVisibility(0);
       const pm = v.puppet.root.getChildMeshes()[0];
       if (pm) { pm.renderOverlay = false; pm.overlayAlpha = 0; }
+      if (match?.structure === 'iai') silhouette(v.puppet, true);   // the warm-up borrowed the overlay
     }
   }
 }
@@ -591,8 +643,8 @@ function start(m: Mode, keepMenu = false): void {
   saveReplay();
   const seed = settings.seed ?? (Date.now() % 100000) + 1;
   // Demo: every bout is a fresh random pairing on a random stage (the first honours ?stage=).
-  const stageId = m === 'demo' && demoBouts++ > 0 ? nextDemoStage() : settings.stage;
-  match = new Match(sides, m === 'botbot' || m === 'demo' || m === 'training' ? 1e9 : 5, seed, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure, stageId, m === 'demo' || m === 'training' ? 1 : settings.teamSize, m === 'demo' || m === 'training' || m === 'botbot' ? 0 : settings.queue);
+  const stageId = m === 'demo' && demoBouts++ > 0 ? nextDemoStage() : m !== 'demo' && settings.structure === 'iai' ? 'dusk' : settings.stage;
+  match = new Match(sides, m === 'botbot' || m === 'demo' || m === 'training' ? 1e9 : settings.structure === 'iai' ? 3 : 5, seed, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure, stageId, m === 'demo' || m === 'training' ? 1 : settings.teamSize, m === 'demo' || m === 'training' || m === 'botbot' ? 0 : settings.queue);
   recorder = m === 'bot' || m === 'local' ? new ReplayRecorder(match, seed) : null;
   player = null; savedRounds = 0;
   setStage(stageId);
@@ -753,7 +805,8 @@ function setBlock(id: string, n: number): void {
 }
 function applyMono(): void {
   const cv = engine.getRenderingCanvas();
-  Object.assign(LOOK, LOOKS[hudOpts.look]);
+  // The draw is always in colour: its whole picture is the red-gold sunset behind black figures.
+  Object.assign(LOOK, LOOKS[match?.structure === 'iai' && mode !== 'demo' ? 'colour' : hudOpts.look]);
   document.documentElement.classList.toggle('mono', LOOK.mono > 0);
   grain.strength = LOOK.grain;
   grain.enabled = LOOK.grain > 0;
@@ -979,7 +1032,7 @@ function drawDrops(m: Match | null): void {
 const stanceEls: HTMLDivElement[] = [];
 const ladderEls: HTMLDivElement[] = [];
 function drawStanceMarkers(m: Match | null): void {
-  const show = !!m && mode !== 'demo' && !menuOpen && (m.phase === 'fight' || m.phase === 'intro');
+  const show = !!m && mode !== 'demo' && !menuOpen && (m.phase === 'fight' || m.phase === 'intro') && m.structure !== 'iai';   // the draw is all silhouettes
   const view = m ? hudView(m) : null;
   const cv = engine.getRenderingCanvas()!;
   (m?.world.fighters ?? []).forEach((f, i) => {
@@ -1199,13 +1252,14 @@ const lastStates = new WeakMap<Match, string[]>();
 function afterTick(m: Match): void {
   const w = m.world;
   if (!killReplay) logTick(m);
+  if (m.iai && m.phase === 'fight' && !killReplay) iaiTick(m.iai, m.phaseTick - 1);
   if (mode === 'training' && !killReplay) { dummy.observe(w); trainingPanel(); }
   const riposte = w.events.some((e) => e.type === 'catch' && e.critical);
   // What each fighter was doing on the tick before (for COUNTER / PUNISH: what the victim was caught in).
   const before = lastStates.get(m);
   lastStates.set(m, w.fighters.map((f) => { const s = f.state; return s.t === 'attack' ? (s.frame < s.move.startup ? 'windup' : s.frame >= s.move.startup + s.move.active ? 'recovery' : 'active') : s.t; }));
   for (const e of w.events) {
-    if (mode !== 'demo') {
+    if (mode !== 'demo' && m.structure !== 'iai') {
       // Side callouts for the big moments (on the side of the player who did it).
       if (e.type === 'evade') hud.callout(e.defender, 'PERFECT DODGE', '見切り · the attacker is frozen', '#2a6fb0');
       else if (e.type === 'clash' && e.perfect && e.by !== undefined) hud.callout(e.by, 'PERFECT DEFENSE', 'opposite cut, same stance', '#c8902a');
@@ -1291,6 +1345,7 @@ function afterTick(m: Match): void {
         const arm = e.zone === 'armL' || e.zone === 'armR' ? e.zone : (att.pos.x - def.pos.x) * def.facing >= 0 ? 'armR' : 'armL';
         vd.severZone = forcedSever === '0' ? null : forcedSever === 'head' ? 'head' : forcedSever === 'arm' ? arm
           : e.zone === 'head' && e.clean && roll < 45 ? 'head' : e.zone === 'armL' || e.zone === 'armR' ? e.zone : null;
+        if (m.structure === 'iai') { vd.severZone = null; vd.deathKind = 'still'; }
         if (vd.severZone && (vd.deathKind === 'still' || vd.deathKind === 'plant')) vd.deathKind = 'knees';
         if (vd.deathKind === 'still' && va) { va.holdT = 1.05; va.holdPose = null; }
         // The killing blow knocks the sword out of the hand (if they still held one). Not when they
@@ -1319,7 +1374,7 @@ function afterTick(m: Match): void {
       const att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
       const dir = new Vector3(Math.sign(def.pos.x - att.pos.x) || 1, 0.3, 0);
       if (e.blunt) { play('block', { volume: 0.8, rate: 0.6 }); shake = Math.max(shake, 0.06); punch = Math.max(punch, 0.2); continue; }   // a punch: thud, no blood
-      effects.blood(at, dir, e.fatal ? 70 : 18);
+      effects.blood(at, dir, e.fatal ? (m.structure === 'iai' ? 5 : 70) : 18);   // the draw saves its blood for the burst
       if (e.fatal) {
         // The geyser: a pulsing jet from the wound that follows the falling body.
         const v = views[e.defender];
@@ -1816,7 +1871,9 @@ engine.runRenderLoop(() => {
         // Delayed death: the killer holds the end of the swing, frozen, until the loser falls.
         if (v.holdT > 0 && !v.holdPose && !(f.state.t === 'attack' && f.state.frame < f.state.move.startup + f.state.move.active + 4)) v.holdPose = jointsOf(f);
         if (v.holdPose) { v.holdT -= dt * ts; if (v.holdT <= 0) v.holdPose = null; }
-        const pose = v.holdPose ?? (intro
+        // The draw: sword in the scabbard, hand on the hilt, until this fighter draws.
+        const sheathed = !!m.iai && (m.phase === 'intro' || (m.phase === 'fight' && m.iai.press[i]! < 0)) && f.state.t === 'idle';
+        const pose = v.holdPose ?? (sheathed ? solvePose(victoryPose(p.look.weapon, 3.5), p.look.weapon.offHand) : intro
           ? solvePose(m.phaseTick < INTRO.bow ? bowPose(p.look.weapon, f.stance, m.phaseTick / INTRO.bow) : idlePose(p.look.weapon, f.stance, performance.now() / 1000 + i), p.look.weapon.offHand)
           : walkJoints(v, f, dt));
         // Planted feet stay on their spot through lunges, stance changes and shoves (not while walking,
@@ -1948,6 +2005,9 @@ engine.runRenderLoop(() => {
     const dist = Math.max(...xs) - Math.min(...xs);
     let z = -Math.max(3.8, dist * 0.85 + 2.8), y = 1.3 + dist * 0.04;
     if (killReplay) { z *= 0.8; y -= 0.12; }   // the replay is shot a little closer and lower
+    // The draw: one fixed low, wide shot looking up a little, so the horizon is at their knees and
+    // both stand black against the setting sun.
+    const iaiShot = m.structure === 'iai' && m.phase !== 'over';
     const victim = fs.find((f) => f.state.t === 'dead');
     let lookY = 1.0;
     // Victory: a three-quarter shot from the winner's front side at hip height, pushing in slowly,
@@ -1969,6 +2029,7 @@ engine.runRenderLoop(() => {
         midX = killShot.at.x; z = killShot.at.z - 2.5; y = Math.max(0.45, killShot.at.y - 0.4); lookY = Math.max(0.5, killShot.at.y - 0.1);
       } else { midX = killShot.at.x; z = killShot.at.z - 2.3; y = killShot.at.y + 0.1; lookY = killShot.at.y; }
     } else if (m.phase === 'outcome' && victim && m.timeScale < 1) { midX = victim.pos.x; z = -2.9; y = 1.15; }
+    if (iaiShot) { midX = 0; offX = 0; z = -4.9; y = 0.42; lookY = 1.3; }
     camLookY += (lookY - camLookY) * (1 - Math.exp(-dt * 5));
     const k = 1 - Math.exp(-dt * 5);
     camPos.x += (midX + offX - camPos.x) * k; camPos.y += (y - camPos.y) * k; camPos.z += (z - camPos.z) * k;
@@ -2045,7 +2106,7 @@ engine.runRenderLoop(() => {
   if (m?.phase === 'intro' && flyers.length) clearFlyers();     // new round: tidy the floor
   updateFlyers(dt * (m?.timeScale ?? 1));
   hideOccluders();
-  if (m && !menuOpen && mode !== 'demo') hud.update(m, blindOn() ? 'blind: you see your opponent only when they make a sound' : '', hudView(m));
+  if (m && !menuOpen && mode !== 'demo') hud.update(m, blindOn() ? 'blind: you see your opponent only when they make a sound' : m.iai ? iaiSub(m) : '', hudView(m));
   const tRender = performance.now();
   if (warmFrames > 0) warmEffects(true);
   scene.render();
@@ -2182,6 +2243,7 @@ applyMono();
   if (q.get('hitboxes') === '1') settings.hitboxes = true;
   if (q.get('blind') === '1') settings.blind = true;
   if (q.get('tug') === '1') settings.structure = 'tug';
+  if (q.get('iai') === '1') settings.structure = 'iai';
   if (q.get('brawl')) settings.fighters = Math.max(2, Math.min(4, Number(q.get('brawl'))));   // dev: &brawl=4
   if (q.get('queue')) settings.queue = Math.max(0, Math.min(8, Number(q.get('queue'))));   // dev: &queue=4 winner stays on
   if (q.get('team')) settings.teamSize = Math.max(1, Math.min(4, Number(q.get('team'))));   // dev: &team=2 relay

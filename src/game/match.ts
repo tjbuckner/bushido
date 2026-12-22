@@ -11,6 +11,8 @@ import { DEFAULT_RULES } from '../sim/rules';
 import type { Ruleset } from '../sim/rules';
 import type { Zone } from '../sim/types';
 import type { CharacterLook } from '../render/puppet';
+import { IAI_RULES, cloneIai, iaiIntents, iaiRound, reactionMs } from './iai';
+import type { IaiState } from './iai';
 
 /**
  * Round flow for a 1v1 duel: intro -> fight -> outcome (slow-mo kill cam) -> next round, first to
@@ -44,7 +46,7 @@ const SLOWMO_TICKS = 80;          // first part of the outcome plays in slow mot
  * ahead of them to block. Leaving the screen at your end moves the fight one screen along; leave
  * the last screen and you win. Killing the runner steals right of way.
  */
-export type Structure = 'duel' | 'tug';
+export type Structure = 'duel' | 'tug' | 'iai';   // iai: the iaijutsu draw bonus mode (iai.ts)
 export const TUG = {
   screens: 2,           // screens on each side of the middle one (5 in all)
   respawn: 90,          // ticks a cut-down fighter stays down
@@ -79,6 +81,7 @@ export interface MatchSnapshot {
   tug: { screen: number; seq: number; respawnIn: number[]; slow: number; hold: number; winner: number };
   up: number[];
   king: { seat: number[]; line: number[]; wins: number[] } | null;
+  iai: IaiState | null;
   tally: { hits: Partial<Record<Zone, number>>; clashes: number; perfects: number; blocks: number; evades: number; catches: number; shoves: number; throws: number; throwKills: number; deflects: number; flicks: number; disarms: number };
 }
 
@@ -108,9 +111,12 @@ export class Match {
    *  line = who waits, in order; wins per player. The round's loser hands the controller to the
    *  next in line and joins the back; first player to firstTo wins takes the match. */
   king: { seat: number[]; line: number[]; wins: number[] } | null = null;
+  /** Iaijutsu draw state for this round (structure 'iai' only). */
+  iai: IaiState | null = null;
 
   constructor(readonly sides: Side[], readonly firstTo = 5, public seed = 1, readonly rules: Ruleset = DEFAULT_RULES,
     readonly structure: Structure = 'duel', readonly stage = 'dojo', readonly teamSize = 1, readonly queue = 0) {
+    if (structure === 'iai') this.rules = { ...rules, ...IAI_RULES };   // its own fixed rules (same for both peers)
     this.resetKing();
     this.nextRound();
   }
@@ -156,6 +162,10 @@ export class Match {
     }
     this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, throws: 0, throwKills: 0, deflects: 0, flicks: 0, disarms: 0 };
     this.bots = this.sides.map((s, i) => (s.control.kind === 'bot' ? new Bot(i, s.control.level, this.seed * 1000 + this.round * 2 + i) : null));
+    if (this.structure === 'iai') {
+      for (const f of this.world.fighters) f.stance = 'low';             // hand on the hilt, ready to draw
+      this.iai = iaiRound(this.seed, this.round, this.sides.map((s) => (s.control.kind === 'bot' ? s.control.level : null)));
+    } else this.iai = null;
     this.phase = 'intro';
     this.phaseTick = 0;
     this.roundTicks = 0;
@@ -176,7 +186,7 @@ export class Match {
       return;
     }
     const w = this.world;
-    const intents = this.sides.map((s, i) => {
+    let intents = this.sides.map((s, i) => {
       const bot = this.bots[i];
       // Bots only think once the fight is on: thinking through the intro, they queued a throw that
       // fired on the first tick (both at once: 13% of level-8 rounds were throw-for-throw draws).
@@ -184,6 +194,10 @@ export class Match {
       const live = bot ? bot.think(w) : human[(s.control as { slot: number }).slot] ?? NO_INTENT;
       return this.tug.hold <= 0 ? live : NO_INTENT;
     });
+    if (this.iai && this.phase === 'fight') {
+      const raw = this.sides.map((s) => (s.control.kind === 'human' ? human[s.control.slot] ?? NO_INTENT : NO_INTENT));
+      intents = iaiIntents(this.iai, this.phaseTick, raw, w.fighters.map((f) => f.state.t === 'idle'));
+    }
     stepWorld(w, intents);
     this.lastIntents = intents;
     for (const e of w.events) {
@@ -296,6 +310,10 @@ export class Match {
     const wn = winner >= 0 ? this.memberName(winner) : '', ln = loserIdx >= 0 ? this.memberName(loserIdx) : '';
     this.lastResult = winner < 0 ? 'DOUBLE KILL' : loserIdx < 0 ? `${wn} is the last one standing`
       : zone === 'ringout' ? `${wn} throws ${ln} off the bridge` : `${wn} cuts down ${ln}`;
+    if (this.iai && winner >= 0) {
+      const ms = reactionMs(this.iai, winner);
+      this.lastResult = this.iai.fault === loserIdx ? `${ln} drew too soon` : ms !== null ? `${wn} draws in ${ms} ms` : this.lastResult;
+    }
     // Relay: the beaten team sends in its next member (a double kill rotates both).
     dead.forEach((d, i) => { if (d) this.passOn(i); });
     // Winner stays on: the winner's tally grows (the side shows the seated player's wins), the loser
@@ -332,6 +350,7 @@ export class Match {
       tug: { ...this.tug, respawnIn: [...this.tug.respawnIn] },
       up: [...this.up],
       king: this.king ? { seat: [...this.king.seat], line: [...this.king.line], wins: [...this.king.wins] } : null,
+      iai: this.iai ? cloneIai(this.iai) : null,
     };
   }
 
@@ -346,6 +365,7 @@ export class Match {
     this.tug = { ...s.tug, respawnIn: [...s.tug.respawnIn] };
     this.up = [...s.up];
     this.king = s.king ? { seat: [...s.king.seat], line: [...s.king.line], wins: [...s.king.wins] } : null;
+    this.iai = s.iai ? cloneIai(s.iai) : null;
   }
 
   rematch(): void {

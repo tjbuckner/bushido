@@ -190,7 +190,17 @@ export class Hud {
       const html = tugStrip(m) + (open ? runSign(run === 0 ? 1 : -1, playerColors()[run]!) : '');
       if (this.tug.dataset.html !== html) { this.tug.innerHTML = html; this.tug.dataset.html = html; }
     } else if (this.tug.dataset.html) { this.tug.innerHTML = ''; this.tug.dataset.html = ''; }
-    if (m.phase === 'intro') {
+    const iai = m.structure === 'iai' && m.iai && m.phase !== 'over' ? m.iai : null;
+    if (iai) {
+      // The draw: no countdown; a lone "!" when it's time; the winner once the wound has burst.
+      if (m.phase === 'intro') { big = 'THE DRAW'; jp = '居合'; small = m.round === 1 ? 'wait for the  !  then press a cut · too soon and you lose' : `round ${m.round}`; }
+      else if (m.phase === 'fight') { if (m.phaseTick > iai.signalAt && iai.press.every((p) => p < 0)) { big = '!'; jp = '今'; } }
+      else if (m.phase === 'outcome' && m.phaseTick >= 66) {
+        const wi = m.log[m.log.length - 1]?.winner ?? -1;
+        big = wi >= 0 ? `${m.memberName(wi)} WINS` : 'DRAW'; jp = wi >= 0 ? '勝' : '引分';
+        small = m.lastResult + (extraSub ? ` · ${extraSub}` : '');
+      }
+    } else if (m.phase === 'intro') {
       const c = countdownAt(m.phaseTick);
       big = c > 0 ? String(c) : m.structure === 'tug' ? 'TUG OF WAR' : `ROUND ${m.round}`;
       jp = c > 0 ? KANJI_NUM[c] ?? '' : m.structure === 'tug' ? '綱引き' : `第${KANJI_NUM[m.round] ?? m.round}戦`;
