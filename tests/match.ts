@@ -19,7 +19,7 @@ for (let t = 0; t < 60 * 60 * 5 && m.phase !== 'over'; t++) {
   phases.add(m.phase);
   if (m.timeScale < 1) slowmoSeen = true;
 }
-console.log(`rounds ${m.round}, score ${m.sides[0].wins}-${m.sides[1].wins}, log: ${m.log.map((r) => `${r.winner < 0 ? 'draw' : 'AB'[r.winner]}/${r.how}/${(r.ticks / 60).toFixed(1)}s`).join(' ')}`);
+console.log(`rounds ${m.round}, score ${m.sides[0]!.wins}-${m.sides[1]!.wins}, log: ${m.log.map((r) => `${r.winner < 0 ? 'draw' : 'AB'[r.winner]}/${r.how}/${(r.ticks / 60).toFixed(1)}s`).join(' ')}`);
 check('match reaches game over', m.phase === 'over');
 check('someone reached 3 wins', m.sides.some((s) => s.wins === 3));
 check('every round was logged', m.log.length === m.round);
@@ -109,6 +109,27 @@ check('rematch resets the score', m.sides.every((s) => s.wins === 0) && m.round 
   k.restore(snap);
   const back: number = k.king!.wins[champ] ?? -1;
   check('winner stays on: rematch resets the line; restore brings it back', reset && back === 3);
+}
+
+// Brawl: four fighters, everyone for themselves; a round goes to the last one standing.
+{
+  const run = () => {
+    const sides: Side[] = [0, 1, 2, 3].map((i) => ({ name: 'ABCD'[i]!, look: MUSASHI, costume: i % 2, control: { kind: 'bot' as const, level: 6 }, wins: 0 }));
+    const b = new Match(sides, 3, 21);
+    let ok = true, prev = 0;
+    for (let t = 0; t < 60 * 60 * 15 && b.phase !== 'over'; t++) {
+      b.step([]);
+      if (b.log.length > prev) {
+        prev = b.log.length;
+        const r = b.log[prev - 1]!, standing = b.world.fighters.filter((f) => f.state.t !== 'dead');
+        if (standing.length > 1 || (r.winner >= 0 && standing[0] !== b.world.fighters[r.winner])) ok = false;
+      }
+    }
+    return { ok, over: b.phase === 'over', log: b.log.map((r) => r.winner + ':' + r.ticks).join(' '), teams: new Set(b.world.fighters.map((f) => f.team)).size };
+  };
+  const one = run(), two = run();
+  check('brawl: 4 fighters on 4 teams, each round won by the last one standing', one.ok && one.teams === 4 && one.over);
+  check('brawl: same seed, same rounds', one.log === two.log);
 }
 
 if (failures) { console.error(`\n${failures} check(s) failed`); process.exit(1); }
