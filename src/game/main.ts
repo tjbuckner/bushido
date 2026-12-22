@@ -139,7 +139,9 @@ let match: Match | null = null;
  * After a kill, R / Select replays the exchange in slow motion on a copy of the world, then hands
  * back to the paused live match. Presentation only: the live match never sees it.
  */
-const KILL_REPLAY = { before: 150, after: 60, speed: 0.35, takes: 3, shortBefore: 40, shortAfter: 50 };
+/** DOA2-style: every take plays the same blow from `before` frames ahead; takes 1-2 cut `cut` frames
+ *  after it lands, only the last runs on (`after` + a tail) to show the body go down. */
+const KILL_REPLAY = { before: 45, cut: 14, after: 60, tail: 40, speed: 0.35, takes: 3 };
 let history: { world: World; intents: Intent[]; kill: boolean }[] = [], historySeq = -1;
 let warmFrames = 0;   // see warmEffects
 /** take: 0 = the exchange from the side, 1 = over the killer's shoulder, 2 = low behind the victim (just the blow). */
@@ -153,7 +155,7 @@ function startKillReplay(): void {
   if (!live || !canKillReplay(live)) return;
   let k = -1;
   for (let i = history.length - 1; i >= 0; i--) if (history[i]!.kill) { k = i; break; }
-  const from = Math.max(0, k - KILL_REPLAY.before), to = Math.min(history.length, k + KILL_REPLAY.after);
+  const from = Math.max(0, k - KILL_REPLAY.before), to = Math.min(history.length, k + KILL_REPLAY.cut);
   const dead = live.world.fighters.findIndex((f) => f.state.t === 'dead');
   const victim = Math.max(0, dead), killer = live.world.fighters.findIndex((f, i) => i !== victim && f.team !== live.world.fighters[victim]!.team);
   const copy = new Match(live.sides.map((s) => ({ ...s })) as [Side, Side], live.firstTo, 1, live.rules, live.structure, live.stage, live.teamSize, live.queue);
@@ -171,7 +173,8 @@ function startKillReplay(): void {
 /** Next angle: rewind to just before the blow on a fresh copy (fresh puppets: the ragdoll restarts). */
 function nextKillTake(): void {
   const kr = killReplay!;
-  const from = Math.max(0, kr.k - KILL_REPLAY.shortBefore), to = Math.min(history.length, kr.k + KILL_REPLAY.shortAfter);
+  const last = kr.take + 2 >= KILL_REPLAY.takes;
+  const from = Math.max(0, kr.k - KILL_REPLAY.before), to = Math.min(history.length, kr.k + (last ? KILL_REPLAY.after : KILL_REPLAY.cut));
   for (const v of views) { v.puppet.dispose(); v.ghost.dispose(); v.hitboxes.dispose(); }
   views = [];
   kr.copy.world = cloneWorld(history[from]!.world);
@@ -1500,7 +1503,7 @@ engine.runRenderLoop(() => {
           if (kr.copy.phase === 'fight' && kr.copy.world.events.some((e) => e.type === 'hit' && e.fatal)) { kr.copy.phase = 'outcome'; kr.copy.phaseTick = 0; }
           afterTick(kr.copy);
           if (humanIntents().some((h) => h.attackNormal || h.attackReverse)) { endKillReplay(); input.endTick(); break; }
-          if (++kr.i >= kr.frames.length + 30) {
+          if (++kr.i >= kr.frames.length + (kr.take + 1 >= KILL_REPLAY.takes ? KILL_REPLAY.tail : 0)) {
             if (kr.take + 1 < KILL_REPLAY.takes) nextKillTake();
             else { endKillReplay(); input.endTick(); break; }
           }
