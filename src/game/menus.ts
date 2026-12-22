@@ -88,7 +88,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       anyKey: () => screens.push('main'),
     },
     {
-      id: 'main', title: 'MAIN MENU', overlay: true,
+      id: 'main', jp: '始', title: 'MAIN MENU', overlay: true,
       items: () => [
         { label: 'VS CPU', sub: 'You against the computer.', act: () => { pending = 'cpu'; screens.push('setup'); } },
         { label: 'VS PLAYER', sub: 'Two players, one machine: shared keyboard or two pads.', act: () => { pending = 'local'; screens.push('setup'); } },
@@ -100,7 +100,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       back: () => { screens.reset('title'); return false; },
     },
     {
-      id: 'setup', title: 'MATCH SETUP', overlay: true,
+      id: 'setup', jp: '仕度', title: 'MATCH SETUP', overlay: true,
       items: () => [
         matchItem(), stageItem(),
         ...(pending === 'cpu' ? [
@@ -112,7 +112,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       ],
     },
     {
-      id: 'select', title: 'SELECT CHARACTER', overlay: true,
+      id: 'select', jp: '剣士', title: 'SELECT CHARACTER', overlay: true,
       body: (b) => {
         const grid = h('div', 'roster');
         for (const look of ctx.roster) {
@@ -143,7 +143,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       anyKey: () => ctx.startMatch(pending),
     },
     {
-      id: 'online', title: 'ONLINE', subtitle: 'Create a room and send your friend the code, or join theirs.', overlay: true,
+      id: 'online', jp: '通信', title: 'ONLINE', subtitle: 'Create a room and send your friend the code, or join theirs.', overlay: true,
       body: (b) => {
         const v = ctx.online.view();
         if (v.s === 'idle' && v.error) b.appendChild(h('div', 'error', v.error));
@@ -163,7 +163,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       ],
     },
     {
-      id: 'lobby', title: 'LOBBY', overlay: true,
+      id: 'lobby', jp: '控室', title: 'LOBBY', overlay: true,
       body: (b) => {
         const v = ctx.online.view(), slot = ctx.online.slot();
         if (v.s === 'working') { b.appendChild(h('div', 'status', v.text)); return; }
@@ -199,7 +199,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       back: () => { ctx.online.leave(); screens.reset('title', 'main', 'online'); return false; },
     },
     {
-      id: 'tournament', title: 'TOURNAMENT', overlay: true,
+      id: 'tournament', jp: '大会', title: 'TOURNAMENT', overlay: true,
       body: (b) => {
         b.append(h('div', 'note', 'Coming later: 4/8-player brackets for game night, played online or on one machine.'),
           h('div', 'note', 'A host runs the bracket from the lobby chat: calls the next match, picks stages, announces winners.'));
@@ -207,7 +207,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       items: () => [{ label: 'BACK', act: () => screens.pop() }],
     },
     {
-      id: 'options', title: 'OPTIONS', overlay: true,
+      id: 'options', jp: '設定', title: 'OPTIONS', overlay: true,
       items: () => [
         { label: 'Sound volume', value: () => `${Math.round(ctx.sound.volume() * 10)}`, change: (d) => ctx.sound.setVolume(Math.max(0, Math.min(1, ctx.sound.volume() + d * 0.1))) },
         { label: 'PS1 filter', value: () => (ctx.video.ps1() ? 'On' : 'Off'), change: () => ctx.video.togglePs1() },
@@ -223,7 +223,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
     },
     {
       // Dial in the tube. Changes show live behind the menu.
-      id: 'crt', title: 'CRT SETTINGS', subtitle: 'Changes show live. Presets first, then fine-tune.', overlay: true,
+      id: 'crt', jp: '画面', title: 'CRT SETTINGS', subtitle: 'Changes show live. Presets first, then fine-tune.', overlay: true,
       items: () => {
         const c = ctx.video.screen, s = () => c.settings;
         const names = Object.keys(CRT_PRESETS);
@@ -255,7 +255,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       },
     },
     {
-      id: 'rules', title: 'RULES', subtitle: 'Design switches. Online, the host\u2019s rules are used.', overlay: true,
+      id: 'rules', jp: '掟', title: 'RULES', subtitle: 'Design switches. Online, the host\u2019s rules are used.', overlay: true,
       items: () => {
         const r = S.rules;
         return [
@@ -271,12 +271,12 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       },
     },
     {
-      id: 'controls', title: 'CONTROLS', overlay: true,
+      id: 'controls', jp: '操作', title: 'CONTROLS', overlay: true,
       body: (b) => { b.appendChild(h('pre', 'keys', ctx.controlsText)); },
       items: () => [{ label: 'BACK', act: () => screens.pop() }],
     },
     {
-      id: 'extras', title: 'EXTRAS', overlay: true,
+      id: 'extras', jp: '特典', title: 'EXTRAS', overlay: true,
       items: () => [
         { label: 'Bot vs bot', sub: 'Watch two CPUs fight (debug panel: speed, pause, hitboxes, stats).', act: () => ctx.startMode('botbot') },
         { label: 'Attract demo', sub: 'CPUs spar while the camera roams. Esc for the menu.', act: () => ctx.startMode('demo') },
@@ -286,7 +286,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       ],
     },
     {
-      id: 'pause', title: 'PAUSED', overlay: true,
+      id: 'pause', jp: '休止', title: 'PAUSED', overlay: true,
       items: () => [
         { label: 'RESUME', act: () => ctx.resume() },
         { label: 'Controls…', act: () => screens.push('controls') },
@@ -296,7 +296,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       back: () => { ctx.resume(); return false; },
     },
     {
-      id: 'results', title: 'RESULTS', overlay: true,
+      id: 'results', jp: '結果', title: 'RESULTS', overlay: true,
       body: (b) => {
         const r = ctx.results();
         b.appendChild(h('div', 'winner', r.winner));

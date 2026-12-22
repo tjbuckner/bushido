@@ -20,6 +20,8 @@ export interface Screen {
   id: string;
   title?: string;
   subtitle?: string;
+  /** Big red Japanese word drawn behind the title (the title-screen logo style). */
+  jp?: string;
   items?: () => Item[];
   /** Extra content above the items (portraits, a room code, a chat log...). Re-run on refresh(). */
   body?: (root: HTMLElement) => void;
@@ -161,6 +163,7 @@ export class Screens {
     const scr = el('div', `screen screen-${s.id}${s.overlay ? ' overlay' : ''}`);
     if (s.title || s.subtitle) {
       const h = el('div', 'header');
+      if (s.jp) h.appendChild(el('div', 'title-jp', s.jp));
       if (s.title) h.appendChild(el('div', 'title', s.title));
       if (s.subtitle) h.appendChild(el('div', 'subtitle', s.subtitle));
       scr.appendChild(h);
