@@ -29,7 +29,11 @@ export interface Side {
 
 export type Phase = 'intro' | 'fight' | 'outcome' | 'over';
 
-export const INTRO_TICKS = 100;
+/** Round intro: both fighters bow (presentation), then a 3-2-1 count; fighting starts at 0. */
+export const INTRO = { bow: 80, count: 30 } as const;
+export const INTRO_TICKS = INTRO.bow + 3 * INTRO.count;
+/** The count showing at an intro tick: 3, 2, 1, or 0 while still bowing. */
+export const countdownAt = (tick: number): number => (tick < INTRO.bow ? 0 : 3 - Math.floor((tick - INTRO.bow) / INTRO.count));
 export const OUTCOME_TICKS = 170;
 const SLOWMO_TICKS = 80;          // first part of the outcome plays in slow motion
 

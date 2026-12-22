@@ -3,6 +3,7 @@ import { HUMAN_BODY } from '../sim/body';
 import type { Fighter } from '../sim/fighter';
 import type { Zone } from '../sim/types';
 import type { Match, Side } from './match';
+import { countdownAt } from './match';
 import { TUG } from './match';
 
 const P_COLORS = ['#d8a24a', '#6fa0ff'];
@@ -145,7 +146,11 @@ export class Hud {
       const html = tugStrip(m) + (open ? runSign(run === 0 ? 1 : -1, P_COLORS[run]!) : '');
       if (this.tug.dataset.html !== html) { this.tug.innerHTML = html; this.tug.dataset.html = html; }
     } else if (this.tug.dataset.html) { this.tug.innerHTML = ''; this.tug.dataset.html = ''; }
-    if (m.phase === 'intro') { big = m.structure === 'tug' ? (m.phaseTick < 60 ? 'TUG OF WAR' : 'BEGIN') : m.phaseTick < 60 ? `ROUND ${m.round}` : 'BEGIN'; }
+    if (m.phase === 'intro') {
+      const c = countdownAt(m.phaseTick);
+      big = c > 0 ? String(c) : m.structure === 'tug' ? 'TUG OF WAR' : `ROUND ${m.round}`;
+      if (c === 0) small = '礼  —  bow';
+    } else if (m.phase === 'fight' && m.phaseTick < 45 && (m.structure === 'duel' || m.round <= 1)) big = '始め!  BEGIN';
     else if (m.phase === 'outcome') { big = m.lastResult.startsWith('DOUBLE') ? 'DOUBLE KILL' : 'CUT DOWN'; small = m.lastResult; }
     else if (m.phase === 'over') {
       const w = m.sides[m.matchWinner] ?? (m.sides[0].wins > m.sides[1].wins ? m.sides[0] : m.sides[1]);

@@ -7,7 +7,7 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core';
 import { InputManager, P1_KEYS, P2_KEYS } from '../input/input';
-import { idlePose, victoryPose } from '../render/anim';
+import { bowPose, idlePose, victoryPose } from '../render/anim';
 import type { Stage, StageId } from '../render/stages';
 import { STAGES, applyEnv, buildStage } from '../render/stages';
 import { DEFAULT_RULES } from '../sim/rules';
@@ -38,7 +38,7 @@ import type { MenuCtx } from './menus';
 import { PS1 } from '../render/ps1';
 import { SOUND, play, setVolume, unlockAudio } from '../render/audio';
 import type { Side } from './match';
-import { Match } from './match';
+import { Match, INTRO, countdownAt } from './match';
 
 // ------------------------------------------------------------------------------------------
 // Scene
@@ -592,6 +592,7 @@ function hudView(m: Match): HudView {
   return { players, prompts: hudOpts.prompts, foeStance: hudOpts.foeStance };
 }
 
+let lastCount = 99;
 engine.runRenderLoop(() => {
   const dt = Math.min(engine.getDeltaTime() / 1000, 0.25);
   renderFrame++;
@@ -663,7 +664,10 @@ engine.runRenderLoop(() => {
         p.setJoints(solvePose(victoryPose(p.look.weapon, v.winT), p.look.weapon.offHand));
       } else {
         v.winT = 0;
-        p.setJoints(m.phase === 'intro' ? solvePose(idlePose(p.look.weapon, f.stance, performance.now() / 1000 + i), p.look.weapon.offHand) : jointsOf(f));
+        const intro = m.phase === 'intro' && (m.structure === 'duel' || m.round <= 1);
+        p.setJoints(intro
+          ? solvePose(m.phaseTick < INTRO.bow ? bowPose(p.look.weapon, f.stance, m.phaseTick / INTRO.bow) : idlePose(p.look.weapon, f.stance, performance.now() / 1000 + i), p.look.weapon.offHand)
+          : jointsOf(f));
       }
       // Dodge afterimage: a faint copy stays on the fighting line, so a side view can tell a dodge
       // from a step; it flashes on a perfect dodge.
@@ -749,6 +753,15 @@ engine.runRenderLoop(() => {
   if (mode === 'demo') camera.setTarget(new Vector3(camTarget.x + sx * 0.5, camTarget.y + sy * 0.5, camTarget.z));
   else camera.setTarget(new Vector3(camTarget.x + sx * 0.5, 1.0 + sy * 0.5, 0));
 
+  // Countdown clicks and the start call (from the match's deterministic intro ticks).
+  if (m && mode !== 'demo') {
+    const c = m.phase === 'intro' ? countdownAt(m.phaseTick) : m.phase === 'fight' && m.phaseTick < 5 ? -1 : 99;
+    if (c !== lastCount) {
+      if (c >= 1 && c <= 3) play('block', { volume: 0.55, rate: 1.6 });
+      else if (c === -1 && lastCount >= 1 && lastCount <= 3) play('clash', { volume: 0.8, rate: 0.8 });
+      lastCount = c;
+    }
+  }
   hideOccluders();
   if (m && !menuOpen && mode !== 'demo') hud.update(m, blindOn() ? 'blind: you see your opponent only when they make a sound' : '', hudView(m));
   scene.render();

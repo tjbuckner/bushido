@@ -68,3 +68,22 @@ export function victoryPose(weapon: WeaponLook, t: number): Pose {
     { t: 3, hand: v3(0.12, 1.85, 0.1), dir: v3(0, 1, 0.15), handL: v3(-0.3, 1.5, 0.15) },
   ], base, t);
 }
+
+/**
+ * The bow before a duel (rei), `t` from 0 to 1: lower the blade to the side, tip down, bow from the
+ * hips, hold, and rise back into guard. Presentation only, played over the round intro.
+ */
+export function bowPose(weapon: WeaponLook, stance: Stance, t: number): Pose {
+  const g = guardPose(weapon, stance);
+  const down = t < 0.35 ? ease(t / 0.35) : t < 0.62 ? 1 : 1 - ease((t - 0.62) / 0.38);
+  const blade = t < 0.8 ? Math.min(1, ease(t / 0.2)) : 1 - ease((t - 0.8) / 0.2);
+  const lowHand = v3(0.24, 0.9, 0.14), lowDir = v3(0.1, -0.9, 0.4);
+  return {
+    ...g,
+    handR: lerp(g.handR, lowHand, blade),
+    dir: lerp(g.dir, lowDir, blade),
+    handL: g.handL ? lerp(g.handL, v3(-0.2, 0.86, 0.12), blade) : g.handL,
+    lean: g.lean + 0.45 * down,
+    hips: add(g.hips, v3(0, -0.02 * down, -0.05 * down)),
+  };
+}
