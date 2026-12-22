@@ -148,7 +148,7 @@ let warmFrames = 0;   // see warmEffects
 let killReplay: { live: Match; liveViews: View[]; copy: Match; frames: Intent[][]; i: number; take: number; k: number; killer: number; victim: number } | null = null;
 let autoReplayed = -1;   // roundSeq whose deciding blow already auto-replayed
 function canKillReplay(m: Match | null): boolean {
-  return !!m && !net && !killReplay && mode !== 'demo' && (m.phase === 'outcome' || m.phase === 'over') && history.some((h) => h.kill);
+  return !!m && !net && !killReplay && (m.phase === 'outcome' || m.phase === 'over') && history.some((h) => h.kill);
 }
 function startKillReplay(): void {
   const live = match;
@@ -478,6 +478,7 @@ function playReplay(data: ReplayData): void {
 function start(m: Mode, keepMenu = false): void {
   if (m === 'online') return;                       // online matches start from the lobby
   if (net) leaveOnline();
+  if (killReplay) endKillReplay();                  // e.g. pressing start during the attract demo's replay
   mode = m;
   // Character select picks. A mirror match in the same colours tints player 2.
   const l1 = PLAYABLE[settings.picks.p1] ?? MUSASHI, l2 = PLAYABLE[settings.picks.p2] ?? MUSASHI;
@@ -1454,6 +1455,7 @@ const perf = { upd: 0, updMax: 0, rnd: 0, rndMax: 0, steps: [0, 0, 0, 0], hitche
 const newStuff: string[] = [];
 (window as unknown as { __new: string[] }).__new = newStuff;
 (window as unknown as { __match: () => Match | null }).__match = () => match;   // test scripts (logs/throwshots.ts)
+(window as unknown as { __scene: typeof scene }).__scene = scene;   // test scripts: mesh counts
 if (fpsEl) { scene.onNewMaterialAddedObservable.add((mt) => newStuff.push(`f${renderFrame} mat ${mt.name}`)); scene.onNewMeshAddedObservable.add((me) => { newStuff.push(`f${renderFrame} mesh ${me.name}`); }); }
 let frameT0 = 0, frameSteps = 0;
 const knownFx = new Set<string>();
@@ -1783,12 +1785,17 @@ engine.runRenderLoop(() => {
   }
 
   // Kill replay hint: offered once a kill has happened (offline).
+  // Attract demo: every kill replays from three angles once the live kill cam is done.
+  if (m && mode === 'demo' && m.phase === 'outcome' && m.phaseTick >= 90 && autoReplayed !== m.roundSeq && canKillReplay(m)) {
+    autoReplayed = m.roundSeq;
+    startKillReplay();
+  }
   // The match-deciding blow replays by itself, from three angles (duels with a human playing).
   if (m && m.phase === 'over' && m.structure === 'duel' && (mode === 'bot' || mode === 'local') && !menuOpen && autoReplayed !== m.roundSeq && canKillReplay(m)) {
     autoReplayed = m.roundSeq;
     startKillReplay();
   }
-  replayHint(canKillReplay(m) && !menuOpen);
+  replayHint(canKillReplay(m) && !menuOpen && mode !== 'demo');
 
   // Kill callout: follows the wound on screen through the slow motion, then fades.
   if (killShot && m && m.phase === 'outcome' && !menuOpen) {
