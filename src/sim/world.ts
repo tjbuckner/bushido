@@ -2,7 +2,7 @@ import type { SimEvent } from './combat';
 import { bladeSegment, closestSegSeg, guardSegment, resolveCombat, resolveKicks, resolveShoves } from './combat';
 import type { Fighter } from './fighter';
 import { createFighter, isAlive, stepFighter, zoneDisabled } from './fighter';
-import { DEFAULT_RULES, FLICK, MIN_SEPARATION, PICKUP } from './rules';
+import { DEFAULT_RULES, ENGAGE_RANGE, FLICK, MIN_SEPARATION, PICKUP, STICKY } from './rules';
 import { FISTS } from './data/fists';
 import type { Ruleset } from './rules';
 import type { Intent, WeaponDef } from './types';
@@ -67,12 +67,39 @@ function nearestEnemy(f: Fighter, all: readonly Fighter[]): Fighter | null {
   return best;
 }
 
+/**
+ * Sticky facing: keep your current target while it's alive and within STICKY.keep, unless another
+ * enemy is STICKY.margin closer. Right after a turn (target -2) take the nearest enemy ahead.
+ * Decided from start-of-tick positions for everyone at once, so nobody is favoured by index.
+ */
+function stickyTarget(f: Fighter, all: readonly Fighter[]): Fighter | null {
+  const near = nearestEnemy(f, all);
+  if (f.target === -2) {
+    let best: Fighter | null = null, bestD = Infinity;
+    for (const o of all) {
+      if (o.team === f.team || !isAlive(o) || (o.pos.x - f.pos.x) * f.facing <= 0) continue;
+      const d = Math.abs(o.pos.x - f.pos.x);
+      if (d < bestD) { best = o; bestD = d; }
+    }
+    return best ?? near;
+  }
+  const cur = f.target >= 0 ? all.find((o) => o.id === f.target) : undefined;
+  if (cur && cur.team !== f.team && isAlive(cur)) {
+    const dc = Math.abs(cur.pos.x - f.pos.x);
+    if (dc <= STICKY.keep && (!near || near === cur || Math.abs(near.pos.x - f.pos.x) + STICKY.margin > dc)) return cur;
+  }
+  return near;
+}
+
 /** Advance exactly one 60 Hz tick. Deterministic: same inputs in = same world out. */
 export function stepWorld(w: World, intents: readonly Intent[]): void {
   w.events = [];
   const fs = w.fighters;
   // Everyone picks their target from start-of-tick positions, so step order gives no advantage.
-  const foes = fs.map((f) => nearestEnemy(f, fs));
+  const foes = fs.map((f) => (w.rules.stickyFacing ? stickyTarget(f, fs) : nearestEnemy(f, fs)));
+  if (w.rules.stickyFacing) fs.forEach((f, i) => { f.target = foes[i]?.id ?? -1; });
+  // An enemy behind you in range (Sidestep + Back turns round to face them).
+  const behind = fs.map((f) => fs.some((o) => o.team !== f.team && isAlive(o) && (o.pos.x - f.pos.x) * f.facing < 0 && Math.abs(o.pos.x - f.pos.x) <= ENGAGE_RANGE));
   // Pick-ups: a disarmed, idle fighter standing over a dropped weapon who presses catch bends to grab it.
   fs.forEach((f, i) => {
     const it = intents[i] ?? NO_INTENT;
@@ -92,7 +119,7 @@ export function stepWorld(w: World, intents: readonly Intent[]): void {
     }
   }
   const stanceBefore = fs.map((f) => f.stance);
-  fs.forEach((f, i) => stepFighter(f, intents[i] ?? NO_INTENT, w.tick, foes[i] ?? null, w.rules));
+  fs.forEach((f, i) => stepFighter(f, intents[i] ?? NO_INTENT, w.tick, foes[i] ?? null, w.rules, behind[i]));
   const flicked = fs.map((f, i) => f.state.t === 'idle' && f.stance !== stanceBefore[i]);
   const flicks: { by: Fighter; on: Fighter }[] = [];
   for (const [a, b] of touching) {

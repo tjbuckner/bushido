@@ -349,7 +349,7 @@ export class Bot {
     }
     // Fire queued actions as fresh presses (a button held from last tick wouldn't register).
     if (this.queued && canAct) {
-      if (this.queued === 'dodge') { if (!this.last.dodge) { out.dodge = true; this.queued = null; } }
+      if (this.queued === 'dodge') { if (!this.last.dodge) { out.dodge = true; out.moveX = 0; this.queued = null; } }   // stick released: held forward/back would roll or turn
       else if (this.queued === 'throw') {
         // Wait until we're in the chosen stance, then Catch + Back.
         if (me.stance === this.wantStance && me.stanceT === 0 && !this.last.catch) { out.catch = true; out.moveX = -me.facing; out.moveY = 0; this.queued = null; }

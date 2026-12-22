@@ -1,3 +1,4 @@
+import { FISTS } from './data/fists';
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
 import { isCharged, legsOut, zoneDisabled } from './fighter';
@@ -119,7 +120,7 @@ export type SimEvent =
   | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3; blunt?: boolean; thrown?: 'side' | 'main'; damage?: number }   // damage: HP lost (HP mode)
   | { type: 'clash'; a: number; b: number; perfect: boolean; by?: number; at: Vec3; block?: boolean; charged?: number }  // block: a = attacker, b = guard; charged: a full charge won it
   | { type: 'evade'; attacker: number; defender: number; at: Vec3 }                       // a perfect dodge
-  | { type: 'catch'; catcher: number; attacker: number; critical: boolean; at: Vec3 }     // a caught cut
+  | { type: 'catch'; catcher: number; attacker: number; critical: boolean; at: Vec3; bare?: boolean }     // a caught cut (bare: caught in bare hands, the sword changes hands)
   | { type: 'shove'; shover: number; target: number; at: Vec3 }                           // a knockdown
   | { type: 'kick'; kicker: number; target: number; at: Vec3; caught?: boolean }          // dive kick: knockdown, or caught (the kicker goes down)
   | { type: 'disarm'; fighter: number; at: Vec3; flick?: number }                         // weapon knocked out of the hand (flick: by that fighter's stance flick)
@@ -355,6 +356,19 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
   for (const h of hits) applyHit(h, events, rules);
   for (const { att, def, h } of caught) {
     if (def.state.t !== 'catch' || att.state.t === 'dead') continue;     // the catcher was cut down this tick
+    // Bare hands (Ruleset.barehandCatch): shiraha-dori. The blade is caught between the palms and
+    // wrenched away: the catcher takes the attacker's sword, the attacker staggers empty-handed.
+    if (def.disarmed && rules.barehandCatch) {
+      events.push({ type: 'catch', catcher: def.id, attacker: att.id, critical: false, at: h.at, bare: true });
+      def.weapon = att.weapon; def.disarmed = false;
+      att.weapon = FISTS; att.disarmed = true;
+      att.state = { t: 'stagger', frame: 0, duration: CATCH.deflectStagger };
+      knock(att, def, KNOCK.deflect, rules);
+      def.state = { t: 'idle' };
+      att.hitstop = Math.max(att.hitstop, HITSTOP.perfect);
+      def.hitstop = Math.max(def.hitstop, HITSTOP.perfect);
+      continue;
+    }
     const critical = def.state.frame - CATCH.startup < CATCH.critical;
     events.push({ type: 'catch', catcher: def.id, attacker: att.id, critical, at: h.at });
     if (critical && rules.hpMode && att.hp > HP.riposte) {

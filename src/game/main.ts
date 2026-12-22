@@ -1264,6 +1264,7 @@ function afterTick(m: Match): void {
       if (e.type === 'evade') hud.callout(e.defender, 'PERFECT DODGE', '見切り · the attacker is frozen', '#2a6fb0');
       else if (e.type === 'clash' && e.perfect && e.by !== undefined) hud.callout(e.by, 'PERFECT DEFENSE', 'opposite cut, same stance', '#c8902a');
       else if (e.type === 'clash' && e.block) hud.callout(e.b, 'GUARD', '', '#5a5a5a', 0.8);
+      else if (e.type === 'catch' && e.bare) hud.callout(e.catcher, 'SHIRAHA-DORI', '真剣白刃取り · the blade changes hands', '#c8902a');
       else if (e.type === 'catch') hud.callout(e.catcher, e.critical ? 'RIPOSTE' : 'DEFLECT', e.critical ? 'caught at the last instant' : 'too early to counter', e.critical ? '#b8202a' : '#2a8a6a');
       else if (e.type === 'shove') hud.callout(e.shover, 'KNOCKDOWN', 'shove beats catch', '#7a4a20');
       else if (e.type === 'kick') hud.callout(e.caught ? e.target : e.kicker, e.caught ? 'LEG CATCH' : 'DIVE KICK', e.caught ? 'caught and thrown down' : 'knocked down', '#7a4a20');

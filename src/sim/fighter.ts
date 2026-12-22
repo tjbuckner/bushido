@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import {
-  BACKSTEP, CATCH, CHARGE, HP, KICK, KNOCK, SLIDE, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
+  BACKSTEP, ROLL, TURN, CATCH, CHARGE, HP, KICK, KNOCK, SLIDE, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
 import type { Ruleset } from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, ThrowDef, Vec3, WeaponDef, Zone } from './types';
@@ -13,7 +13,7 @@ export type FState =
   // startTick: world tick the swing began. Used to decide who attacked first in a clash.
   // hasHit: the swing is spent. cut: "defenderId:zone" already struck by a swing that kept going.
   | { t: 'attack'; move: MoveDef; frame: number; startTick: number; hasHit: boolean; cut?: string[]; charge?: number; held?: boolean }
-  | { t: 'dodge'; frame: number; evaded?: boolean }   // evaded: a perfect dodge (no recovery)
+  | { t: 'dodge'; frame: number; evaded?: boolean; roll?: boolean }   // evaded: a perfect dodge (no recovery); roll: rolling past (Ruleset.rollPast)
   | { t: 'stagger'; frame: number; duration: number; down?: boolean }   // down: knocked down by a shove
   | { t: 'catch'; frame: number; stance: Stance }    // a hold, live at that stance's height
   | { t: 'shove'; frame: number; landed?: boolean }   // landed: it has knocked someone down (lands once)
@@ -24,7 +24,7 @@ export type FState =
   | { t: 'slide'; frame: number }                   // sprint + Down: under high cuts, ends crouched
   | { t: 'dead' };
 
-type Action = 'normal' | 'reverse' | 'jump' | 'dodge' | 'catch' | 'shove' | 'throw' | 'kick';
+type Action = 'normal' | 'reverse' | 'jump' | 'dodge' | 'catch' | 'shove' | 'throw' | 'kick' | 'roll' | 'turn';
 
 export interface Fighter {
   id: number;
@@ -34,6 +34,7 @@ export interface Fighter {
   pos: Vec3;
   vy: number;                          // vertical velocity, m/s
   facing: 1 | -1;                      // +1 = facing +x (screen right)
+  target: number;                      // id of the enemy you're facing (sticky facing), -1 none, -2 just turned: take the nearest ahead
   stance: Stance;
   stanceFrom: Stance;                  // the stance being left while stanceT > 0
   stanceDur: number;                   // length of the current stance change, frames
@@ -59,7 +60,7 @@ export function createFighter(id: number, team: number, weapon: WeaponDef, x: nu
   const wounds = {} as Record<Zone, number>;
   for (const zone of ZONES) wounds[zone] = 0;
   return {
-    id, team, weapon, sword: weapon, pos: v3(x, 0, 0), vy: 0, facing, stance: 'mid', stanceFrom: 'mid', stanceDur: 0, stanceT: 0, crouching: false,
+    id, team, weapon, sword: weapon, pos: v3(x, 0, 0), vy: 0, facing, target: -1, stance: 'mid', stanceFrom: 'mid', stanceDur: 0, stanceT: 0, crouching: false,
     state: { t: 'idle' }, wounds, hp: HP.max, disarmed: false, sidearm: !!weapon.sidearm, hitstop: 0, push: 0, sprint: false, lastFwd: -999, lastBack: -999, buffer: null,
     prev: NO_INTENT, lastBlade: null, lastClashBlade: null,
   };
@@ -127,8 +128,20 @@ function changeStance(f: Fighter, dir: 1 | -1, frames: number): void {
 }
 
 /** Try to perform a buffered action. Returns true if it happened (and the buffer is spent). */
-function tryAction(f: Fighter, a: Action, tick: number): boolean {
+function tryAction(f: Fighter, a: Action, tick: number, rules?: Ruleset, behind = false): boolean {
   switch (a) {
+    case 'turn':
+      if (!behind) return tryAction(f, 'dodge', tick, rules);  // nobody behind you: an ordinary sidestep
+      if (!grounded(f)) return false;
+      f.facing = f.facing > 0 ? -1 : 1;
+      f.target = -2;                                       // the world picks the nearest enemy ahead next tick
+      f.stanceFrom = f.stance; f.stanceT = TURN.lock; f.stanceDur = TURN.lock;
+      return true;
+    case 'roll':
+      if (!grounded(f) || legsOut(f) > 0) return false;   // a roll needs both legs
+      f.crouching = false;
+      f.state = { t: 'dodge', frame: 0, roll: true };
+      return true;
     case 'normal': case 'reverse':
       if (f.stanceT > 0) return false;                    // still changing stance (buffered meanwhile)
       return startAttack(f, a, tick);
@@ -138,7 +151,7 @@ function tryAction(f: Fighter, a: Action, tick: number): boolean {
       f.state = { t: 'dodge', frame: 0 };
       return true;
     case 'catch':
-      if (!grounded(f) || f.disarmed || f.stanceT > 0) return false;   // bare hands can't catch a blade (pick-ups: world.ts)
+      if (!grounded(f) || (f.disarmed && !rules?.barehandCatch) || f.stanceT > 0) return false;   // bare hands catch only with Ruleset.barehandCatch (pick-ups: world.ts)
       f.crouching = false;
       f.state = { t: 'catch', frame: 0, stance: f.stance };
       return true;
@@ -172,7 +185,7 @@ function tryAction(f: Fighter, a: Action, tick: number): boolean {
  * Advance one fighter one tick. `foe` is the nearest living enemy as of the start of the tick
  * (the world computes it for everyone before anyone moves, so step order doesn't matter).
  */
-export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fighter | null, rules?: Ruleset): void {
+export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fighter | null, rules?: Ruleset, behind = false): void {
   const prev = f.prev;
   f.prev = intent;
 
@@ -184,7 +197,7 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
     : intent.attackReverse && !prev.attackReverse ? 'reverse'
     : intent.catch && !prev.catch && rules?.throws && intent.moveX * f.facing < -0.5 ? 'throw'
     : intent.catch && !prev.catch && rules?.catches ? (intent.moveX * f.facing > 0.5 ? 'shove' : 'catch')
-    : intent.dodge && !prev.dodge ? 'dodge'
+    : intent.dodge && !prev.dodge ? (rules?.rollPast && intent.moveX * f.facing > 0.5 ? 'roll' : rules?.stickyFacing && intent.moveX * f.facing < -0.5 ? 'turn' : 'dodge')
     : intent.jump && !prev.jump ? 'jump' : null;
   if (pressed) f.buffer = { action: pressed, ttl: INPUT_BUFFER_FRAMES };
 
@@ -226,7 +239,7 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
       const speed = f.sprint ? Math.max(moveSpeed(f, engaged), f.weapon.runSpeed * SPRINT.speedMul) : moveSpeed(f, engaged);
       f.pos.x += mx * speed / TICK_RATE;
 
-      if (f.buffer && tryAction(f, f.buffer.action, tick)) f.buffer = null;
+      if (f.buffer && tryAction(f, f.buffer.action, tick, rules, behind)) f.buffer = null;
       break;
     }
     case 'attack': {
@@ -249,6 +262,8 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
       s.frame += 1;
       const u = s.frame / DODGE_FRAMES;
       f.pos.z = u < 1 ? DODGE_DEPTH * 4 * u * (1 - u) : 0;   // parabola out and back: no trig in the sim
+      // Roll: along your facing too, fastest at the deepest point (6u(1-u) sums to 1 over the sidestep).
+      if (s.roll && s.frame <= DODGE_FRAMES) f.pos.x += f.facing * ROLL.dist * 6 * u * (1 - u) / DODGE_FRAMES;
       // Back on the line, then a short recovery (skipped after a perfect dodge).
       if (s.frame >= DODGE_FRAMES + (s.evaded ? 0 : rules?.dodgeRecovery ?? 0)) { f.pos.z = 0; f.state = { t: 'idle' }; }
       break;

@@ -110,8 +110,17 @@ export interface Ruleset {
   /** HP-bar mode: hits cost hit points (HP) instead of a head or body wound killing outright; a kill
    *  is HP reaching 0. Limb wounds still cripple. Off = Bushido Blade (one good cut kills). */
   hpMode: boolean;
+  /** With several enemies around: keep facing your target until it dies, leaves range, or another
+   *  enemy is clearly closer (STICKY.margin), instead of flipping to whoever is nearest. Sidestep +
+   *  Back turns round to an enemy behind you (a short TURN.lock before you can cut). */
+  stickyFacing?: boolean;
+  /** Sidestep + Forward rolls along the back line (ROLL.dist), past an enemy in your way. */
+  rollPast?: boolean;
+  /** Bare hands can catch a blade (shiraha-dori): a catch at the cut's height while unarmed takes the
+   *  attacker's sword; they're left empty-handed and staggered. */
+  barehandCatch?: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false, stickyFacing: true, rollPast: true, barehandCatch: true };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short
@@ -135,6 +144,13 @@ export const SPRINT = { window: 14, speedMul: 0.85 } as const;   // speedMul x t
 /** Back-step: double-tap back while engaged. A quick hop `dist` m away over `move` frames (fastest
  *  at the start), then `recovery` frames before you can act. Gets you out of range of a lunge. */
 export const BACKSTEP = { dist: 1.0, move: 12, recovery: 8 } as const;
+/** Sticky facing (Ruleset.stickyFacing): switch targets only for an enemy `margin` m closer; keep one
+ *  until it's `keep` m away. */
+export const STICKY = { margin: 0.8, keep: 4.0 } as const;
+/** Sidestep + Back with an enemy behind you: turn round, then `lock` frames before you can cut or catch. */
+export const TURN = { lock: 10 } as const;
+/** Roll past (Ruleset.rollPast): `dist` m along your facing over the sidestep (fastest in the middle). */
+export const ROLL = { dist: 2.4 } as const;
 
 /** Thrown blades leave the hand at the thrower's stance height: head, chest, belt (throws.ts). */
 export const THROW_HEIGHT = { high: 1.6, mid: 1.25, low: 0.9 } as const;   // low = the belt: at the knees it would pass between the legs
