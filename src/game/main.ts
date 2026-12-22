@@ -71,6 +71,7 @@ import { BUILD_ID } from '../net/link';
 import { installCrashScreen } from './crash';
 import { Cameo } from '../render/cameo';
 import { Severed } from '../render/sever';
+import { barkSecs, pickBark } from './barks';
 
 // ------------------------------------------------------------------------------------------
 // Scene
@@ -1176,6 +1177,22 @@ let camLookY = 1.0;
 const ZONE_HIT: Record<Zone, string> = { head: 'HEAD CUT', torso: 'BODY CUT', armL: 'ARM CUT', armR: 'SWORD ARM CUT', legL: 'LEG CUT', legR: 'LEG CUT' };
 
 /** Called after every sim tick: turn sim events and state changes into effects. */
+/** Victory line subtitle (barks.ts), film style at the bottom of the frame. */
+const barkEl = document.createElement('div');
+barkEl.className = 'bark ui-float';
+Object.assign(barkEl.style, { position: 'fixed', left: '50%', bottom: '13%', transform: 'translateX(-50%)', zIndex: '6', display: 'none', pointerEvents: 'none',
+  maxWidth: '80vw', textAlign: 'center', font: "bold 22px/1.3 'Trebuchet MS', sans-serif", color: '#fff8e4', letterSpacing: '1px',
+  textShadow: '2px 2px 0 #000, -2px 2px 0 #000, 2px -2px 0 #000, -2px -2px 0 #000' });
+document.body.appendChild(barkEl);
+let barkShown = '', barkOwner = -1;
+function showBark(text: string | null, who = ''): void {
+  const key = text ? `${who}|${text}` : '';
+  if (key === barkShown) return;
+  barkShown = key;
+  barkEl.style.display = text ? 'block' : 'none';
+  if (text) barkEl.innerHTML = `<small style="display:block;font-size:12px;letter-spacing:3px;color:#d0101a">${who}</small>\u201c${text}\u201d`;
+}
+
 /** Per match: each fighter's state on the previous tick ('windup' / 'active' / 'recovery' for attacks). */
 const lastStates = new WeakMap<Match, string[]>();
 function afterTick(m: Match): void {
@@ -1778,8 +1795,13 @@ engine.runRenderLoop(() => {
       const won = m.structure === 'tug' ? m.phase === 'over' && m.matchWinner === i
         : m.phase !== 'fight' && m.phase !== 'intro' && m.log.length > 0 && m.log[m.log.length - 1]!.winner === i && f.state.t !== 'dead';
       // The face: a pre-fight line from one fighter after the bow, a victory shout, otherwise state + reactions.
+      // A victory line on some wins (every match win): subtitled, and the mouth moves for as long as it's up.
+      const bark = won ? pickBark(p.look.id, m.seed, m.round, m.phase === 'over' || (m.sides[f.team]?.wins ?? 0) >= m.firstTo) : null;
+      const barkEnd = bark ? 0.35 + barkSecs(bark) : 1.7;
+      if (won && bark && v.winT > 0.35 && v.winT < barkEnd && !menuOpen) { showBark(bark, p.look.name.replace(/^The /, '').toUpperCase()); barkOwner = i; }
+      else if (barkOwner === i) { showBark(null); barkOwner = -1; }
       const talking = (m.phase === 'intro' && i === m.round % 2 && m.phaseTick > INTRO.bow + 4 && m.phaseTick < INTRO.bow + 50)
-        || (won && v.winT > 0.35 && v.winT < 1.7);
+        || (won && v.winT > 0.35 && v.winT < barkEnd);
       p.setFace(v.face.update(f, dt * ts, talking));
       if (won && m.timeScale === 1) {
         if (v.winT < 2.15 && v.winT + dt >= 2.15 && p.look.weapon.id === 'katana') play('sheathe', { volume: 0.8 });   // noto: the slide begins
@@ -2013,6 +2035,7 @@ engine.runRenderLoop(() => {
   drawThrown(m);
   drawPickLabels(m);
   drawStanceMarkers(m);
+  if (!m || (menuOpen && mode !== 'demo')) { showBark(null); barkOwner = -1; }
   if (m?.phase === 'intro' && flyers.length) clearFlyers();     // new round: tidy the floor
   updateFlyers(dt * (m?.timeScale ?? 1));
   hideOccluders();

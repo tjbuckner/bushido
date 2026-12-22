@@ -109,7 +109,7 @@ export class Match {
    *  next in line and joins the back; first player to firstTo wins takes the match. */
   king: { seat: number[]; line: number[]; wins: number[] } | null = null;
 
-  constructor(readonly sides: Side[], readonly firstTo = 5, private seed = 1, readonly rules: Ruleset = DEFAULT_RULES,
+  constructor(readonly sides: Side[], readonly firstTo = 5, public seed = 1, readonly rules: Ruleset = DEFAULT_RULES,
     readonly structure: Structure = 'duel', readonly stage = 'dojo', readonly teamSize = 1, readonly queue = 0) {
     this.resetKing();
     this.nextRound();
