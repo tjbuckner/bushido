@@ -17,6 +17,7 @@ import { Ragdoll } from '../render/ragdoll';
 import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
 import { lockFeet, newFootLock, type FootLock } from '../render/footlock';
 import { applyFlinch, type Flinch } from '../render/flinch';
+import { applyBounce, type Bounce } from '../render/bounce';
 import { PICKUP } from '../sim/rules';
 import type { Zone } from '../sim/types';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
@@ -178,6 +179,7 @@ interface View {
   feet: FootLock;                         // planted feet stay put (footlock.ts)
   look: Vector3 | null;                   // where the head looks (world, smoothed)
   flinch: Flinch | null;                  // procedural hit reaction (flinch.ts)
+  bounce: Bounce | null;                  // clash bounce (bounce.ts)
 }
 let views: View[] = [];
 
@@ -207,7 +209,7 @@ function buildViews(m: Match): void {
       puppet: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), hitboxes: new HitboxOverlay(scene),
       ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
-      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null,
+      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null,
     };
   });
 }
@@ -740,6 +742,21 @@ function afterTick(m: Match): void {
       else if (e.type === 'hit' && !e.fatal && !e.blunt) hud.callout(e.attacker, ZONE_HIT[e.zone], e.clean ? 'clean' : 'shallow', '#6a2a2a', 0.9);
     }
     if (e.type === 'hit' && !e.blunt) views[w.fighters.findIndex((f) => f.id === e.defender)]?.puppet.flashZone(e.zone);   // the cut limb flashes red
+    if (e.type === 'clash') {
+      // Blades meet: bind (same tick), or the clash's loser is flung open and the winner kicks back.
+      const sameTick = !e.block && !e.perfect && e.by === undefined && (() => {
+        const sa = w.fighters[e.a]!.state, sb = w.fighters[e.b]!.state;
+        return sa.t === 'stagger' && sb.t === 'stagger' && sa.duration === w.fighters[e.a]!.weapon.recoilFrames && sb.duration === w.fighters[e.b]!.weapon.recoilFrames;
+      })();
+      for (const id of [e.a, e.b]) {
+        const f = w.fighters[id]!, v = views[id];
+        if (!v) continue;
+        const st = f.state;
+        const lost = st.t === 'stagger' && st.duration === f.weapon.staggerFrames && st.duration !== f.weapon.recoilFrames;
+        const role: Bounce['role'] = e.block ? (id === e.a ? 'lose' : 'win') : sameTick ? 'bind' : lost ? 'lose' : 'win';
+        v.bounce = { t: 0, role, contact: { x: 0, y: e.at.y - f.pos.y, z: (e.at.x - f.pos.x) * f.facing } };
+      }
+    }
     if (e.type === 'hit' && !e.fatal) {
       // The part that was hit jerks away from the blow (punches too).
       const vd = views[e.defender], att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
@@ -1120,7 +1137,8 @@ engine.runRenderLoop(() => {
         // which has its own footwork, or in the air).
         const planted = !intro && !v.holdPose && f.pos.y <= 0 && v.walkAmt < 0.1 && v.runAmt < 0.1;
         if (v.flinch) { v.flinch.t += dt * ts; if (v.flinch.t > 0.5) v.flinch = null; }
-        const reacted = applyFlinch(pose, v.flinch);
+        if (v.bounce) { v.bounce.t += dt * ts; if (v.bounce.t > 0.6) v.bounce = null; }
+        const reacted = applyBounce(applyFlinch(pose, v.flinch), v.bounce);
         p.setJoints(lockFeet(v.feet, { ...reacted, footL: { ...reacted.footL }, footR: { ...reacted.footR }, kneeL: { ...reacted.kneeL }, kneeR: { ...reacted.kneeR } },
           p.root.position.x, f.facing, dt * ts, planted));
       }
