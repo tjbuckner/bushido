@@ -4,7 +4,9 @@ import { Wipe } from './wipe';
 import { Ray } from '@babylonjs/core/Culling/ray';
 import type { AbstractMesh } from '@babylonjs/core';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { KillCallout } from './killcam';
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Mesh } from '@babylonjs/core';
 import { InputManager, P1_KEYS, P2_KEYS } from '../input/input';
 import { bowPose, idlePose, victoryPose, walkPose, STRIDE } from '../render/anim';
@@ -398,10 +400,25 @@ function ping(i: number, strength: number): void {
   rings.push({ mesh: ring, t: 0 });
 }
 
+/** Kill cam: the killing blow's world point, and the callout pointing at it. */
+const killCall = new KillCallout(document.body);
+let killShot: { at: Vector3; fade: number; bone: TransformNode | null; local: Vector3 | null } | null = null;
+let camLookY = 1.0;
+
 /** Called after every sim tick: turn sim events and state changes into effects. */
 function afterTick(m: Match): void {
   const w = m.world;
+  const riposte = w.events.some((e) => e.type === 'catch' && e.critical);
   for (const e of w.events) {
+    if (e.type === 'hit' && e.fatal && m.structure === 'duel' && mode !== 'demo' && !killShot) {
+      const att = w.fighters[e.attacker]!;
+      // Pin the wound to the victim's body part so the marker follows them as they fall.
+      const at = new Vector3(e.at.x, e.at.y, e.at.z);
+      const boneName = ({ head: 'head', torso: 'torso', armL: 'foreArmL', armR: 'foreArmR', legL: 'thighL', legR: 'thighR' } as const)[e.zone];
+      const bone = (views[e.defender]?.puppet.bones as Record<string, TransformNode> | undefined)?.[boneName] ?? null;
+      killShot = { at, fade: 0, bone, local: null };      // pinned on the next rendered frame (bones posed)
+      killCall.show({ zone: e.zone, clean: e.clean, riposte, move: att.state.t === 'attack' ? att.state.move : undefined });
+    }
     const at = new Vector3(e.at.x, e.at.y, e.at.z);
     if (e.type === 'hit') {
       const att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
@@ -752,7 +769,12 @@ engine.runRenderLoop(() => {
     const dist = Math.max(...xs) - Math.min(...xs);
     let z = -Math.max(3.8, dist * 0.85 + 2.8), y = 1.3 + dist * 0.04;
     const victim = fs.find((f) => f.state.t === 'dead');
-    if (m.phase === 'outcome' && victim && m.timeScale < 1) { midX = victim.pos.x; z = -2.9; y = 1.15; }
+    let lookY = 1.0;
+    if (m.phase === 'outcome' && killShot && m.timeScale < 1) {
+      // Kill cam: close in on the wound itself.
+      midX = killShot.at.x; z = killShot.at.z - 2.3; y = killShot.at.y + 0.1; lookY = killShot.at.y;
+    } else if (m.phase === 'outcome' && victim && m.timeScale < 1) { midX = victim.pos.x; z = -2.9; y = 1.15; }
+    camLookY += (lookY - camLookY) * (1 - Math.exp(-dt * 5));
     const k = 1 - Math.exp(-dt * 5);
     camPos.x += (midX - camPos.x) * k; camPos.y += (y - camPos.y) * k; camPos.z += (z - camPos.z) * k;
     camTarget.x += (midX - camTarget.x) * k;
@@ -766,7 +788,24 @@ engine.runRenderLoop(() => {
   const sx = (Math.random() - 0.5) * shake, sy = (Math.random() - 0.5) * shake;
   camera.position.set(camPos.x + sx, camPos.y + sy, camPos.z);
   if (mode === 'demo') camera.setTarget(new Vector3(camTarget.x + sx * 0.5, camTarget.y + sy * 0.5, camTarget.z));
-  else camera.setTarget(new Vector3(camTarget.x + sx * 0.5, 1.0 + sy * 0.5, 0));
+  else camera.setTarget(new Vector3(camTarget.x + sx * 0.5, camLookY + sy * 0.5, 0));
+
+  // Kill callout: follows the wound on screen through the slow motion, then fades.
+  if (killShot && m && m.phase === 'outcome' && !menuOpen) {
+    if (m.timeScale === 1) killShot.fade += dt;
+    const a = 1 - killShot.fade / 0.6;
+    const cv = engine.getRenderingCanvas()!;
+    if (killShot.bone) {
+      const mtx = killShot.bone.computeWorldMatrix(true);
+      if (!killShot.local) killShot.local = Vector3.TransformCoordinates(killShot.at, mtx.clone().invert());
+      else killShot.at = Vector3.TransformCoordinates(killShot.local, mtx);
+    }
+    const p = Vector3.Project(killShot.at, Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(cv.clientWidth, cv.clientHeight));
+    if (a > 0 && Number.isFinite(p.x) && Number.isFinite(p.y)) killCall.update(p.x, p.y, a); else if (a <= 0) killCall.hide();
+  } else {
+    killCall.hide();
+    if (!m || m.phase !== 'outcome') killShot = null;
+  }
 
   // Countdown clicks and the start call (from the match's deterministic intro ticks).
   if (m && mode !== 'demo') {
