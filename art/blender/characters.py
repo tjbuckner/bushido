@@ -136,7 +136,7 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
         # behind the arm) and a hem slanted lower at the back, never a straight-sided bell.
         # Narrow where it leaves the vest's shoulder, widening to the hem: a trapezoid, not a puff.
         up.loft([ring(-0.07, 0.02, 0.02, sc), ring(-0.05, 0.042, 0.046, sc), ring(-0.02, 0.05, 0.06, sc),
-                 ring(0.06, 0.072, 0.094, sc, cz=-0.008), ring(0.30, 0.1, 0.145, sc, cz=-0.03, drop=0.018)],
+                 ring(0.06, 0.066, 0.082, sc, cz=-0.006), ring(0.30, 0.082, 0.106, sc, cz=-0.016, drop=0.012)],
                 sides=8, uv_rect=sleeve_uv, uv_by_t=True)
     else:
         up.loft([ring(-0.07, 0.02, 0.02, sc), ring(-0.05, 0.06, 0.06, sc), ring(-0.01, 0.08, 0.085, sc),
@@ -145,10 +145,12 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
     fo = Part('foreArm' + name_suffix)
     if wide and short:   # three-quarter sleeve: ends a hand's width past the elbow, opening wide
         cc = (1.0, 1.0, 1.0) if cuff_uv else sleeve
-        fo.loft([ring(-0.02, 0.1, 0.145, cc, cz=-0.03, drop=0.018), ring(0.14, 0.106, 0.156, cc, cz=-0.038, drop=0.04),
-                 ring(0.152, 0.097, 0.144, shade(cc, 0.62), cz=-0.036, drop=0.045)], sides=8, cap_end=False,
+        # Slimmer than the mockup's A-pose bell: in a guard the arms come together in front of the
+        # chest, and a wide opening would cut through the vest and show its inside as a disc.
+        fo.loft([ring(-0.02, 0.082, 0.106, cc, cz=-0.016, drop=0.012), ring(0.14, 0.086, 0.112, cc, cz=-0.02, drop=0.026),
+                 ring(0.152, 0.079, 0.103, shade(cc, 0.62), cz=-0.019, drop=0.03)], sides=8, cap_end=False,
                 uv_rect=cuff_uv, uv_by_t=bool(cuff_uv))
-        fo.loft([ring(0.147, 0.078, 0.115, sleeve_inner, cz=-0.032, drop=0.04), ring(0.154, 0.034, 0.034, sleeve_inner)],
+        fo.loft([ring(0.147, 0.064, 0.084, sleeve_inner, cz=-0.017, drop=0.028), ring(0.154, 0.034, 0.034, sleeve_inner)],
                 sides=8, cap_start=False, cap_end=False)
     elif wide:   # the sleeve continues past the elbow and opens wide; the bare forearm comes out of it
         fo.loft([ring(-0.02, 0.085, 0.15, sleeve, cz=-0.03), ring(0.08, 0.08, 0.13, sleeve, cz=-0.02),

@@ -111,10 +111,10 @@ export function solvePose(p: Pose, offHand: number): Joints {
   const head = add(neck, v3(0, 0.17, p.lean * 0.3));
   const shoulderR = add(neck, v3(LIMB.shoulder, -0.07, 0));
   const shoulderL = add(neck, v3(-LIMB.shoulder, -0.07, 0));
-  const armR = solveJoint(shoulderR, p.handR, LIMB.upperArm, LIMB.foreArm, v3(0.6, -1, -0.3));
+  const armR = solveJoint(shoulderR, p.handR, LIMB.upperArm, LIMB.foreArm, v3(0.8, -1, 0.15));
   const dir = norm(p.dir);
   const targetL = p.handL ?? sub(armR.end, scale(dir, offHand));
-  const armL = solveJoint(shoulderL, targetL, LIMB.upperArm, LIMB.foreArm, v3(-0.6, -1, -0.3));
+  const armL = solveJoint(shoulderL, targetL, LIMB.upperArm, LIMB.foreArm, v3(-1.3, -1, 0.1));
   const hipR = add(p.hips, v3(LIMB.hip, -0.04, 0));
   const hipL = add(p.hips, v3(-LIMB.hip, -0.04, 0));
   const legR = solveJoint(hipR, p.footR, LIMB.thigh, LIMB.shin, v3(0.1, 0, 1));

@@ -16,7 +16,8 @@
     "models": "tsx scripts/models.ts",
     "lookdev": "tsx scripts/lookdev.ts",
     "check": "tsc --noEmit && tsx tests/smoke.ts && tsx tests/bots.ts && tsx tests/match.ts && tsx tests/rollback.ts",
-    "compare": "tsx scripts/compare.ts"
+    "compare": "tsx scripts/compare.ts",
+    "poses": "tsx scripts/poses.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

@@ -38,8 +38,8 @@ export const KATANA: WeaponDef = {
   offHand: 0.13,
   guard: {
     high: { hand: v3(0.05, 1.72, 0.2), dir: v3(0, 0.85, -0.45) },   // jodan: raised overhead
-    mid:  { hand: v3(0.05, 1.1, 0.32), dir: v3(0, 0.45, 1) },       // chudan: tip at the throat
-    low:  { hand: v3(0.05, 0.98, 0.3), dir: v3(0, -0.5, 1) },       // gedan: tip toward the knees
+    mid:  { hand: v3(0.05, 1.1, 0.38), dir: v3(0, 0.45, 1) },       // chudan: tip at the throat, left fist a fist in front of the navel
+    low:  { hand: v3(0.05, 0.98, 0.36), dir: v3(0, -0.5, 1) },      // gedan: tip toward the knees
   },
   bladeStart: 0.04,
   bladeLength: BLADE_LEN,

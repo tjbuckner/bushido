@@ -1,5 +1,6 @@
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
 import { ShowcaseCamera } from './showcase';
+import { Wipe } from './wipe';
 import { Ray } from '@babylonjs/core/Culling/ray';
 import type { AbstractMesh } from '@babylonjs/core';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
@@ -39,6 +40,7 @@ import { Match } from './match';
 
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const S = createScene(canvas, '#141216');
+const wipe = new Wipe(canvas);      // Kurosawa wipe for every scene change
 const { engine, scene } = S;
 const camera = new FreeCamera('cam', new Vector3(0, 1.4, -5), scene);
 camera.minZ = 0.05;
@@ -559,9 +561,8 @@ engine.runRenderLoop(() => {
       if (match !== m) break;                          // left the match mid-loop
       if (m.round !== lastRound) {                     // new round or rematch: clean the floor, reset views
         lastRound = m.round;
-        effects.clear();
-        if (mode === 'demo') { start('demo'); break; }    // demo: new fighters and stage after every kill
-        buildViews(m);
+        if (mode === 'demo') { wipe.start(() => start('demo')); break; }   // demo: new fighters and stage after every kill
+        wipe.start(() => { effects.clear(); buildViews(m); });
       }
       if (stepOnce) { stepOnce = false; acc = 0; break; }
     }
@@ -662,6 +663,8 @@ engine.runRenderLoop(() => {
   hideOccluders();
   if (m && !menuOpen && mode !== 'demo') hud.update(m, blindOn() ? 'blind: you see your opponent only when they make a sound' : '');
   scene.render();
+  wipe.capture();
+  wipe.update(dt);
 });
 
 // Debug-friendly deep links: ?mode=botbot&a=5&b=9&speed=2&hitboxes=1
