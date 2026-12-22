@@ -39,6 +39,7 @@ export interface PromptPlayer {
   catches: boolean;      // rules.catches
   throws?: boolean;      // rules.throws
   nearDrop: boolean;     // disarmed and standing over a dropped weapon
+  bareCatch?: boolean;   // rules.barehandCatch: bare hands can catch a blade
 }
 
 function verbs(p: PromptPlayer): Record<Btn, Label> {
@@ -55,7 +56,7 @@ function verbs(p: PromptPlayer): Record<Btn, Label> {
     tri: cut('reverse'),
     ci: { text: 'Sidestep' },
     x: { text: 'Jump' },
-    l1: p.nearDrop ? { text: 'Pick up' } : back && p.throws && !f.disarmed && thrown ? { text: `Throw ${thrown.name.toLowerCase()}` } : !p.catches ? null : fwd ? { text: 'Shove' } : f.disarmed ? null : { text: `Catch ${f.stance}` },
+    l1: p.nearDrop ? { text: 'Pick up' } : back && p.throws && !f.disarmed && thrown ? { text: `Throw ${thrown.name.toLowerCase()}` } : !p.catches ? null : fwd ? { text: 'Shove' } : f.disarmed ? (p.bareCatch ? { text: `Blade catch ${f.stance}` } : null) : { text: `Catch ${f.stance}` },
   };
 }
 
@@ -95,7 +96,7 @@ export function stanceHtml(f: Fighter, color: string): string {
 export const PROMPTS_CSS = `
 .hud .prompt-wrap { position: absolute; bottom: 10px; width: 350px; height: 195px; }
 .hud .prompt-wrap { transform: scale(0.8); }
-.hud .prompt-wrap.right { right: 6px; transform-origin: bottom right; } .hud .prompt-wrap.left { left: 6px; transform-origin: bottom left; }
+.hud .prompt-wrap.right { right: 6px; transform-origin: bottom right; } .hud .prompt-wrap.left { left: 40px; transform-origin: bottom left; }   /* the catch label hangs left of its button */
 .hud .prompts { position: relative; width: 100%; height: 100%; transition: opacity 120ms; font-family: 'Trebuchet MS', sans-serif; }
 .hud .prompts.busy { opacity: 0.6; }
 .hud .prompts.over { opacity: 0.45; }

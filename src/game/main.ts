@@ -525,7 +525,7 @@ function iaiTick(st: IaiState, t: number): void {
 // their own materials stay untouched for the other modes).
 const SIL_COLOR = new Color3(0.035, 0.012, 0.018);
 function silhouette(p: Puppet, on: boolean): void {
-  for (const mesh of p.root.getChildMeshes()) {
+  for (const mesh of new Set([...p.root.getChildMeshes(), ...p.meshes])) {   // meshes: includes the ribbons (world space)
     if (mesh.metadata?.bladeLine) continue;
     mesh.renderOverlay = on; mesh.overlayColor = SIL_COLOR; mesh.overlayAlpha = on ? 1 : 0;
   }
@@ -1693,7 +1693,7 @@ function hudView(m: Match): HudView {
     // On the side of the screen your fighter is on (which flips only when you cross the opponent).
     const foe = m.world.fighters.find((o) => o.team !== fighter?.team);
     const side = fighter && foe && fighter.pos.x > foe.pos.x ? 'right' : 'left';
-    if (fighter) players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: shownIntents[slot] ?? NO_INTENT, catches: m.world.rules.catches, throws: m.world.rules.throws,
+    if (fighter) players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: shownIntents[slot] ?? NO_INTENT, catches: m.world.rules.catches, throws: m.world.rules.throws, bareCatch: !!m.world.rules.barehandCatch,
       nearDrop: fighter.disarmed && m.world.drops.some((d) => Math.abs(d.x - fighter.pos.x) <= PICKUP.reach) });
   };
   if (mode === 'local') { add(0, 0, 'left', P1_KEYS); add(1, 1, 'right', P2_KEYS); }
