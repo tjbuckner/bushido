@@ -251,8 +251,14 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
         # Under a robe the thigh wears the robe's cloth: a static skirt can't follow a wide stance, so a
         # thigh poking through reads as the robe's panel, not bare skin through the fabric.
         tcol = (1.0, 1.0, 1.0) if thigh_uv else (thigh_cloth or cloth)
-        th.loft([ring(-0.03, 0.08, 0.085, tcol), ring(0.15, 0.085, 0.09, tcol), ring(0.44, 0.06, 0.062, tcol)], sides=8,
-                uv_rect=thigh_uv, uv_by_t=bool(thigh_uv))
+        if thigh_cloth:
+            # Robe: the skirt below the hips is a panel on each thigh (like the hakama's legs), so it moves
+            # with the leg and the leg never pokes through; wide enough that the two panels overlap.
+            th.loft([ring(-0.05, 0.118, 0.122, tcol), ring(0.12, 0.124, 0.13, tcol), ring(0.30, 0.122, 0.13, tcol, cz=0.005),
+                     ring(0.38, 0.118, 0.126, shade(tcol, 0.72), cz=0.008)], sides=10, cap_end=False, uv_rect=thigh_uv, uv_by_t=bool(thigh_uv))
+        else:
+            th.loft([ring(-0.03, 0.08, 0.085, tcol), ring(0.15, 0.085, 0.09, tcol), ring(0.44, 0.06, 0.062, tcol)], sides=8,
+                    uv_rect=thigh_uv, uv_by_t=bool(thigh_uv))
         th_end = (0.06, 0.062)
         sh = Part('shin' + name_suffix)
         sh.loft([ring(-0.02, 0.058, 0.06, cloth), ring(0.12, 0.062, 0.07, cloth, cz=-0.01), ring(0.40, 0.04, 0.042, cloth),
@@ -389,9 +395,12 @@ def musashi(atlas, c):
     # Torso: kimono with a wide obi, a crossed collar, and the neck.
     t = Part('torso')
     kt = (1.0, 1.0, 1.0) if c.get('print') else kimono         # printed robe: the texture carries the colour (the obi stays dark)
+    top = [ring(0.42, 0.205, 0.114, kt), ring(0.48, 0.195, 0.102, kt, cz=-0.01), ring(0.53, 0.090, 0.075, kt, cz=-0.02)] if 'vest' in c else [
+        # No vest wings to make the shoulders: a broad, square shoulder line out to the sleeves, then in to the collar.
+        ring(0.42, 0.215, 0.12, kt), ring(0.50, 0.228, 0.112, kt, cz=-0.01), ring(0.56, 0.205, 0.10, kt, cz=-0.016),
+        ring(0.59, 0.12, 0.086, kt, cz=-0.02)]
     t.loft([ring(-0.02, 0.17, 0.13, kt), ring(0.03, 0.175, 0.135, obi), ring(0.13, 0.175, 0.135, obi),
-            ring(0.14, 0.175, 0.133, kt), ring(0.30, 0.200, 0.128, kt), ring(0.42, 0.205, 0.114, kt),
-            ring(0.48, 0.195, 0.102, kt, cz=-0.01), ring(0.53, 0.090, 0.075, kt, cz=-0.02)], sides=12,
+            ring(0.14, 0.175, 0.133, kt), ring(0.30, 0.200, 0.128, kt)] + top, sides=12,
            uv_rect=PATTERN_UV if c.get('print') else None, uv_by_t=bool(c.get('print')))   # inside the vest
     if 'vest' in c:
         # Vest texture in the atlas's top-right quarter (see lib.loft for how a rect wraps a loft).
@@ -491,6 +500,10 @@ def musashi(atlas, c):
     # the torso top, so 0.64 here is 8 cm under the head centre).
     t.loft([ring(0.50, 0.070, 0.078, skin, cz=-0.022), ring(0.60, 0.058, 0.060, skin, cz=-0.020),
             ring(0.67, 0.050, 0.052, skin, cz=-0.030)], sides=8)                # top tucked inside the jaw and hair
+    if 'vest' not in c:   # the robe's collar band standing round the neck, lower at the front (hides most of the neck)
+        cb = shade(kimono, 0.62)
+        t.loft([ring(0.575, 0.092, 0.092, cb, cz=-0.022, drop=0.06), ring(0.64, 0.074, 0.076, cb, cz=-0.026, drop=0.06)],
+               sides=10, cap_start=False, cap_end=False)
     # Crossed collar (left over right): an inner white collar and the kimono's dark edge band.
     for side, col, off in [] if 'vest' in c else ((1, collar, 0.0), (-1, collar, 0.0), (1, shade(kimono, 0.6), 0.03), (-1, shade(kimono, 0.6), 0.03)):
         pts = [(side * (0.055 + off), 0.53, 0.06), (side * (0.02 + off * 0.5), 0.40, 0.125), (-side * (0.05 - off), 0.17, 0.135)]
@@ -550,10 +563,9 @@ def musashi(atlas, c):
     elif style == 'robe':
         # Kimono skirt to below the knee; the front panels overlap in a line down the front.
         kc = (1.0, 1.0, 1.0) if c.get('print') else kimono
-        pv.loft([ring(0.06, 0.172, 0.132, kc), ring(-0.15, 0.19, 0.15, kc), ring(-0.34, 0.2, 0.16, kc),
-                 ring(-0.44, 0.2, 0.16, shade(kc, 0.7))], sides=12, cap_end=False, uv_rect=PATTERN_UV if c.get('print') else None,
-                uv_by_t=bool(c.get('print')))
-        pv.tube([(0.04, 0.05, 0.135), (0.07, -0.25, 0.155), (0.09, -0.43, 0.162)], 0.012, shade(kimono, 0.55), sides=4, flat=0.4)
+        # Only the hips: below them the robe is a panel on each thigh (leg_parts thigh_cloth), so it follows the legs.
+        pv.loft([ring(0.06, 0.172, 0.132, kc), ring(-0.10, 0.195, 0.15, kc), ring(-0.25, 0.212, 0.165, shade(kc, 0.85))],
+                sides=12, cap_end=False, uv_rect=PATTERN_UV if c.get('print') else None, uv_by_t=bool(c.get('print')))
     else:
         # Ragged short kimono: hem at mid-thigh with hanging tatters.
         pv.loft([ring(0.06, 0.172, 0.132, kimono), ring(-0.12, 0.185, 0.145, kimono), ring(-0.26, 0.19, 0.15, shade(kimono, 0.8))],
