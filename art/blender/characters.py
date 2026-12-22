@@ -242,13 +242,17 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
     return [up, fo]
 
 
-def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', sole='#a8915f', strap='#3a2a20', wraps=None, cord='#d8d0bc', bare=False, uv_rect=None, wrap_uv=None, shin_uv=None):
+def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', sole='#a8915f', strap='#3a2a20', wraps=None, cord='#d8d0bc', bare=False, uv_rect=None, wrap_uv=None, shin_uv=None, thigh_cloth=None, thigh_uv=None):
     def pleat(ri, k, s):
         base = s['color']
         return shade(base, 0.82) if pleats and k % 2 == 0 else base
     if bare:   # bare legs: thigh and calf shapes in skin, straw sandals, no socks
         th = Part('thigh' + name_suffix)
-        th.loft([ring(-0.03, 0.08, 0.085, cloth), ring(0.15, 0.085, 0.09, cloth), ring(0.44, 0.06, 0.062, cloth)], sides=8)
+        # Under a robe the thigh wears the robe's cloth: a static skirt can't follow a wide stance, so a
+        # thigh poking through reads as the robe's panel, not bare skin through the fabric.
+        tcol = (1.0, 1.0, 1.0) if thigh_uv else (thigh_cloth or cloth)
+        th.loft([ring(-0.03, 0.08, 0.085, tcol), ring(0.15, 0.085, 0.09, tcol), ring(0.44, 0.06, 0.062, tcol)], sides=8,
+                uv_rect=thigh_uv, uv_by_t=bool(thigh_uv))
         th_end = (0.06, 0.062)
         sh = Part('shin' + name_suffix)
         sh.loft([ring(-0.02, 0.058, 0.06, cloth), ring(0.12, 0.062, 0.07, cloth, cz=-0.01), ring(0.40, 0.04, 0.042, cloth),
@@ -546,10 +550,10 @@ def musashi(atlas, c):
     elif style == 'robe':
         # Kimono skirt to below the knee; the front panels overlap in a line down the front.
         kc = (1.0, 1.0, 1.0) if c.get('print') else kimono
-        pv.loft([ring(0.06, 0.172, 0.132, kc), ring(-0.15, 0.19, 0.15, kc), ring(-0.40, 0.2, 0.16, kc),
-                 ring(-0.52, 0.2, 0.16, shade(kc, 0.7))], sides=12, cap_end=False, uv_rect=PATTERN_UV if c.get('print') else None,
+        pv.loft([ring(0.06, 0.172, 0.132, kc), ring(-0.15, 0.19, 0.15, kc), ring(-0.34, 0.2, 0.16, kc),
+                 ring(-0.44, 0.2, 0.16, shade(kc, 0.7))], sides=12, cap_end=False, uv_rect=PATTERN_UV if c.get('print') else None,
                 uv_by_t=bool(c.get('print')))
-        pv.tube([(0.04, 0.05, 0.135), (0.07, -0.25, 0.155), (0.09, -0.51, 0.162)], 0.012, shade(kimono, 0.55), sides=4, flat=0.4)
+        pv.tube([(0.04, 0.05, 0.135), (0.07, -0.25, 0.155), (0.09, -0.43, 0.162)], 0.012, shade(kimono, 0.55), sides=4, flat=0.4)
     else:
         # Ragged short kimono: hem at mid-thigh with hanging tatters.
         pv.loft([ring(0.06, 0.172, 0.132, kimono), ring(-0.12, 0.185, 0.145, kimono), ring(-0.26, 0.19, 0.15, shade(kimono, 0.8))],
@@ -634,7 +638,8 @@ def musashi(atlas, c):
         if style == 'hakama':
             parts += leg_parts(s, hakama, shade(hakama, 0.6), wraps=c.get('wraps'), tabi=c.get('tabi', c.get('wraps', '#ddd8cb')), sole='#b8893e', strap='#a87a34', uv_rect=thigh_uv or pattern, shin_uv=shin_uv, wrap_uv=gaiter_uv)
         else:
-            parts += leg_parts(s, skin, skin, bare=True, sole='#c2a66a', strap='#8a6a3a')
+            parts += leg_parts(s, skin, skin, bare=True, sole='#c2a66a', strap='#8a6a3a',
+                               thigh_cloth=kimono if style == 'robe' else None, thigh_uv=PATTERN_UV if style == 'robe' and c.get('print') else None)
 
     w = Part('weapon')
     katana(w)
