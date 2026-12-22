@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import {
-  BACKSTEP, CATCH, KNOCK, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
+  BACKSTEP, CATCH, CHARGE, KNOCK, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
 import type { Ruleset } from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, Vec3, WeaponDef, Zone } from './types';
@@ -12,7 +12,7 @@ export type FState =
   | { t: 'idle' }
   // startTick: world tick the swing began. Used to decide who attacked first in a clash.
   // hasHit: the swing is spent. cut: "defenderId:zone" already struck by a swing that kept going.
-  | { t: 'attack'; move: MoveDef; frame: number; startTick: number; hasHit: boolean; cut?: string[] }
+  | { t: 'attack'; move: MoveDef; frame: number; startTick: number; hasHit: boolean; cut?: string[]; charge?: number; held?: boolean }
   | { t: 'dodge'; frame: number; evaded?: boolean }   // evaded: a perfect dodge (no recovery)
   | { t: 'stagger'; frame: number; duration: number; down?: boolean }   // down: knocked down by a shove
   | { t: 'catch'; frame: number; stance: Stance }    // a hold, live at that stance's height
@@ -87,10 +87,15 @@ function moveSpeed(f: Fighter, engaged: boolean): number {
   return s;
 }
 
+/** The windup frame where a held swing waits and charges: just before its blade can clash. */
+export const chargePoint = (m: MoveDef, rules: Ruleset): number => Math.max(1, m.startup - rules.parryWindow - 1);
+/** A fully charged swing (released or still held at full). */
+export const isCharged = (s: FState): boolean => s.t === 'attack' && (s.charge ?? 0) >= CHARGE.full;
+
 export function startAttack(f: Fighter, kind: AttackKind, tick: number): boolean {
   const move = f.weapon.moves.find((m) => m.stance === f.stance && m.kind === kind);
   if (!move) return false;
-  f.state = { t: 'attack', move, frame: 0, startTick: tick, hasHit: false };
+  f.state = { t: 'attack', move, frame: 0, startTick: tick, hasHit: false, charge: 0, held: true };
   return true;
 }
 
@@ -194,6 +199,13 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
     }
     case 'attack': {
       const m = s.move;
+      // Charging: the button has been held since the press; the swing waits at the top of its windup.
+      if (s.held && !(m.kind === 'normal' ? intent.attackNormal : intent.attackReverse)) s.held = false;
+      if (rules?.chargedCuts && s.held && s.frame >= chargePoint(m, rules) && (s.charge ?? 0) < CHARGE.max) {
+        s.charge = (s.charge ?? 0) + 1;
+        s.startTick++;                  // for clash timing the swing starts when it's released
+        break;
+      }
       const rate = attackRate(f);
       const lungeFrames = m.startup + m.active;
       if (s.frame < lungeFrames) f.pos.x += f.facing * (m.lunge / lungeFrames) * rate;

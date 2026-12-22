@@ -1,3 +1,4 @@
+import { BOT_CHARGE } from '../bot/bot';
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
 import { ShowcaseCamera } from './showcase';
 import { Showroom } from './showroom';
@@ -18,7 +19,8 @@ import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
 import { lockFeet, newFootLock, type FootLock } from '../render/footlock';
 import { applyFlinch, type Flinch } from '../render/flinch';
 import { applyBounce, type Bounce } from '../render/bounce';
-import { PICKUP } from '../sim/rules';
+import { CHARGE, PICKUP } from '../sim/rules';
+import { Glint } from '../render/glint';
 import type { Zone } from '../sim/types';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Mesh } from '@babylonjs/core';
@@ -180,6 +182,7 @@ interface View {
   look: Vector3 | null;                   // where the head looks (world, smoothed)
   flinch: Flinch | null;                  // procedural hit reaction (flinch.ts)
   bounce: Bounce | null;                  // clash bounce (bounce.ts)
+  glint: Glint;                           // charged-cut glimmer on the blade (glint.ts)
 }
 let views: View[] = [];
 
@@ -205,8 +208,9 @@ function buildViews(m: Match): void {
   for (const v of views) { v.puppet.dispose(); v.ghost.dispose(); v.hitboxes.enabled = false; }
   views = m.sides.map((s, i) => {
     const f = m.world.fighters[i]!;
+    const puppet = new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0);
     return {
-      puppet: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), hitboxes: new HitboxOverlay(scene),
+      puppet, hitboxes: new HitboxOverlay(scene), glint: new Glint(scene, puppet.bones.weapon, f.weapon.bladeStart, f.weapon.bladeLength),
       ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
       vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null,
@@ -703,6 +707,8 @@ function updateFlyers(dt: number): void {
 }
 function clearFlyers(): void { for (const f of flyers) f.node.dispose(); flyers = []; }
 
+/** Dev: ?charge=0.5 makes bots hold that share of their attacks to a full charge. */
+{ const c = new URLSearchParams(location.search).get('charge'); if (c !== null) BOT_CHARGE.override = Number(c); }
 /** Dev: ?death=knees|throat|gut|stumble|plant|still|ragdoll forces every death to one kind. */
 const forcedDeath = ((): DeathKind | null => {
   const d = new URLSearchParams(location.search).get('death');
@@ -1116,7 +1122,10 @@ engine.runRenderLoop(() => {
           p.lookAt = Vector3.TransformCoordinates(v.look, p.model.getWorldMatrix().clone().invert());
         }
       }
-      p.bones.weapon.setEnabled(!f.disarmed && !v.swordFlung);   // the sword is on the floor (drops) or flying (flyers)
+      p.bones.weapon.setEnabled(!f.disarmed && !v.swordFlung);
+      // Charged cut: the blade brightens tip to hilt as it charges; a 'shing' and a star when full.
+      const charge = f.state.t === 'attack' ? f.state.charge ?? 0 : 0;
+      if (v.glint.update(charge / CHARGE.full, dt * ts, LOOK.mono > 0) && mode !== 'demo') play('draw', { volume: 0.75, rate: 1.6 });   // the sword is on the floor (drops) or flying (flyers)
       // After the slow-mo, the round's winner does their victory pose (presentation only).
       const won = m.structure === 'tug' ? m.phase === 'over' && m.matchWinner === i
         : m.phase !== 'fight' && m.phase !== 'intro' && m.log.length > 0 && m.log[m.log.length - 1]!.winner === i && f.state.t !== 'dead';

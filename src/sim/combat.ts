@@ -1,7 +1,7 @@
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
-import { legsOut } from './fighter';
-import { BLOCKED_FRAMES, CATCH, EVADE_FREEZE, HITSTOP, KNOCK, PERFECT_DODGE_FRAMES, SHOVE } from './rules';
+import { isCharged, legsOut } from './fighter';
+import { BLOCKED_FRAMES, CATCH, CHARGE, EVADE_FREEZE, HITSTOP, KNOCK, PERFECT_DODGE_FRAMES, SHOVE } from './rules';
 import type { Ruleset } from './rules';
 import type { Capsule, Seg, Vec3, Zone } from './types';
 import { v3 } from './types';
@@ -117,7 +117,7 @@ function sweepAt(sw: Sweep, k: number, n: number): Seg {
 /** Things that happened this tick, for the renderer (sparks, blood, sound) and the game rules. */
 export type SimEvent =
   | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3; blunt?: boolean }
-  | { type: 'clash'; a: number; b: number; perfect: boolean; by?: number; at: Vec3; block?: boolean }  // block: a = attacker, b = guard
+  | { type: 'clash'; a: number; b: number; perfect: boolean; by?: number; at: Vec3; block?: boolean; charged?: number }  // block: a = attacker, b = guard; charged: a full charge won it
   | { type: 'evade'; attacker: number; defender: number; at: Vec3 }                       // a perfect dodge
   | { type: 'catch'; catcher: number; attacker: number; critical: boolean; at: Vec3 }     // a caught cut
   | { type: 'shove'; shover: number; target: number; at: Vec3 }                           // a knockdown
@@ -200,8 +200,26 @@ function knock(f: Fighter, from: Fighter, m: number, rules: Ruleset): void {
 function resolveClash(a: Fighter, b: Fighter, at: Vec3, events: SimEvent[], rules: Ruleset): void {
   if (a.state.t !== 'attack' || b.state.t !== 'attack') return;
   const sa = a.state, sb = b.state;
-  const perfect = sa.startTick !== sb.startTick &&
+  let perfect = sa.startTick !== sb.startTick &&
     sa.move.kind !== sb.move.kind && sa.move.stance === sb.move.stance;
+  // Charged cuts: a full charge beats an uncharged blade, unless it's met by a Perfect Defense
+  // thrown late (the interceptor's blade live for at most CHARGE.pdWindow frames).
+  const ca = isCharged(sa), cb = isCharged(sb);
+  if (ca !== cb) {
+    const [ch, other] = ca ? [a, b] : [b, a];
+    const os = other.state as Extract<typeof sa, { t: 'attack' }>;
+    const interceptorIsOther = perfect && os.startTick > (ch.state as typeof sa).startTick;
+    const live = os.frame - (os.move.startup - rules.parryWindow);
+    if (!(interceptorIsOther && live <= CHARGE.pdWindow)) {
+      perfect = false;
+      other.state = { t: 'stagger', frame: 0, duration: other.weapon.staggerFrames };
+      ch.state = { t: 'stagger', frame: 0, duration: ch.weapon.recoilFrames };
+      knock(other, ch, KNOCK.clashLoser, rules); knock(ch, other, KNOCK.clash, rules);
+      a.hitstop = Math.max(a.hitstop, HITSTOP.clash); b.hitstop = Math.max(b.hitstop, HITSTOP.clash);
+      events.push({ type: 'clash', a: a.id, b: b.id, perfect: false, at, charged: ch.id });
+      return;
+    }
+  }
   if (sa.startTick === sb.startTick) {
     a.state = { t: 'stagger', frame: 0, duration: a.weapon.recoilFrames };
     b.state = { t: 'stagger', frame: 0, duration: b.weapon.recoilFrames };
@@ -289,7 +307,7 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
   const caught: { att: Fighter; def: Fighter; h: Hit }[] = [];
   fighters.forEach((att, i) => {
     const sw = sweeps[i];
-    if (!sw || att.state.t !== 'attack' || att.state.hasHit) return;
+    if (!sw || att.state.t !== 'attack' || att.state.hasHit || isCharged(att.state)) return;   // a full charge breaks a catch
     for (const def of fighters) {
       const ds = def.state;
       if (!enemies(att, def) || ds.t !== 'catch' || ds.stance !== att.state.move.stance) continue;
@@ -345,7 +363,7 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
       if (!h) continue;
       ds.evaded = true;
       att.state.hasHit = true;            // the dodged swing is spent: after the freeze it can't catch the dodger back on the line
-      att.hitstop = Math.max(att.hitstop, EVADE_FREEZE);
+      att.hitstop = Math.max(att.hitstop, EVADE_FREEZE * (isCharged(att.state) ? CHARGE.dodgeFreeze : 1));
       events.push({ type: 'evade', attacker: att.id, defender: def.id, at: h.at });
     }
   });

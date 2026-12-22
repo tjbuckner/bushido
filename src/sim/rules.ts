@@ -15,6 +15,16 @@ export const DODGE_DEPTH = 0.9;       // metres into the background at the peak
 export const PERFECT_DODGE_FRAMES = 14;
 /** ...and freezes the attacker this long (Bayonetta's Witch Time, in miniature): your opening. */
 export const EVADE_FREEZE = 22;
+/**
+ * Charged cuts (Ruleset.chargedCuts). Holding the button through the windup pauses the swing just
+ * before its blade can clash (startup - parryWindow - 1) and charges it, one point per frame held.
+ *  full: frames of charge for a full charge (~0.4 s from the press with the katana)
+ *  max:  held this long, the cut goes on its own
+ *  pdWindow: a Perfect Defense still beats a full charge if the interceptor's blade has been live
+ *            (able to clash) for at most this many frames: a tight, late read
+ *  dodgeFreeze: a perfect dodge freezes a charged attacker this many times longer
+ */
+export const CHARGE = { full: 18, max: 60, pdWindow: 3, dodgeFreeze: 2 };
 
 /** Presses are remembered this long, so pressing slightly before you can act still counts. */
 export const INPUT_BUFFER_FRAMES = 6;
@@ -71,8 +81,12 @@ export interface Ruleset {
   legWounds: boolean;
   /** Distance between the fighters at the start of a round, metres. */
   startGap: number;
+  /** Hold an attack button to charge the cut at the top of its windup (see CHARGE). A full charge wins
+   *  clashes against uncharged blades and breaks catches; it loses to being cut while charging, to a
+   *  perfect dodge (longer freeze) and to a Perfect Defense thrown in a tight window. */
+  chargedCuts: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5 };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short

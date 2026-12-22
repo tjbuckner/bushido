@@ -31,15 +31,18 @@ export interface BotTuning {
   spacingError: number;  // metres of slop in where it tries to stand
   mistake: number;       // chance per decision to swing at nothing
   moveScale: number;     // how hard it pushes the stick
+  charge: number;        // chance an attack is held to a full charge (Ruleset.chargedCuts)
 }
+/** Experiments: force every bot's charge chance, or one per fighter slot (-1 / missing = the level's). */
+export const BOT_CHARGE = { override: -1, bySlot: [] as number[] };
 
 const L1: BotTuning = {
   reaction: 40, thinkEvery: 40, aggression: 0.08, read: 0.05, parry: 0.1, punish: 0.05,
-  spacingError: 0.7, mistake: 0.35, moveScale: 0.4,
+  spacingError: 0.7, mistake: 0.35, moveScale: 0.4, charge: 0,
 };
 const L9: BotTuning = {
   reaction: 5, thinkEvery: 5, aggression: 0.35, read: 0.95, parry: 0.85, punish: 0.95,
-  spacingError: 0.06, mistake: 0.02, moveScale: 1,
+  spacingError: 0.06, mistake: 0.02, moveScale: 1, charge: 0.1,
 };
 
 export function tuningFor(level: number): BotTuning {
@@ -161,6 +164,7 @@ export class Bot {
   private desired = 1.2;                    // preferred distance to the target
   private wantStance: Stance = 'mid';
   private queued: AttackKind | 'dodge' | 'catch' | 'shove' | null = null;
+  private charging: { kind: AttackKind; left: number; fresh: boolean } | null = null;   // holding an attack button to charge it
   private retreatUntil = -1;
   private holdUntil = -1;
   private judged = new Set<string>();       // enemy swings already reacted to / punished
@@ -263,11 +267,21 @@ export class Bot {
       else if (this.queued === 'catch' || this.queued === 'shove') {
         if (!this.last.catch) { out.catch = true; out.moveX = this.queued === 'shove' ? me.facing : 0; this.queued = null; }
       }
-      else if (this.queued === 'normal') { if (!this.last.attackNormal) { out.attackNormal = true; this.queued = null; } }
-      else if (!this.last.attackReverse) { out.attackReverse = true; this.queued = null; }
+      else if (this.queued === 'normal') { if (!this.last.attackNormal) { out.attackNormal = true; this.startCharge('normal', w); this.queued = null; } }
+      else if (!this.last.attackReverse) { out.attackReverse = true; this.startCharge('reverse', w); this.queued = null; }
+    }
+    // Keep holding a charging attack's button until it's full (then let go: the cut goes).
+    if (this.charging) {
+      if (this.charging.left-- > 0 && (me.state.t === 'attack' || this.charging.fresh)) { this.charging.fresh = false; if (this.charging.kind === 'normal') out.attackNormal = true; else out.attackReverse = true; }
+      else this.charging = null;
     }
     if (this.judged.size > 32) this.judged.clear();
     return this.finish(out);
+  }
+
+  private startCharge(kind: AttackKind, w: World): void {
+    const p = BOT_CHARGE.bySlot[this.id] ?? (BOT_CHARGE.override >= 0 ? BOT_CHARGE.override : this.tuning.charge);
+    if (w.rules.chargedCuts && this.rng() < p) this.charging = { kind, left: 30, fresh: true };   // windup (~5) + full charge (18) + slack
   }
 
   private pickTarget(me: Fighter, seen: Seen[]): Seen | null {
