@@ -1,8 +1,8 @@
 import type { SimEvent } from './combat';
-import { bladeSegment, resolveCombat, resolveShoves } from './combat';
+import { bladeSegment, closestSegSeg, guardSegment, resolveCombat, resolveShoves } from './combat';
 import type { Fighter } from './fighter';
 import { createFighter, isAlive, stepFighter, zoneDisabled } from './fighter';
-import { DEFAULT_RULES, MIN_SEPARATION, PICKUP } from './rules';
+import { DEFAULT_RULES, FLICK, MIN_SEPARATION, PICKUP } from './rules';
 import { FISTS } from './data/fists';
 import type { Ruleset } from './rules';
 import type { Intent, WeaponDef } from './types';
@@ -75,7 +75,27 @@ export function stepWorld(w: World, intents: readonly Intent[]): void {
     if (zoneDisabled(f, 'armL') && zoneDisabled(f, 'armR')) return;   // no hand left to hold it
     if (w.drops.some((d) => reachable(f, d))) f.state = { t: 'pickup', frame: 0 };
   });
+  // Stance flick: which enemy pairs have guard blades touching at the start of the tick.
+  const touching: [Fighter, Fighter][] = [];
+  if (w.rules.stanceFlick) {
+    const guards = fs.map((f) => (f.weapon.lethal !== false && f.stanceT === 0 && f.hitstop === 0 ? guardSegment(f) : null));
+    for (let i = 0; i < fs.length; i++) for (let j = i + 1; j < fs.length; j++) {
+      const a = guards[i], b = guards[j];
+      if (!a || !b || fs[i]!.team === fs[j]!.team) continue;
+      const r = fs[i]!.weapon.bladeRadius + fs[j]!.weapon.bladeRadius + FLICK.reach;
+      if (closestSegSeg(a.a, a.b, b.a, b.b).dist2 <= r * r) touching.push([fs[i]!, fs[j]!]);
+    }
+  }
+  const stanceBefore = fs.map((f) => f.stance);
   fs.forEach((f, i) => stepFighter(f, intents[i] ?? NO_INTENT, w.tick, foes[i] ?? null, w.rules));
+  const flicked = fs.map((f, i) => f.state.t === 'idle' && f.stance !== stanceBefore[i]);
+  const flicks: { by: Fighter; on: Fighter }[] = [];
+  for (const [a, b] of touching) {
+    const fa = flicked[fs.indexOf(a)]!, fb = flicked[fs.indexOf(b)]!;
+    if (fa === fb) continue;                                  // neither, or both at once: blades just slide
+    const [by, on] = fa ? [a, b] : [b, a];
+    if (!on.disarmed && on.state.t === 'idle') flicks.push({ by, on });
+  }
 
   // Enemies standing on the same plane can't overlap. Push both apart equally.
   for (let i = 0; i < fs.length; i++) {
@@ -97,12 +117,18 @@ export function stepWorld(w: World, intents: readonly Intent[]): void {
 
   resolveCombat(fs, w.events, w.rules);
   resolveShoves(fs, w.events);
+  for (const { by, on } of flicks) {
+    if (on.disarmed || on.state.t === 'dead') continue;
+    on.disarmed = true;
+    w.events.push({ type: 'disarm', fighter: on.id, at: { x: (by.pos.x + on.pos.x) / 2, y: 1.2, z: on.pos.z }, flick: by.id });
+  }
   if (w.rules.throws || w.projectiles.length) resolveThrows(w, w.events);
   // Weapons knocked out of a hand land at the fighter's feet, a little in front; bare hands from now on.
   for (const e of w.events) {
     if (e.type !== 'disarm') continue;
     const f = fs[e.fighter]!;
-    w.drops = [...w.drops, { weapon: f.weapon, owner: f.id, x: Math.max(w.bounds.min, Math.min(w.bounds.max, f.pos.x + f.facing * 0.35)), z: 0 }];
+    const away = e.flick !== undefined ? -f.facing * FLICK.fly : f.facing * 0.35;   // a flick sends it flying behind them
+    w.drops = [...w.drops, { weapon: f.weapon, owner: f.id, x: Math.max(w.bounds.min, Math.min(w.bounds.max, f.pos.x + away)), z: 0 }];
     f.weapon = FISTS;
   }
   // The grab frame of a pick-up: take the nearest weapon in reach.

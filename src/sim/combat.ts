@@ -121,7 +121,7 @@ export type SimEvent =
   | { type: 'evade'; attacker: number; defender: number; at: Vec3 }                       // a perfect dodge
   | { type: 'catch'; catcher: number; attacker: number; critical: boolean; at: Vec3 }     // a caught cut
   | { type: 'shove'; shover: number; target: number; at: Vec3 }                           // a knockdown
-  | { type: 'disarm'; fighter: number; at: Vec3 }                                         // weapon knocked out of the hand
+  | { type: 'disarm'; fighter: number; at: Vec3; flick?: number }                         // weapon knocked out of the hand (flick: by that fighter's stance flick)
   | { type: 'pickup'; fighter: number; at: Vec3 }
   | { type: 'throw'; fighter: number; kind: 'side' | 'main'; at: Vec3 }                    // a blade leaves the hand (throws.ts)
   | { type: 'deflect'; owner: number; by: number; kind: 'side' | 'main'; caught: boolean; at: Vec3 }   // a thrown blade stopped by a blade or caught

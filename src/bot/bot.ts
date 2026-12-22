@@ -173,7 +173,9 @@ export class Bot {
   private guardStance: Stance | null = null;   // holding guard against a throw: the height to guard at
   private sawWindup = false;                    // already reacted to the target's current throw wind-up
   /** Experiments: scale every bot's throw rate (Ruleset.throws). */
-  static throwRate = 0.15;   // npx tsx logs/throwtune.ts sweep, 2026-12-22: keeps round length and skill gaps near throws-off
+  static throwRate = 0.15;
+  /** Experiments: chance per decision (x aggression) to flick when blades are crossed (Ruleset.stanceFlick). */
+  static flickRate = 1;   // npx tsx logs/throwtune.ts sweep, 2026-12-22: keeps round length and skill gaps near throws-off
   private charging: { kind: AttackKind; left: number; fresh: boolean } | null = null;   // holding an attack button to charge it
   private retreatUntil = -1;
   private stepSeq = -1;        // >= 0: tapping back twice for a back-step (tick of the sequence)
@@ -275,7 +277,10 @@ export class Bot {
         // Out of sword range: sometimes throw, at a height the target isn't guarding. The katana itself
         // (disarming) only rarely, once the wakizashi is gone.
         const throwable = w.rules.throws && !me.disarmed && dist > 2.6 && dist < 7 && (me.sidearm ? !!me.weapon.sidearm : !!me.weapon.throwable && this.rng() < 0.15);
-        if (throwable && this.rng() < T.aggression * Bot.throwRate) {
+        // Blades crossed (same mid or low stance, close): flick up or down to knock the sword away.
+        const crossed = w.rules.stanceFlick && !me.disarmed && target.state === 'idle' && me.stance === target.stance && me.stance !== 'high' && dist <= 2.1;
+        if (crossed && this.rng() < T.aggression * Bot.flickRate) this.wantStance = this.rng() < 0.5 ? 'high' : me.stance === 'mid' ? 'low' : 'mid';
+        else if (throwable && this.rng() < T.aggression * Bot.throwRate) {
           const open = STANCES.filter((s) => s !== target.stance);
           this.wantStance = open[Math.floor(this.rng() * open.length)] ?? 'mid';
           this.queued = 'throw';

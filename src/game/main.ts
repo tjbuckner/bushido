@@ -797,8 +797,12 @@ function ghostMat(): StandardMaterial {
 /** Weapons lying on the floor (world.drops), rebuilt whenever the list changes (it's replaced, never mutated). */
 let dropNodes: TransformNode[] = [];
 let shownDrops: unknown = null;
+/** Owners whose dropped sword is still in the air after a flick (hidden until the flyer lands), until ms. */
+const flickHide = new Map<number, number>();
 function drawDrops(m: Match | null): void {
   const drops = m?.world.drops ?? [];
+  const now = performance.now();
+  for (const n of dropNodes) n.setEnabled(!((flickHide.get(n.metadata as number) ?? 0) > now));
   if (drops === shownDrops) return;
   shownDrops = drops;
   for (const n of dropNodes) n.dispose();
@@ -813,6 +817,8 @@ function drawDrops(m: Match | null): void {
     part(0.24, 0.028, 0.032, -0.38, '#2a2320');      // wrapped handle
     n.position.set(d.x, 0.02, d.z + 0.15);
     n.rotation.y = (Math.random() - 0.5) * 0.8;
+    n.metadata = d.owner;
+    n.setEnabled(!((flickHide.get(d.owner) ?? 0) > now));
     return n;
   });
 }
@@ -910,7 +916,7 @@ function drawPickLabels(m: Match | null): void {
 }
 
 /** Swords knocked flying by a killing blow (presentation only): spin out of the hand, bounce, settle. */
-interface Flyer { node: TransformNode; v: Vector3; spin: Vector3; bounced: number; resting: boolean }
+interface Flyer { node: TransformNode; v: Vector3; spin: Vector3; bounced: number; resting: boolean; vanish?: boolean }
 let flyers: Flyer[] = [];
 /** A katana (short = a wakizashi) pointing along +x, handle at the origin's -x side. */
 function swordMesh(short = false): TransformNode {
@@ -938,6 +944,7 @@ function updateFlyers(dt: number): void {
     f.node.rotation.addInPlace(f.spin.scale(dt));
     if (f.node.position.y < 0.03) {
       f.node.position.y = 0.03;
+      if (f.vanish) { f.resting = true; f.node.setEnabled(false); play('block', { volume: 0.4, rate: 1.7 }); continue; }   // the sim's drop takes over
       if (f.bounced < 2 && f.v.y < -1) { f.v.y *= -0.3; f.v.x *= 0.5; f.v.z *= 0.5; f.spin.scaleInPlace(0.4); f.bounced++; play('block', { volume: 0.35, rate: 1.8 }); }
       else { f.resting = true; f.node.rotation.set(0, f.node.rotation.y, 0); }   // lie flat
     }
@@ -1004,6 +1011,7 @@ function afterTick(m: Match): void {
       else if (e.type === 'clash' && e.block) hud.callout(e.b, 'GUARD', '', '#5a5a5a', 0.8);
       else if (e.type === 'catch') hud.callout(e.catcher, e.critical ? 'RIPOSTE' : 'DEFLECT', e.critical ? 'caught at the last instant' : 'too early to counter', e.critical ? '#b8202a' : '#2a8a6a');
       else if (e.type === 'shove') hud.callout(e.shover, 'KNOCKDOWN', 'shove beats catch', '#7a4a20');
+      else if (e.type === 'disarm' && e.flick !== undefined) hud.callout(e.flick, 'FLICK', 'blades crossed: their sword is gone', '#8a2a8a');
       else if (e.type === 'disarm') { const by = w.events.find((x) => x.type === 'hit' && x.defender === e.fighter); if (by && by.type === 'hit') hud.callout(by.attacker, 'DISARM', 'their sword is on the floor', '#8a2a8a'); }
       else if (e.type === 'pickup') hud.callout(e.fighter, 'RE-ARMED', '', '#5a5a5a', 0.8);
       else if (e.type === 'hit' && !e.fatal && !e.blunt) hud.callout(e.attacker, ZONE_HIT[e.zone], e.clean ? 'clean' : 'shallow', '#6a2a2a', 0.9);
@@ -1115,6 +1123,17 @@ function afterTick(m: Match): void {
       shake = Math.max(shake, 0.1);
       punch = Math.max(punch, 0.3);
     } else if (e.type === 'disarm') {
+      const drop = e.flick !== undefined ? [...w.drops].reverse().find((d) => d.owner === e.fighter) : undefined;
+      const hand = views[e.fighter]?.puppet.bones.weapon.getAbsolutePosition();
+      if (drop && hand) {
+        // Flicked: the sword spins up out of the hand and comes down where the sim dropped it.
+        const T = 0.7, node = swordMesh();
+        node.position.copyFrom(hand);
+        flyers.push({ node, v: new Vector3((drop.x - hand.x) / T, (0.03 - hand.y + 4.9 * T * T) / T, (drop.z + 0.15 - hand.z) / T),
+          spin: new Vector3(0, 0, 16 * Math.sign(drop.x - hand.x || 1)), bounced: 0, resting: false, vanish: true });
+        flickHide.set(e.fighter, performance.now() + T * 1000 + 30);
+        play('parry', { volume: 0.7, rate: 1.4 });
+      }
       effects.sparks(at, 16);
       play('clash', { volume: 0.7, rate: 1.3 });           // the sword rings as it leaves the hand
       shake = Math.max(shake, 0.08);
@@ -1711,6 +1730,7 @@ const CONTROLS = `Keyboard P1  A/D move (double-tap forward: sprint · double-ta
              IJKL = the pad's buttons:  I vertical cut (△) · J horizontal cut (□) · L sidestep (○) · K jump (✕)
              Space catch (L1) · Space + forward: shove · Space + back: throw (wakizashi first, then the katana)
              Hold a cut: charge it (the blade glints when full; wins clashes, breaks catches)
+             Blades crossed (same stance, close): change stance to flick their sword away
 Keyboard P2  ←/→ move · ↑/↓ stance · , horizontal cut · ; vertical cut · . sidestep · / jump · RShift catch
 Gamepad     stick/d-pad move+stance · □/X horizontal cut · △/Y vertical cut · ○/B or R1 sidestep · ✕/A jump · L1 catch (+ forward: shove, + back: throw) · Start: pause
 Kill replay R or Share/Select after a kill · Training room: 1 dummy behaviour · 2 its stance · 3 its cut

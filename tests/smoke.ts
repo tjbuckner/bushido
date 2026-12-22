@@ -184,6 +184,27 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
     check('throws off: Catch + Back does nothing', !off.dead && off.a.sidearm && !off.ev.includes('throw'));
   }
 
+  // Stance flick (Nidhogg): blades crossed, change stance, their sword flies.
+  {
+    const flick = (who: number[], stances: ['high' | 'mid' | 'low', 'high' | 'mid' | 'low'] = ['mid', 'mid'], on = true) => {
+      const w = createDuel(KATANA, KATANA, 1.6);
+      w.rules = { ...w.rules, stanceFlick: on };
+      w.fighters[0]!.stance = stances[0]; w.fighters[1]!.stance = stances[1];
+      let flicks = 0;
+      for (let t = 0; t < 30; t++) {
+        stepWorld(w, [0, 1].map((i) => (t === 2 && who.includes(i) ? { ...NO_INTENT, moveY: 1 } : NO_INTENT)));
+        flicks += w.events.filter((e) => e.type === 'disarm' && e.flick !== undefined).length;
+      }
+      return { w, flicks };
+    };
+    const a = flick([0]), b = flick([1]);
+    check('flick: crossed blades + a stance change disarm the other fighter, sword lands behind them',
+      a.flicks === 1 && a.w.fighters[1]!.disarmed && !a.w.fighters[0]!.disarmed && a.w.drops[0]!.x > a.w.fighters[1]!.pos.x);
+    check('flick: same from the other side', b.flicks === 1 && b.w.fighters[0]!.disarmed && b.w.drops[0]!.x < b.w.fighters[0]!.pos.x);
+    check('flick: both at once cancel; uncrossed stances or the rule off do nothing',
+      flick([0, 1]).flicks === 0 && flick([0], ['high', 'mid']).flicks === 0 && flick([0], ['mid', 'mid'], false).flicks === 0);
+  }
+
   // Sprint: double-tap forward runs even when close; a single press walks.
   {
     const dist = (taps: boolean) => {
