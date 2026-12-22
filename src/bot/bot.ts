@@ -1,6 +1,6 @@
 import type { FState, Fighter } from '../sim/fighter';
 import { PICKUP, SHOVE } from '../sim/rules';
-import { createFighter, grounded, isAlive, legsOut } from '../sim/fighter';
+import { createFighter, grounded, isAlive, legsOut, zoneDisabled } from '../sim/fighter';
 import { jointsOf } from '../sim/combat';
 import type { AttackKind, Intent, MoveDef, Stance, WeaponDef } from '../sim/types';
 import { NO_INTENT, STANCES } from '../sim/types';
@@ -80,7 +80,7 @@ export function moveReach(weapon: WeaponDef, m: MoveDef): number {
     for (let fr = m.startup; fr < m.startup + m.active; fr++) {
       f.state = { t: 'attack', move: m, frame: fr, startTick: 0, hasHit: false };
       const j = jointsOf(f);
-      tip = Math.max(tip, j.handR.z + j.dir.z * (weapon.bladeStart + weapon.bladeLength));
+      tip = Math.max(tip, j.grip.z + j.dir.z * (weapon.bladeStart + weapon.bladeLength));
     }
     r = tip + m.lunge + 0.12;
     reachCache.set(m, r);
@@ -191,7 +191,7 @@ export class Bot {
       return this.finish(out);
     }
     // Disarmed with a weapon on the floor: go and get it (unless the enemy is right on top of it).
-    if (me.disarmed && w.drops.length && me.state.t === 'idle') {
+    if (me.disarmed && w.drops.length && me.state.t === 'idle' && !(zoneDisabled(me, 'armL') && zoneDisabled(me, 'armR'))) {
       const d = w.drops.reduce((a, b) => (Math.abs(b.x - me.pos.x) < Math.abs(a.x - me.pos.x) ? b : a));
       const gap = d.x - me.pos.x;
       const contested = target && Math.abs(target.x - d.x) < 0.6 && this.rng() < 0.5;

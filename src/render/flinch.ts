@@ -17,7 +17,8 @@ export function applyFlinch(j: Joints, fl: Flinch | null): Joints {
   if (!fl || fl.t > 0.5) return j;
   const k = shape(fl.t), s = fl.away * k;
   const o: Joints = { ...j };
-  const move = (keys: (keyof Joints)[], x: number, y: number, z: number) => { for (const key of keys) o[key] = shift(j[key], x, y, z) as never; };
+  type Point = Exclude<{ [K in keyof Joints]-?: Joints[K] extends Vec3 ? K : never }[keyof Joints], undefined>;
+  const move = (keys: Point[], x: number, y: number, z: number) => { for (const key of keys) o[key] = shift(j[key], x, y, z); };
   switch (fl.zone) {
     case 'head':   // the head snaps back on the neck
       move(['head'], 0, -0.02 * k, s * 0.1); move(['neck'], 0, 0, s * 0.03); break;

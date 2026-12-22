@@ -247,7 +247,8 @@ export class Puppet {
     } else aim(B.head, head, head.add(up));   // origin at the head's centre
     aim(B.upperArmR, v(j.shoulderR), v(j.elbowR)); aim(B.foreArmR, v(j.elbowR), v(j.handR));
     aim(B.upperArmL, v(j.shoulderL), v(j.elbowL)); aim(B.foreArmL, v(j.elbowL), v(j.handL));
-    aim(B.weapon, v(j.handR), v(j.handR).add(v(j.dir)), new Vector3(1, 0, 0));
+    const hand = v(j.leftGrip ? j.handL : j.handR);
+    aim(B.weapon, hand, hand.add(v(j.dir)), new Vector3(1, 0, 0));
     aim(B.thighR, v(j.hipR), v(j.kneeR)); aim(B.shinR, v(j.kneeR), v(j.footR));
     aim(B.thighL, v(j.hipL), v(j.kneeL)); aim(B.shinL, v(j.kneeL), v(j.footL));
     B.footR.position.copyFrom(v(j.footR)); B.footR.rotationQuaternion = Quaternion.Identity();

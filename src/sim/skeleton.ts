@@ -1,6 +1,6 @@
 import type { Fighter } from './fighter';
 import { BACKSTEP, CATCH, PICKUP, SHOVE } from './rules';
-import { grounded, legsOut, zoneDisabled } from './fighter';
+import { gripsLeft, grounded, legsOut, zoneDisabled } from './fighter';
 import type { Capsule, Stance, Vec3, WeaponDef, Zone } from './types';
 import { v3 } from './types';
 
@@ -19,6 +19,8 @@ export interface Pose {
   handR: Vec3;
   dir: Vec3;                 // weapon direction from the right hand (any length)
   handL: Vec3 | null;        // null = left hand holds the grip (two-handed)
+  /** Sword arm cut: the left hand holds the sword at handR's target and handL is where the right hand hangs. */
+  leftGrip?: boolean;
   footL: Vec3;
   footR: Vec3;
   /** Chest turn toward +x, as a slope (tan of the angle; no trig in the sim). Default: follow the hands. */
@@ -32,6 +34,8 @@ export interface Joints {
   hipL: Vec3; kneeL: Vec3; footL: Vec3;
   hipR: Vec3; kneeR: Vec3; footR: Vec3;
   dir: Vec3;                 // normalised weapon direction
+  grip: Vec3;                // the hand holding the sword (handR, or handL after a sword-arm switch)
+  leftGrip?: boolean;        // the left hand holds the sword (render: attach the weapon there)
   chest: Vec3;               // which way the chest faces (the torso turns into a swing)
   pelvisFwd: Vec3;           // which way the hips face (they follow the chest part of the way)
 }
@@ -176,6 +180,10 @@ export function poseOf(f: Fighter): Pose {
     // Off-hand arm cut: it lets go of the hilt and hangs; the sword is swung one-handed.
     p = { ...p, handL: v3(-0.26, p.hips.y - 0.04, 0.06) };
   }
+  if (gripsLeft(f) && s.t !== 'dead') {
+    // Sword arm cut: the left hand takes the sword, the right arm hangs.
+    p = { ...p, handL: v3(0.24, p.hips.y - 0.14, -0.06), leftGrip: true };
+  }
   if (legsOut(f) === 2 && s.t !== 'dead') {
     // Both legs cut: down on the knees, still fighting. Everything above the hips drops with them
     // (so high cuts can pass over); the shins lie on the floor behind.
@@ -224,9 +232,12 @@ export function solvePose(p: Pose, offHand: number): Joints {
   const shoulderL = add(add(neck, scale(chest.right, -LIMB.shoulder)), v3(0, -0.07, 0));
   // Elbows bend out and down, in the chest's frame.
   const pole = (side: number, out: number, fwd: number) => add(add(scale(chest.right, side * out), v3(0, -1, 0)), scale(chest.fwd, fwd));
-  const armR = solveJoint(shoulderR, p.handR, LIMB.upperArm, LIMB.foreArm, pole(1, 0.8, 0.15));
-  const targetL = p.handL ?? sub(armR.end, scale(dir, offHand));
-  const armL = solveJoint(shoulderL, targetL, LIMB.upperArm, LIMB.foreArm, pole(-1, 1.3, 0.1));
+  // The sword arm reaches for the grip; the other hand holds below it on the hilt (or hangs).
+  const side = p.leftGrip ? -1 : 1;
+  const sword = solveJoint(p.leftGrip ? shoulderL : shoulderR, p.handR, LIMB.upperArm, LIMB.foreArm, pole(side, 0.8, 0.15));
+  const otherTarget = p.handL ?? sub(sword.end, scale(dir, offHand));
+  const other = solveJoint(p.leftGrip ? shoulderR : shoulderL, otherTarget, LIMB.upperArm, LIMB.foreArm, pole(-side, 1.3, 0.1));
+  const armR = p.leftGrip ? other : sword, armL = p.leftGrip ? sword : other;
   const hipR = add(add(p.hips, scale(pelvis.right, LIMB.hip)), v3(0, -0.04, 0));
   const hipL = add(add(p.hips, scale(pelvis.right, -LIMB.hip)), v3(0, -0.04, 0));
   const legR = solveJoint(hipR, p.footR, LIMB.thigh, LIMB.shin, v3(0.1, 0, 1));
@@ -237,7 +248,7 @@ export function solvePose(p: Pose, offHand: number): Joints {
     shoulderR, elbowR: armR.joint, handR: armR.end,
     hipL, kneeL: legL.joint, footL: legL.end,
     hipR, kneeR: legR.joint, footR: legR.end,
-    dir, chest: chest.fwd, pelvisFwd: pelvis.fwd,
+    dir, grip: sword.end, leftGrip: p.leftGrip, chest: chest.fwd, pelvisFwd: pelvis.fwd,
   };
 }
 

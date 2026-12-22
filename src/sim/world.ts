@@ -1,7 +1,7 @@
 import type { SimEvent } from './combat';
 import { bladeSegment, resolveCombat, resolveShoves } from './combat';
 import type { Fighter } from './fighter';
-import { createFighter, isAlive, stepFighter } from './fighter';
+import { createFighter, isAlive, stepFighter, zoneDisabled } from './fighter';
 import { DEFAULT_RULES, MIN_SEPARATION, PICKUP } from './rules';
 import { FISTS } from './data/fists';
 import type { Ruleset } from './rules';
@@ -67,6 +67,7 @@ export function stepWorld(w: World, intents: readonly Intent[]): void {
   fs.forEach((f, i) => {
     const it = intents[i] ?? NO_INTENT;
     if (!f.disarmed || f.state.t !== 'idle' || f.hitstop > 0 || f.pos.y > 0 || !it.catch || f.prev.catch) return;
+    if (zoneDisabled(f, 'armL') && zoneDisabled(f, 'armR')) return;   // no hand left to hold it
     if (w.drops.some((d) => reachable(f, d))) f.state = { t: 'pickup', frame: 0 };
   });
   fs.forEach((f, i) => stepFighter(f, intents[i] ?? NO_INTENT, w.tick, foes[i] ?? null, w.rules));

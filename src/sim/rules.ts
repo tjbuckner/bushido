@@ -66,6 +66,9 @@ export interface Ruleset {
   catches: boolean;
   /** Small pushes on clashes, blocks, deflects and wounds (BB-style spacing resets). See KNOCK. */
   knockback: boolean;
+  /** A cut sword arm passes the sword to the other hand (one-handed, weaker) instead of dropping it;
+   *  only losing both arms disarms. Off = BB-style disarm on the sword arm. */
+  swordArmSwitch: boolean;
   /** Once an arm is out of action, cuts pass through it to the body instead of stopping on it. */
   disabledLimbsPassThrough: boolean;
   /** Frames to move between stances; attacks and catches wait for it (0 = instant). Makes a stance a
@@ -86,7 +89,7 @@ export interface Ruleset {
    *  perfect dodge (longer freeze) and to a Perfect Defense thrown in a tight window. */
   chargedCuts: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short

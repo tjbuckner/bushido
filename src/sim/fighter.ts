@@ -67,6 +67,11 @@ export function zoneDisabled(f: Fighter, zone: Zone): boolean {
   return f.wounds[zone] >= HUMAN_BODY[zone].limit;
 }
 
+/** Sword arm cut but still armed: the left hand holds the sword, the right arm hangs. */
+export function gripsLeft(f: Fighter): boolean {
+  return !f.disarmed && zoneDisabled(f, 'armR');
+}
+
 /** How many legs are out of action (0, 1 or 2). */
 export function legsOut(f: Fighter): number {
   return (zoneDisabled(f, 'legL') ? 1 : 0) + (zoneDisabled(f, 'legR') ? 1 : 0);
@@ -75,6 +80,7 @@ export function legsOut(f: Fighter): number {
 function attackRate(f: Fighter): number {
   let r = 1;
   for (const z of ZONES) if (zoneDisabled(f, z) && HUMAN_BODY[z].effect === 'weakenAttack') r *= 0.75;
+  if (gripsLeft(f)) r *= 0.75;   // swinging with the off hand
   return r;
 }
 

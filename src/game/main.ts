@@ -1416,7 +1416,8 @@ applyMono();
   // Dev: start fighter 1 with one or both legs cut (?legs=1|2), to see the limp and the kneel.
   const legs = Number(q.get('legs') ?? 0);
   if (started && legs > 0) { const f = started.world.fighters[0]!; f.wounds.legR = 2; if (legs > 1) f.wounds.legL = 2; }
-  if (started && q.get('arm') === '1') started.world.fighters[0]!.wounds.armL = 2;   // dev: off-hand arm cut (one-handed grip)
+  // dev: ?arm=1 off-hand arm cut (one-handed grip), ?arm=r sword arm cut (left hand takes the sword)
+  if (started && q.get('arm')) started.world.fighters[0]!.wounds[q.get('arm') === 'r' ? 'armR' : 'armL'] = 2;
   if (started && q.get('until') === 'clash') {
     // Dev: stop just after the first blade clash (e.g. to look at sparks with &speed=0.1).
     const m = started;

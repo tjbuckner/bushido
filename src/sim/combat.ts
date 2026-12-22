@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
-import { isCharged, legsOut } from './fighter';
+import { isCharged, legsOut, zoneDisabled } from './fighter';
 import { BLOCKED_FRAMES, CATCH, CHARGE, EVADE_FREEZE, HITSTOP, KNOCK, PERFECT_DODGE_FRAMES, SHOVE } from './rules';
 import type { Ruleset } from './rules';
 import type { Capsule, Seg, Vec3, Zone } from './types';
@@ -32,7 +32,7 @@ export function bladeSegment(f: Fighter, early = 0): Seg | null {
   if (s.frame < m.startup - early || s.frame >= m.startup + m.active) return null;
   const j = jointsOf(f);
   const w = f.weapon;
-  const at = (d: number) => v3(j.handR.x + j.dir.x * d, j.handR.y + j.dir.y * d, j.handR.z + j.dir.z * d);
+  const at = (d: number) => v3(j.grip.x + j.dir.x * d, j.grip.y + j.dir.y * d, j.grip.z + j.dir.z * d);
   return { a: toWorld(f, at(w.bladeStart)), b: toWorld(f, at(w.bladeStart + w.bladeLength)) };
 }
 
@@ -43,7 +43,7 @@ export function guardSegment(f: Fighter): Seg | null {
   if (f.state.t !== 'idle' || f.disarmed) return null;
   const j = jointsOf(f);
   const w = f.weapon;
-  const at = (d: number) => v3(j.handR.x + j.dir.x * d, j.handR.y + j.dir.y * d, j.handR.z + j.dir.z * d);
+  const at = (d: number) => v3(j.grip.x + j.dir.x * d, j.grip.y + j.dir.y * d, j.grip.z + j.dir.z * d);
   return { a: toWorld(f, at(w.bladeStart)), b: toWorld(f, at(w.bladeStart + w.bladeLength)) };
 }
 
@@ -173,7 +173,11 @@ function applyHit(h: Hit, events: SimEvent[], rules: Ruleset): void {
   if (!(rules.legWounds ?? true) && rule.effect === 'slow') def.wounds[zone] = Math.min(def.wounds[zone], rule.limit - 1);
   const disabled = def.wounds[zone] >= rule.limit;
   const fatal = disabled && rule.fatal;
-  if (disabled && rule.effect === 'dropWeapon' && !def.disarmed) { def.disarmed = true; events.push({ type: 'disarm', fighter: def.id, at: h.at }); }
+  // The sword arm drops the sword, unless (swordArmSwitch) the other hand can take it; losing the
+  // hand that holds it last always disarms.
+  const bothArms = zoneDisabled(def, 'armL') && zoneDisabled(def, 'armR');
+  const drops = disabled && (rule.effect === 'dropWeapon' ? !rules.swordArmSwitch || bothArms : zone === 'armL' && bothArms);
+  if (drops && !def.disarmed) { def.disarmed = true; events.push({ type: 'disarm', fighter: def.id, at: h.at }); }
   def.state = fatal ? { t: 'dead' } : { t: 'stagger', frame: 0, duration: def.weapon.staggerFrames };
   if (!fatal) knock(def, att, KNOCK.wound, rules);
   const stop = fatal ? HITSTOP.kill : HITSTOP.hit;

@@ -236,7 +236,7 @@ export class Ragdoll {
       shoulderR: v('shoulderR'), elbowR: v('elbowR'), handR: v('handR'),
       hipL: v('hipL'), kneeL: v('kneeL'), footL: v('footL'),
       hipR: v('hipR'), kneeR: v('kneeR'), footR: v('footR'),
-      dir: mix,
+      dir: mix, grip: v('handR'),
       chest: fwd('shoulderL', 'shoulderR', 'neck', 'hips'),
       pelvisFwd: fwd('hipL', 'hipR', 'neck', 'hips'),
     };

@@ -28,6 +28,8 @@ const VARIANTS: Record<string, Ruleset> = {
   'instant stance change':         { ...DEFAULT_RULES, stanceFrames: 0 },
   'stance change 12f':             { ...DEFAULT_RULES, stanceFrames: 12 },
   'dead arms still block':         { ...DEFAULT_RULES, disabledLimbsPassThrough: false },
+  'sword arm disarms (BB)':        { ...DEFAULT_RULES, swordArmSwitch: false },
+  'no charged cuts':               { ...DEFAULT_RULES, chargedCuts: false },
 };
 const MATCHUPS: [number, number][] = [[5, 5], [8, 8], [9, 5], [7, 3]];
 

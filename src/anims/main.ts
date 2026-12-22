@@ -197,7 +197,7 @@ function makeTuner(cell: Cell, m: MoveDef) {
     const f = createFighter(0, 0, KATANA, 0, 1);
     f.stance = m.stance; f.state = { t: 'attack', move: m, frame: fr, startTick: 0, hasHit: false };
     const j = jointsOf(f), d = KATANA.bladeStart + KATANA.bladeLength;
-    return new Vector3(j.handR.x + j.dir.x * d, j.handR.y + j.dir.y * d, j.handR.z + j.dir.z * d);
+    return new Vector3(j.grip.x + j.dir.x * d, j.grip.y + j.dir.y * d, j.grip.z + j.dir.z * d);
   };
   const drawPath = () => {
     path?.dispose();
