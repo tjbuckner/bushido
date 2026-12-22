@@ -32,17 +32,20 @@ export interface BotTuning {
   mistake: number;       // chance per decision to swing at nothing
   moveScale: number;     // how hard it pushes the stick
   charge: number;        // chance an attack is held to a full charge (Ruleset.chargedCuts)
+  roll: number;          // chance a close sidestep is a roll past instead (Ruleset.rollPast)
 }
 /** Experiments: force every bot's charge chance, or one per fighter slot (-1 / missing = the level's). */
 export const BOT_CHARGE = { override: -1, bySlot: [] as number[] };
+/** Dev (&roll=1): force every bot's roll-past chance (-1 = the level's). */
+export const BOT_ROLL = { override: -1 };
 
 const L1: BotTuning = {
   reaction: 40, thinkEvery: 40, aggression: 0.08, read: 0.05, parry: 0.1, punish: 0.05,
-  spacingError: 0.7, mistake: 0.35, moveScale: 0.4, charge: 0,
+  spacingError: 0.7, mistake: 0.35, moveScale: 0.4, charge: 0, roll: 0,
 };
 const L9: BotTuning = {
   reaction: 5, thinkEvery: 5, aggression: 0.35, read: 0.95, parry: 0.85, punish: 0.95,
-  spacingError: 0.06, mistake: 0.02, moveScale: 1, charge: 0.1,
+  spacingError: 0.06, mistake: 0.02, moveScale: 1, charge: 0.1, roll: 0.3,
 };
 
 export function tuningFor(level: number): BotTuning {
@@ -349,7 +352,13 @@ export class Bot {
     }
     // Fire queued actions as fresh presses (a button held from last tick wouldn't register).
     if (this.queued && canAct) {
-      if (this.queued === 'dodge') { if (!this.last.dodge) { out.dodge = true; out.moveX = 0; this.queued = null; } }   // stick released: held forward/back would roll or turn
+      if (this.queued === 'dodge') {
+        // Stick released (held forward/back would roll or turn), except a chosen roll past a close enemy.
+        if (!this.last.dodge) {
+          const roll = w.rules.rollPast && target && Math.abs(target.x - me.pos.x) < 1.8 && (BOT_ROLL.override >= 0 ? BOT_ROLL.override : T.roll) > 0 && this.rng() < (BOT_ROLL.override >= 0 ? BOT_ROLL.override : T.roll);
+          out.dodge = true; out.moveX = roll ? me.facing : 0; this.queued = null;
+        }
+      }
       else if (this.queued === 'throw') {
         // Wait until we're in the chosen stance, then Catch + Back.
         if (me.stance === this.wantStance && me.stanceT === 0 && !this.last.catch) { out.catch = true; out.moveX = -me.facing; out.moveY = 0; this.queued = null; }

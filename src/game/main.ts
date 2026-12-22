@@ -4,7 +4,7 @@ import { BEHAVIOUR_HELP, Dummy } from './training';
 import { openTunePanel } from './tune';
 import { chapterReplay, chapters, firstEvent, type Chapter } from './howto';
 import { ReplayPlayer, ReplayRecorder, type ReplayData } from './replay';
-import { BOT_CHARGE } from '../bot/bot';
+import { BOT_CHARGE, BOT_ROLL } from '../bot/bot';
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
 import { ShowcaseCamera } from './showcase';
 import { Showroom } from './showroom';
@@ -27,9 +27,10 @@ import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
 import { lockFeet, newFootLock, type FootLock } from '../render/footlock';
 import { applyFlinch, type Flinch } from '../render/flinch';
 import { applyBounce, type Bounce } from '../render/bounce';
-import { CHARGE, PERFECT_DODGE_FRAMES, PICKUP } from '../sim/rules';
+import { CHARGE, DODGE_FRAMES, PERFECT_DODGE_FRAMES, PICKUP } from '../sim/rules';
 import { Glint } from '../render/glint';
-import type { Zone } from '../sim/types';
+import type { Vec3, Zone } from '../sim/types';
+import type { Joints } from '../sim/skeleton';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Mesh } from '@babylonjs/core';
 import { InputManager, P1_KEYS, P2_KEYS } from '../input/input';
@@ -459,6 +460,28 @@ function buildViews(m: Match): void {
   });
   for (const v of views) silhouette(v.puppet, m.structure === 'iai');
   applyMono();
+}
+
+/**
+ * Roll past (presentation only; the sim just moves the fighter): tuck toward the hips and somersault
+ * forward through the sidestep, untucking as it ends. frame < 0: not rolling.
+ */
+function rollPose(j: Joints, frame: number): Joints {
+  if (frame < 0 || frame > DODGE_FRAMES + 2) return j;
+  const u = Math.min(1, frame / DODGE_FRAMES);
+  const tuck = Math.sin(Math.PI * u) * 0.5;                       // how far in toward the centre
+  const th = 2 * Math.PI * (u * u * (3 - 2 * u));                 // one full turn, eased in and out
+  const c = { x: 0, y: 0.62 - 0.12 * Math.sin(Math.PI * u), z: 0 };
+  const cos = Math.cos(th), sin = Math.sin(th);
+  const pt = (p: Vec3): Vec3 => {
+    const x = p.x * (1 - tuck * 0.4), y = (p.y - c.y) * (1 - tuck), z = p.z * (1 - tuck);
+    return { x, y: c.y + y * cos - z * sin, z: y * sin + z * cos };   // head goes forward and down first
+  };
+  const vec = (d: Vec3): Vec3 => ({ x: d.x, y: d.y * cos - d.z * sin, z: d.y * sin + d.z * cos });
+  const out = { ...j } as Joints;
+  for (const k of ['hips', 'neck', 'head', 'shoulderL', 'elbowL', 'handL', 'shoulderR', 'elbowR', 'handR', 'hipL', 'kneeL', 'footL', 'hipR', 'kneeR', 'footR', 'grip'] as const) out[k] = pt(j[k]);
+  out.dir = vec(j.dir); out.chest = vec(j.chest); out.pelvisFwd = vec(j.pelvisFwd);
+  return out;
 }
 
 /** Iaijutsu draw leaderboard: the fastest human draws on this machine (top 10, saved in the browser). */
@@ -1207,6 +1230,7 @@ function drawThrown(m: Match | null): void {
 
 /** Dev: ?charge=0.5 makes bots hold that share of their attacks to a full charge. */
 { const c = new URLSearchParams(location.search).get('charge'); if (c !== null) BOT_CHARGE.override = Number(c); }
+{ const r = new URLSearchParams(location.search).get('roll'); if (r !== null) BOT_ROLL.override = Number(r); }   // dev: &roll=1 bots roll past on every close sidestep
 /** Dev: ?death=knees|throat|gut|stumble|plant|still|ragdoll forces every death to one kind. */
 /** Dev: &sever=head|arm forces dismemberment on every kill, &sever=0 turns it off. */
 const forcedSever = new URLSearchParams(location.search).get('sever');
@@ -1879,10 +1903,11 @@ engine.runRenderLoop(() => {
           : walkJoints(v, f, dt));
         // Planted feet stay on their spot through lunges, stance changes and shoves (not while walking,
         // which has its own footwork, or in the air).
-        const planted = !intro && !v.holdPose && f.pos.y <= 0 && v.walkAmt < 0.1 && v.runAmt < 0.1;
+        const rolling = f.state.t === 'dodge' && !!f.state.roll;
+        const planted = !intro && !v.holdPose && f.pos.y <= 0 && v.walkAmt < 0.1 && v.runAmt < 0.1 && !rolling;
         if (v.flinch) { v.flinch.t += dt * ts; if (v.flinch.t > 0.5) v.flinch = null; }
         if (v.bounce) { v.bounce.t += dt * ts; if (v.bounce.t > 0.6) v.bounce = null; }
-        const reacted = applyBounce(applyFlinch(pose, v.flinch), v.bounce);
+        const reacted = rollPose(applyBounce(applyFlinch(pose, v.flinch), v.bounce), rolling && f.state.t === 'dodge' ? f.state.frame : -1);
         p.setJoints(lockFeet(v.feet, { ...reacted, footL: { ...reacted.footL }, footR: { ...reacted.footR }, kneeL: { ...reacted.kneeL }, kneeR: { ...reacted.kneeR } },
           p.root.position.x, f.facing, dt * ts, planted));
       }
