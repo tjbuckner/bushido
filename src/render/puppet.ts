@@ -156,6 +156,7 @@ function aim(node: TransformNode, from: Vector3, to: Vector3, hint = new Vector3
 
 export class Puppet {
   face: Face | null = null;
+  readonly costume: Costume;
   private ownMaterial: StandardMaterial | null = null;
   readonly root: TransformNode;     // place/rotate this in the world
   readonly model: TransformNode;    // scaled per character; tilt this for falls
@@ -164,7 +165,11 @@ export class Puppet {
   /** The wakizashi hilt at the hip (models with a 'wakizashi' part); hidden once it's thrown. */
   private sidearm: Mesh[] = [];
 
-  constructor(scene: Scene, readonly look: CharacterLook, readonly costume: Costume = look.costumes[0]!, alt = false) {
+  constructor(scene: Scene, readonly look: CharacterLook, costume: Costume = look.costumes[0]!, alt = false) {
+    // Player 2 in a mirror match wears the character's second built costume when there is one;
+    // otherwise the first, tinted (altMaterial).
+    if (alt && look.costumes[1] && look.models?.[1] && costume === look.costumes[0]) { costume = look.costumes[1]; alt = false; }
+    this.costume = costume;
     this.root = new TransformNode(`fighter-${look.id}`, scene);
     this.model = new TransformNode('model', scene);
     this.model.parent = this.root;
@@ -186,7 +191,7 @@ export class Puppet {
       // The head has its own, brighter material (models.ts); with a face spec each fighter gets a
       // private copy whose texture the expressions are painted into.
       let headMat = alt ? altMaterial(tpl.headMaterial) : tpl.headMaterial;
-      const faceSpec = look.faces?.[ci];
+      const faceSpec = look.faces?.[ci] ?? (ci > 0 ? look.faces?.[0] : undefined);   // costumes share the head's face corner
       if (faceSpec && url) {
         const own = headMat.clone(`${headMat.name}-face`);
         headMat = own;

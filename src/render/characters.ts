@@ -56,14 +56,16 @@ export const MUSASHI: CharacterLook = {
   blurb: 'Unkempt, unbeaten ronin. The all-rounder: balanced reach and speed, the best parry ' +
     'timing, and a short sword at his hip he can throw without losing his katana.',
   scale: 1.0, weapon: KATANA_LOOK,
-  models: { 0: 'models/musashi-0.glb' },
+  models: { 0: 'models/musashi-0.glb', 1: 'models/musashi-1.glb' },   // 1: Wild Youth, player 2 in mirror matches
   // Measured on the built atlas (logs/facepx.ts luminance map): a wrapped half face, x 0 = centre line.
   faces: { 0: { region: [0, 36, 64, 112], eye: [12, 55, 32, 61], iris: 20, brow: [0, 52, 13, 56], mouth: [0, 94, 12, 99], skin: [20, 72], shade: [4, 101],
     erase: [[35, 48, 46, 57]], painted: [0, 26, 106, 118] } },   // the side view's eye, which doubled the front one in profile
+  // (costume 1 shares the face corner: see facesFor below)
   // Headband tails, from the knot at the back of the head (head-local, x0.86 head scale).
   ribbons: { 0: [-1, 1].map((s) => ({ bone: 'head' as const, anchor: [s * 0.012, 0.066, -0.116] as [number, number, number], color: '#e6e0d2', length: 0.28, width: 0.05, side: s })) },
   costumes: [
     { name: 'Duelist', colors: { top: '#6b5a45', legs: '#45444c', sash: '#2a221c', feet: '#8a7550', hair: '#17130f' }, flags: { hakama: true } },
+    { name: 'Wild Youth', colors: { top: '#4e4237', legs: '#4e4237', sash: '#161514', feet: '#8a7550', hair: '#141110' }, flags: { robe: true } },
   ],
   dress(d, c) {
     const f = c.flags ?? {};

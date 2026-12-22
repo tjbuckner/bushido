@@ -28,11 +28,10 @@ atlas_path = os.path.join(sheet.REPO, 'public', 'models', model + '.png')
 
 # Part -> views it takes paint from, and an optional UV window (u0, v0, u1, v1) to restrict it to.
 FACE = (0.0, 0.5, 0.5, 1.0)
+# Only the face is projected now (2026-12-22): the cloth projections carried the painting's noise and
+# baked lighting (the projected left leg was darker than the procedural right), so the builder's clean
+# procedural cloth is kept everywhere else.
 PARTS = {
-    'torso': (('front', 'side', 'back'), None),
-    'pelvis': (('front', 'side', 'back'), None),
-    'thighL': (('front', 'side', 'back'), None),
-    'shinL': (('front', 'side', 'back'), None),
     'head': (('front', 'side'), FACE, 0.05),   # wrapped face: front paints the front, the side view the profile
 }
 MIN_FACING = 0.35

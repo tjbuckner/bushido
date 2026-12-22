@@ -232,12 +232,15 @@ class Atlas:
                     for k in range(3):
                         self.px[o + k] = self.px[o + k] * (1 - alpha) + c[k] * alpha
 
+    MOTTLE = 0.35   # global scale: cleaner, flatter PS1 cloth (the full amounts read as dirt)
+
     def mottle(self, x, y, w, h, amount=0.08, cell=1.0, seed=1):
         """
         Hand-painted PS1 cloth: every cell (in paint units) gets its own small brightness shift, so flat
         fills read as fabric at 240p instead of plastic. Deterministic per seed.
         """
         rnd = seeded(seed)
+        amount *= self.MOTTLE
         P = self.PX
         cy = y
         while cy < y + h:

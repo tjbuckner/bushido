@@ -165,16 +165,32 @@ PATTERN_UV = (0.0, 0.0, 0.5, 0.5)   # bottom-left quarter of the atlas
 CUFF_UV = (112 / 128, 16 / 128, 1.0, 32 / 128)   # lower sleeve, own island so it can take projected paint
 
 
+def paint_leaf(atlas, cx, cy, ang, length, width, col):
+    """A pointed leaf at any angle: a chain of discs along its midrib, widest a third of the way up."""
+    dx, dy = math.cos(ang), math.sin(ang)
+    n = 14
+    for i in range(n + 1):
+        t = i / n
+        w = width * (1 - abs(t - 0.38) / 0.62) ** 0.8
+        x, y = cx + dx * (t - 0.5) * length, cy + dy * (t - 0.5) * length * 2   # v units are half as tall
+        if w > 0.15:
+            atlas.ellipse(x % 64, y % 64, w, w * 2, col)
+
+
 def paint_motif(atlas, base, motif):
-    """Fabric with a scattered light motif (small paired leaves), staggered rows, 64x64 px."""
+    """Fabric with a scattered light leaf print (sprays of three leaves at varied angles), 64x64 units,
+    tiling in both directions. Seeded, so every build paints the same cloth."""
     atlas.fill(0, 0, 64, 64, base)
-    for row in range(4):
-        for col in range(4):
-            x = 8 + col * 16 + (8 if row % 2 else 0)
-            y = 8 + row * 16
-            atlas.ellipse(x % 64 - 1.5, y, 2.4, 1.1, motif)
-            atlas.ellipse(x % 64 + 1.5, y + 1.5, 2.4, 1.1, motif)
-            atlas.ellipse(x % 64, y - 1, 1.0, 1.0, shade(motif, 0.8))
+    rnd = lib.seeded(21)
+    for row in range(3):
+        for col in range(3):
+            x = 10 + col * 21 + (10 if row % 2 else 0) + rnd.uniform(-3, 3)
+            y = 10 + row * 21 + rnd.uniform(-3, 3)
+            a0 = rnd.uniform(0, 2 * math.pi)
+            for k in range(3):
+                a = a0 + (k - 1) * 0.75
+                lx, ly = x + math.cos(a) * 3.2, y + math.sin(a) * 6.4
+                paint_leaf(atlas, lx, ly, a, rnd.uniform(6.5, 8.5), 1.6, motif if k != 1 else shade(motif, 0.88))
 
 
 def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=None, short=False, sleeve_uv=None, cuff_uv=None):
@@ -343,9 +359,13 @@ MUSASHI_COSTUMES = {
     # Samurai II duelist: cream kimono with brown round crests on the sleeves, a brown sleeveless vest with a
     # white yoke dotted in brown and ochre lapels, ochre sash, striped hakama waistband over a blue hakama
     # tucked into gaiters, white headband, neat topknot.
-    0: dict(name='Duelist', style='hakama', kimono='#dccdae', crest='#5a3a26', hakama='#354b7d', obi='#b08a4a',
+    0: dict(name='Duelist', style='hakama', kimono='#dccdae', crest='#5a3a26', hakama='#2f4472', obi='#b08a4a',
             collar='#f0e8d4', hair='#15110e', band='#ece7da', wraps='#354b7d', tabi='#2a2a33', vest='#6b3f22', yoke='#efe8d8',
-            lapel='#c8952e', cord='#3a2a24', neat=True, skin='#b07e42', head_scale=0.86, head_lift=0.018, painted=True),
+            lapel='#b4893e', cord='#3a2a24', neat=True, skin='#b07e42', head_scale=0.86, head_lift=0.018, painted=True),
+    # Wild youth (Samurai I: Takezo before he becomes Musashi): a dark brown robe with a pale leaf print,
+    # black obi, bare shins, untidy hair, no headband. Same head as the duelist (the face projection fits).
+    3: dict(name='Wild Youth', style='robe', kimono='#4e4237', motif='#a99c86', hakama='#4e4237', obi='#161514',
+            collar='#3a3129', hair='#141110', skin='#b07e42', head_scale=0.86, head_lift=0.018, painted=True, print=True),
     # Bodyguard (Yojimbo / Sanjuro): faded grey kimono to below the knee, no hakama, bare shins, scruffy.
     1: dict(name='The Bodyguard', style='robe', kimono='#6f7178', crest='#d8d2c2', hakama='#6f7178', obi='#3a3833',
             collar='#2e2d2b', hair='#141210'),
@@ -364,9 +384,11 @@ def musashi(atlas, c):
 
     # Torso: kimono with a wide obi, a crossed collar, and the neck.
     t = Part('torso')
-    t.loft([ring(-0.02, 0.17, 0.13, kimono), ring(0.03, 0.175, 0.135, obi), ring(0.13, 0.175, 0.135, obi),
-            ring(0.14, 0.175, 0.133, kimono), ring(0.30, 0.200, 0.128, kimono), ring(0.42, 0.205, 0.114, kimono),
-            ring(0.48, 0.195, 0.102, kimono, cz=-0.01), ring(0.53, 0.090, 0.075, kimono, cz=-0.02)], sides=12)   # inside the vest
+    kt = (1.0, 1.0, 1.0) if c.get('print') else kimono         # printed robe: the texture carries the colour (the obi stays dark)
+    t.loft([ring(-0.02, 0.17, 0.13, kt), ring(0.03, 0.175, 0.135, obi), ring(0.13, 0.175, 0.135, obi),
+            ring(0.14, 0.175, 0.133, kt), ring(0.30, 0.200, 0.128, kt), ring(0.42, 0.205, 0.114, kt),
+            ring(0.48, 0.195, 0.102, kt, cz=-0.01), ring(0.53, 0.090, 0.075, kt, cz=-0.02)], sides=12,
+           uv_rect=PATTERN_UV if c.get('print') else None, uv_by_t=bool(c.get('print')))   # inside the vest
     if 'vest' in c:
         # Vest texture in the atlas's top-right quarter (see lib.loft for how a rect wraps a loft).
         # Layout follows concept-duelist-front/side/back. The rect is u: 64 + 64 * f (f = 0 at +x, 0.25 front,
@@ -397,7 +419,7 @@ def musashi(atlas, c):
             y0, y1 = Y(tt), Y(tt - (V_HI - 0.0) / steps) + 0.05
             k = (V_HI - tt) / (V_HI - 0.12)
             hw = 3.0 - 2.2 * min(k, 1.0)                     # half-width of the kimono gap: a deep V
-            lw = 2.1                                         # lapel width
+            lw = 1.5                                         # lapel width
             atlas.fill(FX - hw, y0, 2 * hw, y1 - y0, kimono)
             atlas.fill(FX - hw - lw, y0, lw, y1 - y0, lapel)
             atlas.fill(FX + hw, y0, lw, y1 - y0, lapel)
@@ -513,7 +535,7 @@ def musashi(atlas, c):
         atlas.mottle(64, 0, 48, 16, 0.08, seed=13)
         gaiter_uv = (64 / 128, 0.0, 112 / 128, 16 / 128)
     if 'motif' in c:
-        paint_motif(atlas, hakama, hexrgb(c['motif']))
+        paint_motif(atlas, kimono if c.get('print') else hakama, hexrgb(c['motif']))
         pattern = PATTERN_UV
     pv = Part('pelvis')
     if style == 'hakama':
@@ -523,8 +545,10 @@ def musashi(atlas, c):
                 color_fn=lambda ri, k, s: shade(s['color'], 0.84) if k % 2 == 0 else s['color'])
     elif style == 'robe':
         # Kimono skirt to below the knee; the front panels overlap in a line down the front.
-        pv.loft([ring(0.06, 0.172, 0.132, kimono), ring(-0.15, 0.19, 0.15, kimono), ring(-0.40, 0.2, 0.16, kimono),
-                 ring(-0.52, 0.2, 0.16, shade(kimono, 0.7))], sides=12, cap_end=False)
+        kc = (1.0, 1.0, 1.0) if c.get('print') else kimono
+        pv.loft([ring(0.06, 0.172, 0.132, kc), ring(-0.15, 0.19, 0.15, kc), ring(-0.40, 0.2, 0.16, kc),
+                 ring(-0.52, 0.2, 0.16, shade(kc, 0.7))], sides=12, cap_end=False, uv_rect=PATTERN_UV if c.get('print') else None,
+                uv_by_t=bool(c.get('print')))
         pv.tube([(0.04, 0.05, 0.135), (0.07, -0.25, 0.155), (0.09, -0.51, 0.162)], 0.012, shade(kimono, 0.55), sides=4, flat=0.4)
     else:
         # Ragged short kimono: hem at mid-thigh with hanging tatters.
@@ -604,7 +628,7 @@ def musashi(atlas, c):
     parts.append(h)
 
     for s in ('L', 'R'):
-        arm = arm_parts(s, kimono, shade(kimono, 0.45), skin, short='vest' in c, sleeve_uv=PATTERN_UV if 'vest' in c else None,
+        arm = arm_parts(s, kimono, shade(kimono, 0.45), skin, short='vest' in c, sleeve_uv=PATTERN_UV if ('vest' in c or c.get('print')) else None,
                          cuff_uv=CUFF_UV if 'vest' in c else None)
         parts += arm
         if style == 'hakama':
@@ -619,7 +643,7 @@ def musashi(atlas, c):
 
 
 # One costume per character for now; the Bodyguard (1) and Wild Farmer (2) are shelved, not deleted.
-BUILDERS = {'musashi': (musashi, {0: MUSASHI_COSTUMES[0]})}
+BUILDERS = {'musashi': (musashi, {0: MUSASHI_COSTUMES[0], 1: MUSASHI_COSTUMES[3]})}   # 1: player 2 in mirror matches
 
 
 def build(cid, out_dir):

@@ -25,6 +25,9 @@ model = args[0]
 colours = int(args[1]) if len(args) > 1 else 16
 atlas_path = os.path.join(REPO, 'public', 'models', model + '.png')
 override = os.path.join(REPO, 'art', 'textures', model + '.png')
+# Costumes that share a head with another model copy that model's finished face corner (top-left
+# quarter): e.g. musashi-1 (no headband) would otherwise get the target's headband painted on.
+FACE_FROM = {'musashi-1': 'musashi-0'}
 
 
 def load(path):
@@ -67,6 +70,13 @@ if os.path.exists(override):
     print(f'TEXTURE {model}: hand-painted override {override}')
 im, px = load(atlas_path)
 h, w = px.shape[:2]
+src = FACE_FROM.get(model)
+if src and not os.path.exists(override):
+    sim, spx = load(os.path.join(REPO, 'public', 'models', src + '.png'))
+    if spx.shape == px.shape:
+        px[h // 2:, :w // 2] = spx[h // 2:, :w // 2]          # numpy rows run bottom-up: top-left quarter
+        print(f'TEXTURE {model}: face corner from {src}')
+    bpy.data.images.remove(sim)
 if not os.path.exists(override) and colours > 0:
     q = h // 2
     for y0 in (0, q):
