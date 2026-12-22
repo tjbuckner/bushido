@@ -26,11 +26,20 @@
       #tune #reach { display: flex; gap: 3px; } #tune .r { flex: 1; text-align: center; background: #1d1a17; padding: 3px 0; font-size: 11px; }
       #tune .r.k { background: #5a0d12; color: #fff; } #tune .r.n { color: #6a6358; }
       #tune pre { white-space: pre-wrap; word-break: break-all; background: #0c0b0a; padding: 6px; color: #c9a66b; font-size: 11px; }
+      #tabs { position: fixed; left: 8px; top: 6px; display: flex; gap: 6px; }
+      #tabs button.on { border-color: #d0101a; color: #fbf7ee; background: #2a1414; }
+      #heads > div { position: fixed; top: 38px; height: 24px; line-height: 24px; text-align: center; border-bottom: 2px solid #d0101a; color: #9a9282; }
+      #heads b { color: #fbf7ee; font-size: 13px; } #heads small { color: #6a6358; }
+      .label .btn { font-style: normal; display: inline-block; color: var(--c); font-weight: bold; font-size: 14px; margin-right: 4px; }
+      .label .btn small { font-size: 9px; color: #fbf7ee; border: 1px solid #8a8273; padding: 0 3px; margin-left: 3px; vertical-align: 2px; }
+      .label em { font-style: normal; color: #c9a66b; margin-right: 4px; }
       #tune .hint { color: #8a8273; font-size: 11px; }
     </style>
   </head>
   <body>
     <canvas id="c"></canvas>
+    <div id="tabs"></div>
+    <div id="heads"></div>
     <div id="bar"></div>
     <script type="module" src="/src/anims/main.ts"></script>
   </body>

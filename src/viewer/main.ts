@@ -252,6 +252,8 @@ if (q.get('axestest')) {
 
 layout();
 // Dev camera: &alpha=&beta=&radius=&ty= (radians, metres), e.g. a front close-up: alpha=0&beta=1.45&radius=0.9&ty=1.6
+// ?face=... starts on a close-up of the face (the URL's own camera params still win).
+if (q.get('face')) { camera.alpha = 0.2; camera.beta = 1.5; camera.radius = 0.7; camera.target.y = 1.6; }
 for (const [k, set] of [['alpha', (v: number) => { camera.alpha = v; }], ['beta', (v: number) => { camera.beta = v; }], ['radius', (v: number) => { camera.radius = v; }], ['ty', (v: number) => { camera.target.y = v; }]] as const) {
   const v = q.get(k);
   if (v !== null) set(Number(v));
