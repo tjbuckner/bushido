@@ -105,7 +105,10 @@ check('rematch resets the score', m.sides.every((s) => s.wins === 0) && m.round 
   check('winner stays on: winners keep the seat, losers go to the back of the line', ok && k.log.length >= 3);
   check('winner stays on: the first player to 3 wins takes the match', k.phase === 'over' && champ >= 0 && k.memberName(k.matchWinner) === `P${champ + 1}`);
   const snap = k.snapshot(); k.rematch();
-  check('winner stays on: rematch resets the line; restore brings it back', k.king!.wins.every((w) => w === 0) && (k.restore(snap), k.king!.wins[champ] === 3));
+  const reset = k.king!.wins.every((w) => w === 0);
+  k.restore(snap);
+  const back: number = k.king!.wins[champ] ?? -1;
+  check('winner stays on: rematch resets the line; restore brings it back', reset && back === 3);
 }
 
 if (failures) { console.error(`\n${failures} check(s) failed`); process.exit(1); }
