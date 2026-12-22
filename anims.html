@@ -13,6 +13,20 @@
       #bar { position: fixed; right: 8px; top: 8px; display: flex; gap: 6px; }
       button { font: inherit; color: #e8e2d0; background: #1b1916; border: 1px solid #3a352d; padding: 4px 8px; cursor: pointer; }
       button.on { border-color: #d0101a; }
+      .label a { pointer-events: auto; color: #d0101a; text-decoration: none; margin-left: 6px; }
+      body.tuning #bar { right: 348px; }
+      #tune { position: fixed; right: 0; top: 0; bottom: 0; width: 340px; box-sizing: border-box; overflow-y: auto; padding: 10px 12px; background: #141210; border-left: 1px solid #2a2622; }
+      #tune h3 { margin: 0 0 8px; font-size: 14px; color: #fbf7ee; } #tune h3 small { color: #8a8273; font-weight: normal; }
+      #tune h4 { margin: 12px 0 4px; color: #d0101a; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+      #tune .row, #tune .scrub { display: grid; grid-template-columns: 96px 1fr 46px; align-items: center; gap: 6px; margin: 2px 0; }
+      #tune .scrub { grid-template-columns: 44px 1fr 110px; margin-bottom: 6px; }
+      #tune input[type=range] { width: 100%; accent-color: #d0101a; }
+      #tune .row b { color: #c9a66b; font-weight: normal; text-align: right; }
+      #tune .btns { display: flex; gap: 6px; margin-bottom: 8px; }
+      #tune #reach { display: flex; gap: 3px; } #tune .r { flex: 1; text-align: center; background: #1d1a17; padding: 3px 0; font-size: 11px; }
+      #tune .r.k { background: #5a0d12; color: #fff; } #tune .r.n { color: #6a6358; }
+      #tune pre { white-space: pre-wrap; word-break: break-all; background: #0c0b0a; padding: 6px; color: #c9a66b; font-size: 11px; }
+      #tune .hint { color: #8a8273; font-size: 11px; }
     </style>
   </head>
   <body>

@@ -3,11 +3,16 @@
  * they can be audited side by side. Drag in a cell to orbit it, wheel to zoom; double-click resets.
  * Sim states are posed straight from the sim (jointsOf), presentation poses from src/render/anim.ts.
  *   ?c=musashi  character · ?speed=0.5 · ?ps1=0  no vertex snapping · ?only=dodge  filter by name
+ *   ?tune=katana.mid.normal  tweak panel for one move: sliders, frame scrubber, blade path, live
+ *   reach (run through the real sim), and Copy for the edited line to paste into src/sim/data.
  */
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
 import { Viewport } from '@babylonjs/core/Maths/math.viewport';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { createDuel, stepWorld } from '../sim/world';
+import { NO_INTENT } from '../sim/types';
 import { bowPose, idlePose, runPose, victoryPose, walkPose, RUN_STRIDE, STRIDE } from '../render/anim';
 import { ROSTER, MUSASHI } from '../render/characters';
 import { Puppet, preloadLooks } from '../render/puppet';
@@ -18,7 +23,7 @@ import { KATANA } from '../sim/data/katana';
 import { createFighter, type Fighter } from '../sim/fighter';
 import { CATCH, DEFAULT_RULES, DODGE_DEPTH, DODGE_FRAMES, PICKUP, SHOVE, BACKSTEP } from '../sim/rules';
 import { poseOf, solvePose, type Joints } from '../sim/skeleton';
-import type { Stance } from '../sim/types';
+import type { BladeKey, MoveDef, Stance } from '../sim/types';
 
 const q = new URLSearchParams(location.search);
 const look = ROSTER.find((l) => l.id === q.get('c')) ?? MUSASHI;
@@ -26,7 +31,7 @@ const speed = Number(q.get('speed') ?? 1);
 if (q.get('ps1') === '0') PS1.enabled = false;
 
 /** One looping clip: `len` frames at 60 fps (plus a short idle hold), posed per frame. */
-interface Clip { name: string; sub: string; len: number; pose: (f: Fighter, frame: number) => { j: Joints; x?: number; y?: number; z?: number } }
+interface Clip { name: string; sub: string; len: number; move?: MoveDef; pose: (f: Fighter, frame: number) => { j: Joints; x?: number; y?: number; z?: number } }
 
 const HOLD = 24;                                   // idle frames between loops, so the start reads
 const sim = (f: Fighter) => ({ j: jointsOf(f) });
@@ -39,10 +44,13 @@ const after = (f: Fighter, frame: number, end: number, stance: Stance) => {
 
 const clips: Clip[] = [];
 for (const m of KATANA.moves) {
-  const end = m.startup + m.active + m.recovery;
+  // Lengths are read live, so the tweak panel can change the timings.
+  const end = () => m.startup + m.active + m.recovery;
   clips.push({
-    name: `${m.stance} ${m.kind}`, sub: `${m.name ?? m.id} ${m.kanji ?? ''} · ${m.startup}/${m.active}/${m.recovery}f`, len: end + HOLD,
-    pose: (f, fr) => after(f, fr, end, m.stance) ?? (f.stance = m.stance, f.state = { t: 'attack', move: m, frame: fr, startTick: 0, hasHit: false }, sim(f)),
+    name: `${m.stance} ${m.kind}`, move: m,
+    get sub() { return `${m.name ?? m.id} ${m.kanji ?? ''} · ${m.startup}/${m.active}/${m.recovery}f`; },
+    get len() { return end() + HOLD; },
+    pose: (f, fr) => after(f, fr, end(), m.stance) ?? (f.stance = m.stance, f.state = { t: 'attack', move: m, frame: fr, startTick: 0, hasHit: false }, sim(f)),
   });
 }
 const dodgeEnd = DODGE_FRAMES + DEFAULT_RULES.dodgeRecovery;
@@ -95,7 +103,9 @@ clips.push(
     pose: (f, fr) => ({ j: solvePose(victoryPose(look.weapon, fr / 60), look.weapon.offHand) }) },
 );
 const only = q.get('only');
-const shown = only ? clips.filter((c) => c.name.includes(only)) : clips;
+const tune = q.get('tune');
+const shown = tune ? clips.filter((c) => c.move && (c.move.id === tune || c.name === tune)).slice(0, 1)
+  : only ? clips.filter((c) => c.name.includes(only)) : clips;
 
 // ------------------------------------------------------------------------------------------
 
@@ -121,7 +131,7 @@ const cells: Cell[] = shown.map((clip, i) => {
   const cam = new ArcRotateCamera(`cam${i}`, -Math.PI / 2 - 0.35, 1.45, 3.2, new Vector3(x, 0.8, z), scene);
   cam.layerMask = bit; cam.minZ = 0.05; cam.fov = 0.7;
   const label = document.createElement('div'); label.className = 'label';
-  label.innerHTML = `<b>${clip.name}</b><br><span>${clip.sub}</span>`;
+  label.innerHTML = `<b>${clip.name}</b>${clip.move && !tune ? ` <a href="?tune=${clip.move.id}">tune ›</a>` : ''}<br><span>${clip.sub}</span>`;
   const box = document.createElement('div'); box.className = 'cell';
   document.body.append(box, label);
   return { clip, f: createFighter(0, 0, KATANA, 0, 1), p, cam, frame: (i * 7) % clip.len, label, box };
@@ -131,7 +141,7 @@ scene.activeCameras = cells.map((c) => c.cam);
 // Grid layout: as square as the window allows.
 let cols = 1, rows = 1;
 function layout(): void {
-  const n = cells.length, W = window.innerWidth, H = window.innerHeight;
+  const n = cells.length, W = window.innerWidth - (document.body.classList.contains('tuning') ? 340 : 0), H = window.innerHeight;
   let best = 0;
   for (let c = 1; c <= n; c++) {
     const r = Math.ceil(n / c), size = Math.min(W / c, H / r);
@@ -139,7 +149,8 @@ function layout(): void {
   }
   cells.forEach((c, i) => {
     const cx = i % cols, cy = Math.floor(i / cols);
-    c.cam.viewport = new Viewport(cx / cols, 1 - (cy + 1) / rows, 1 / cols, 1 / rows);
+    const fw = W / window.innerWidth;
+    c.cam.viewport = new Viewport((cx / cols) * fw, 1 - (cy + 1) / rows, fw / cols, 1 / rows);
     Object.assign(c.box.style, { left: `${(cx / cols) * W}px`, top: `${(cy / rows) * H}px`, width: `${W / cols}px`, height: `${H / rows}px` });
     Object.assign(c.label.style, { left: `${(cx / cols) * W + 4}px`, top: `${((cy + 1) / rows) * H - 36}px` });
   });
@@ -171,6 +182,118 @@ btn('step ▸', () => { paused = true; step++; });
 btn('0.25×', () => { slow = slow === 0.25 ? 1 : 0.25; });
 let slow = 1;
 
+// ---- tweak panel (?tune=<move id>) --------------------------------------------------------
+const tuner = tune && cells[0]?.clip.move ? makeTuner(cells[0], cells[0].clip.move) : null;
+
+function makeTuner(cell: Cell, m: MoveDef) {
+  const W = m as { -readonly [K in keyof MoveDef]: MoveDef[K] };
+  const panel = document.createElement('div'); panel.id = 'tune';
+  document.body.appendChild(panel);
+  document.body.classList.add('tuning');
+  layout();
+  // Blade-tip path over the active frames, parented to the puppet (fighter-local space).
+  let path: ReturnType<typeof MeshBuilder.CreateLines> | null = null;
+  const tipAt = (fr: number) => {
+    const f = createFighter(0, 0, KATANA, 0, 1);
+    f.stance = m.stance; f.state = { t: 'attack', move: m, frame: fr, startTick: 0, hasHit: false };
+    const j = jointsOf(f), d = KATANA.bladeStart + KATANA.bladeLength;
+    return new Vector3(j.handR.x + j.dir.x * d, j.handR.y + j.dir.y * d, j.handR.z + j.dir.z * d);
+  };
+  const drawPath = () => {
+    path?.dispose();
+    const pts: Vector3[] = [];
+    for (let fr = m.startup; fr <= m.startup + m.active; fr += 0.25) pts.push(tipAt(fr));
+    path = MeshBuilder.CreateLines('tipPath', { points: pts }, scene);
+    path.color = new Color3(0.9, 0.1, 0.12); path.parent = cell.p.root; path.layerMask = cell.p.root.getChildMeshes()[0]?.layerMask ?? 1;
+  };
+  // What the move does to a standing, guarding opponent at each distance (the real sim).
+  const reach = () => [0.8, 1.0, 1.2, 1.4, 1.6, 1.8].map((d) => {
+    const w = createDuel(KATANA, KATANA, d); w.fighters[0]!.stance = m.stance;
+    let out = '–';
+    for (let t = 0; t < 80 && out === '–'; t++) {
+      stepWorld(w, [t === 0 ? { ...NO_INTENT, attackNormal: m.kind === 'normal', attackReverse: m.kind === 'reverse' } : NO_INTENT, NO_INTENT]);
+      for (const e of w.events) if (e.type === 'clash' && e.block) out = 'guard'; else if (e.type === 'hit') out = e.fatal ? 'KILL' : e.zone;
+    }
+    return `<span class="r ${out === 'KILL' ? 'k' : out === '–' ? 'n' : ''}">${d.toFixed(1)}<br>${out}</span>`;
+  }).join('');
+  const num = (v: number) => (Math.round(v * 1000) / 1000).toString();
+  const keyLine = (k: BladeKey) => {
+    const d = { x: k.tip.x - k.base.x, y: k.tip.y - k.base.y, z: k.tip.z - k.base.z };
+    const l = Math.hypot(d.x, d.y, d.z) || 1;
+    return `key(${[k.base.x, k.base.y, k.base.z, d.x / l, d.y / l, d.z / l].map((v) => num(v).padStart(5)).join(', ')})`;
+  };
+  const line = () => `{ id: '${m.id}', name: '${m.name}', kanji: '${m.kanji}', kind: '${m.kind}', stance: '${m.stance}', startup: ${m.startup}, active: ${m.active}, recovery: ${m.recovery}, lunge: ${num(m.lunge)},\n    from: ${keyLine(m.from)}, to: ${keyLine(m.to)} },`;
+  // A blade key edited as hand position + direction (the tip follows at blade length).
+  const setKey = (which: 'from' | 'to', part: 'base' | 'dir', axis: 'x' | 'y' | 'z', v: number) => {
+    const k = W[which], d = { x: k.tip.x - k.base.x, y: k.tip.y - k.base.y, z: k.tip.z - k.base.z };
+    const L = Math.hypot(d.x, d.y, d.z) || 1;
+    const base = { ...k.base }, dir = { x: d.x / L, y: d.y / L, z: d.z / L };
+    if (part === 'base') base[axis] = v; else dir[axis] = v;
+    const dl = Math.hypot(dir.x, dir.y, dir.z) || 1;
+    W[which] = { base, tip: { x: base.x + (dir.x / dl) * L, y: base.y + (dir.y / dl) * L, z: base.z + (dir.z / dl) * L } };
+  };
+  const getKey = (which: 'from' | 'to', part: 'base' | 'dir', axis: 'x' | 'y' | 'z') => {
+    const k = m[which];
+    if (part === 'base') return k.base[axis];
+    const d = { x: k.tip.x - k.base.x, y: k.tip.y - k.base.y, z: k.tip.z - k.base.z };
+    return d[axis] / (Math.hypot(d.x, d.y, d.z) || 1);
+  };
+  type Row = { label: string; min: number; max: number; step: number; get: () => number; set: (v: number) => void };
+  const rows: Row[] = [
+    { label: 'startup', min: 4, max: 30, step: 1, get: () => m.startup, set: (v) => { W.startup = v; } },
+    { label: 'active', min: 1, max: 15, step: 1, get: () => m.active, set: (v) => { W.active = v; } },
+    { label: 'recovery', min: 6, max: 40, step: 1, get: () => m.recovery, set: (v) => { W.recovery = v; } },
+    { label: 'lunge m', min: 0, max: 1, step: 0.01, get: () => m.lunge, set: (v) => { W.lunge = v; } },
+  ];
+  for (const which of ['from', 'to'] as const) for (const part of ['base', 'dir'] as const) for (const axis of ['x', 'y', 'z'] as const) {
+    const lim = part === 'base' ? (axis === 'y' ? [0.2, 2] : [-0.8, 0.9]) : [-1, 1];
+    rows.push({ label: `${which} ${part === 'base' ? 'hand' : 'dir'} ${axis}`, min: lim[0]!, max: lim[1]!, step: 0.01,
+      get: () => getKey(which, part, axis), set: (v) => setKey(which, part, axis, v) });
+  }
+  const orig = line();
+  panel.innerHTML = `<h3>${m.name} <small>${m.id}</small></h3>
+    <label class="scrub">frame <input type="range" id="fr" min="0" step="0.25"> <span id="frv"></span></label>
+    <div class="btns"><button id="play">pause</button><button id="copy">copy line</button><button id="reset">reset</button></div>
+    <div id="rows"></div>
+    <h4>vs a standing guard (metres)</h4><div id="reach"></div>
+    <h4>line for src/sim/data</h4><pre id="out"></pre>
+    <p class="hint">Edits change this page only. Paste the line into the weapon file, then run npm run check.</p>`;
+  const rowsEl = panel.querySelector('#rows')!;
+  const inputs: [Row, HTMLInputElement, HTMLSpanElement][] = rows.map((r) => {
+    const el = document.createElement('label'); el.className = 'row';
+    el.innerHTML = `<span>${r.label}</span><input type="range" min="${r.min}" max="${r.max}" step="${r.step}"><b></b>`;
+    rowsEl.appendChild(el);
+    const inp = el.querySelector('input')!, val = el.querySelector('b')!;
+    inp.oninput = () => { r.set(Number(inp.value)); val.textContent = num(Number(inp.value)); changed(); };
+    return [r, inp, val];
+  });
+  const fr = panel.querySelector<HTMLInputElement>('#fr')!, frv = panel.querySelector('#frv')!;
+  let scrubbing = false;
+  fr.oninput = () => { scrubbing = true; paused = true; cell.frame = Number(fr.value); playBtn.textContent = 'play'; };
+  const playBtn = panel.querySelector<HTMLButtonElement>('#play')!;
+  playBtn.onclick = () => { paused = !paused; scrubbing = false; playBtn.textContent = paused ? 'play' : 'pause'; };
+  panel.querySelector<HTMLButtonElement>('#copy')!.onclick = () => { void navigator.clipboard?.writeText(line()); };
+  panel.querySelector<HTMLButtonElement>('#reset')!.onclick = () => location.reload();
+  let reachT = 0;
+  function changed(): void {
+    for (const [r, inp, val] of inputs) if (document.activeElement !== inp) { inp.value = String(r.get()); val.textContent = num(r.get()); }
+    panel.querySelector('#out')!.textContent = line() + (line() === orig ? '' : '\n// was:\n' + orig);
+    cell.label.innerHTML = `<b>${cell.clip.name}</b><br><span>${cell.clip.sub}</span>`;
+    drawPath();
+    clearTimeout(reachT);
+    reachT = window.setTimeout(() => { panel.querySelector('#reach')!.innerHTML = reach(); }, 120);
+  }
+  changed();
+  return {
+    frame(): void {
+      fr.max = String(cell.clip.len - 1);
+      if (!scrubbing) fr.value = String(cell.frame);
+      const f = cell.frame;
+      frv.textContent = `${f.toFixed(1)} · ${f < m.startup ? 'startup' : f < m.startup + m.active ? 'ACTIVE' : f < m.startup + m.active + m.recovery ? 'recovery' : 'idle'}`;
+    },
+  };
+}
+
 engine.runRenderLoop(() => {
   const dt = engine.getDeltaTime() / 1000;
   const adv = paused ? step : dt * 60 * speed * slow;
@@ -182,5 +305,6 @@ engine.runRenderLoop(() => {
     const base = c.cam.target;
     c.p.root.position.set(base.x - x, y, base.z + z);   // x: distance moved backwards
   }
+  if (tuner) tuner.frame();
   scene.render();
 });
