@@ -61,6 +61,9 @@ export class Effects {
     this.sparkMat.diffuseColor = Color3.Black();
     this.sparkMat.disableLighting = true;
     this.dustMat = flat(scene, '#8f8576');
+    // Fill the pools up front: a killing blow sprays ~70 drops at once, and building those boxes
+    // mid-fight made the first kill of a match a long frame.
+    for (const [k, n] of [['blood', 140], ['spark', 48], ['dust', 16]] as const) for (let i = 0; i < n; i++) this.give(MeshBuilder.CreateBox(k, { size: 1 }, scene));
     // Warm every effect shader up front: the first blood of a match used to stall a frame ~200 ms.
     // Compiling isn't enough (the GPU driver finishes the job on the first real draw), so each
     // material is drawn once on a speck in front of the camera during the first frames (update()).

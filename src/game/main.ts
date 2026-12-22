@@ -702,19 +702,27 @@ let uiPixel = 0;
 /** Keep the UI's pixel size in step with the 3D view's (call every frame; it only touches the DOM on change). */
 let uiZoom = 0;
 let uiSyncKey = '';
+/**
+ * The canvas's CSS size, kept by a ResizeObserver. Reading clientWidth/Height mid-frame forces the
+ * browser to lay out the page right then if anything in the DOM changed (the kill frame adds labels
+ * and callouts): that cost 8 ms on every first kill.
+ */
+const cvSize = { w: engine.getRenderingCanvas()!.clientWidth, h: engine.getRenderingCanvas()!.clientHeight };
+new ResizeObserver(([e]) => { if (e) { cvSize.w = e.contentRect.width; cvSize.h = e.contentRect.height; } }).observe(engine.getRenderingCanvas()!);
+
 function syncUiPixels(): void {
   // Runs every frame: nothing to do unless the canvas size or the PS1 switch changed.
-  const key = `${engine.getRenderingCanvas()?.clientHeight}|${PS1.enabled}|${PS1.lines}`;
+  const key = `${cvSize.h}|${PS1.enabled}|${PS1.lines}`;
   if (key === uiSyncKey) return;
   uiSyncKey = key;
-  const z = Math.min(2.2, Math.max(0.8, Math.round(((engine.getRenderingCanvas()?.clientHeight ?? 640) / 640) * 20) / 20));
+  const z = Math.min(2.2, Math.max(0.8, Math.round(((cvSize.h ?? 640) / 640) * 20) / 20));
   if (z !== uiZoom) { uiZoom = z; document.documentElement.style.setProperty('--uiz', String(z)); }
   const on = PS1.enabled;
   document.documentElement.classList.toggle('ps1', on);
   if (!on) return;
-  const n = Math.max(2, Math.round((engine.getRenderingCanvas()?.clientHeight ?? 720) / PS1.lines));
+  const n = Math.max(2, Math.round((cvSize.h ?? 720) / PS1.lines));
   // Text grid: the PS1's 480-line hi-res mode (what many games used for text and menus), half the 3D's block.
-  const h = engine.getRenderingCanvas()?.clientHeight ?? 720;
+  const h = cvSize.h ?? 720;
   document.documentElement.style.setProperty('--px', Math.max(1, Math.round((h / (PS1.lines * 2)) * 4) / 4) + 'px');
   if (n === uiPixel) return;
   uiPixel = n;
@@ -1004,7 +1012,7 @@ function drawStanceMarkers(m: Match | null): void {
     lad.dataset.key = ladKey;
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; el.style.position = 'fixed'; }
     const head = v.puppet.bones.head.getAbsolutePosition();
-    const vp = camera.viewport.toGlobal(cv.clientWidth, cv.clientHeight);
+    const vp = camera.viewport.toGlobal(cvSize.w, cvSize.h);
     const s = Vector3.Project(head.add(new Vector3(0, 0.2, 0)), Matrix.Identity(), scene.getTransformMatrix(), vp);
     // The ladder sits at head height just behind the fighter's back (out of the space between them).
     const b = Vector3.Project(head.add(new Vector3(-f.facing * 0.42, -0.02, 0)), Matrix.Identity(), scene.getTransformMatrix(), vp);
@@ -1037,7 +1045,7 @@ function drawPickLabels(m: Match | null): void {
     const btn = p.pad ? '<span style="display:inline-block;padding:2px 6px;border-radius:7px 7px 4px 4px;background:#2a2a2e;color:#c9c2b4;font-size:11px">L1</span>'
       : `<span style="display:inline-block;padding:2px 5px;border-radius:3px;background:#efe8d8;color:#1a1712;font:bold 11px monospace">${keyName(p.keys.catch)}</span>`;
     el.innerHTML = `PICK UP ${btn}<div style="text-align:center;font-size:18px;line-height:1;margin-top:2px">▼</div>`;
-    const s = Vector3.Project(new Vector3(d.x, 0.55 + 0.06 * Math.sin(performance.now() / 160), d.z), Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(cv.clientWidth, cv.clientHeight));
+    const s = Vector3.Project(new Vector3(d.x, 0.55 + 0.06 * Math.sin(performance.now() / 160), d.z), Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(cvSize.w, cvSize.h));
     if (!Number.isFinite(s.x)) return;
     el.style.display = ''; el.style.left = `${s.x}px`; el.style.top = `${s.y}px`; el.style.opacity = near ? '1' : '0.55';
   });
@@ -1084,7 +1092,7 @@ function clearFlyers(): void { for (const f of flyers) f.node.dispose(); flyers 
 /** HP mode: a red number pops off the hit and floats up (MMO style); clean cuts in gold, bigger. */
 function damagePop(at: { x: number; y: number; z: number }, dmg: number, clean: boolean): void {
   const cv = engine.getRenderingCanvas()!;
-  const s = Vector3.Project(new Vector3(at.x, at.y + 0.15, at.z), Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(cv.clientWidth, cv.clientHeight));
+  const s = Vector3.Project(new Vector3(at.x, at.y + 0.15, at.z), Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(cvSize.w, cvSize.h));
   if (!Number.isFinite(s.x)) return;
   const el = document.createElement('div');
   el.className = clean ? 'dmg-pop big' : 'dmg-pop';
@@ -1929,7 +1937,7 @@ engine.runRenderLoop(() => {
       if (!killShot.local) killShot.local = Vector3.TransformCoordinates(killShot.at, mtx.clone().invert());
       else killShot.at = Vector3.TransformCoordinates(killShot.local, mtx);
     }
-    const p = Vector3.Project(killShot.at, Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(cv.clientWidth, cv.clientHeight));
+    const p = Vector3.Project(killShot.at, Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(cvSize.w, cvSize.h));
     if (a > 0 && Number.isFinite(p.x) && Number.isFinite(p.y)) killCall.update(p.x, p.y, a); else if (a <= 0) killCall.hide();
   } else {
     // Between the blow and the round being decided (phase still 'fight' for a tick or two) keep it as it is.
