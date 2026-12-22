@@ -1,6 +1,6 @@
 import type { Fighter } from './fighter';
 import { BACKSTEP, CATCH, PICKUP, SHOVE } from './rules';
-import { grounded, legsOut } from './fighter';
+import { grounded, legsOut, zoneDisabled } from './fighter';
 import type { Capsule, Stance, Vec3, WeaponDef, Zone } from './types';
 import { v3 } from './types';
 
@@ -171,6 +171,10 @@ export function poseOf(f: Fighter): Pose {
   } else if (s.t === 'stagger') {
     const k = 1 - s.frame / s.duration;            // recoil, easing back to guard
     p = { ...base, handR: add(base.handR, v3(0.05 * k, -0.12 * k, -0.15 * k)), lean: base.lean - 0.1 * k };
+  }
+  if (f.weapon.twoHanded && zoneDisabled(f, 'armL') && s.t !== 'dead') {
+    // Off-hand arm cut: it lets go of the hilt and hangs; the sword is swung one-handed.
+    p = { ...p, handL: v3(-0.26, p.hips.y - 0.04, 0.06) };
   }
   if (legsOut(f) === 2 && s.t !== 'dead') {
     // Both legs cut: down on the knees, still fighting. Everything above the hips drops with them

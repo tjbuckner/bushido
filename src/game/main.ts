@@ -642,6 +642,7 @@ function afterTick(m: Match): void {
       else if (e.type === 'pickup') hud.callout(e.fighter, 'RE-ARMED', '', '#5a5a5a', 0.8);
       else if (e.type === 'hit' && !e.fatal && !e.blunt) hud.callout(e.attacker, ZONE_HIT[e.zone], e.clean ? 'clean' : 'shallow', '#6a2a2a', 0.9);
     }
+    if (e.type === 'hit' && !e.blunt) views[w.fighters.findIndex((f) => f.id === e.defender)]?.puppet.flashZone(e.zone);   // the cut limb flashes red
     if (e.type === 'hit' && e.fatal) {
       // The ragdoll is thrown away from the killer, hardest at the part that was hit.
       const vd = views[e.defender], att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
@@ -1014,6 +1015,8 @@ engine.runRenderLoop(() => {
         p.model.rotation.x = 0;
       } else { v.deathT = 0; v.rag = null; v.killZone = null; v.killBack = -1; v.swordFlung = false; p.model.rotation.x = 0; }
       p.updateShadow();   // after the pose (and ragdoll), so the shadow sits under the body
+      p.setDisabled(f.state.t === 'dead' ? [] : (['armL', 'armR', 'legL', 'legR'] as const).filter((z) => zoneDisabled(f, z)));
+      p.updateWounds(dt, performance.now() / 1000);
       v.hitboxes.enabled = settings.hitboxes && !(blindOn() && i === BLIND_TARGET);
       if (settings.hitboxes) v.hitboxes.update(bodyParts(f), bladeSegment(f));
       if (blindOn() && i === BLIND_TARGET) {
@@ -1221,6 +1224,7 @@ applyMono();
   // Dev: start fighter 1 with one or both legs cut (?legs=1|2), to see the limp and the kneel.
   const legs = Number(q.get('legs') ?? 0);
   if (started && legs > 0) { const f = started.world.fighters[0]!; f.wounds.legR = 2; if (legs > 1) f.wounds.legL = 2; }
+  if (started && q.get('arm') === '1') started.world.fighters[0]!.wounds.armL = 2;   // dev: off-hand arm cut (one-handed grip)
   if (started && q.get('until') === 'clash') {
     // Dev: stop just after the first blade clash (e.g. to look at sparks with &speed=0.1).
     const m = started;

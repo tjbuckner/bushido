@@ -3,13 +3,14 @@ import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
-import type { LinesMesh, Mesh, Scene } from '@babylonjs/core';
+import type { AbstractMesh, LinesMesh, Mesh, Scene } from '@babylonjs/core';
+import '@babylonjs/core/Rendering/outlineRenderer';   // side effect: renderOverlay (wound flashes)
 import { flat , makeDecal } from './ps1';
 import { loadedModel, preloadModel } from './models';
 import { Ribbon } from './ribbons';
 import type { RibbonSpec } from './ribbons';
 import type { BodyPart, Joints } from '../sim/skeleton';
-import type { Seg, Vec3, WeaponDef } from '../sim/types';
+import type { Seg, Vec3, WeaponDef, Zone } from '../sim/types';
 
 /**
  * A "rigid-segment" fighter: every body part is its own little mesh glued to a bone, with no
@@ -24,6 +25,11 @@ export type Bone =
   | 'upperArmL' | 'foreArmL' | 'upperArmR' | 'foreArmR'
   | 'thighL' | 'shinL' | 'footL' | 'thighR' | 'shinR' | 'footR'
   | 'weapon';
+/** The model's pieces for each hit zone (wound flashes). */
+const ZONE_BONES: Record<Zone, Bone[]> = {
+  head: ['head'], torso: ['torso', 'pelvis'], armL: ['upperArmL', 'foreArmL'], armR: ['upperArmR', 'foreArmR'],
+  legL: ['thighL', 'shinL', 'footL'], legR: ['thighR', 'shinR', 'footR'],
+};
 const BONES: Bone[] = ['root', 'pelvis', 'torso', 'head', 'upperArmL', 'foreArmL', 'upperArmR', 'foreArmR',
   'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR', 'weapon'];
 
@@ -228,6 +234,41 @@ export class Puppet {
   }
 
   /** 0 = invisible, 1 = normal. Used by the blind-view prototype. */
+  // ---- wound marks: a limb flashes red when cut, and pulses faintly while out of action ----
+  private flash: Partial<Record<Zone, number>> = {};
+  private out = new Set<Zone>();
+  private zoneMeshes: Partial<Record<Zone, AbstractMesh[]>> = {};
+
+  private meshesFor(z: Zone): AbstractMesh[] {
+    const cached = this.zoneMeshes[z];
+    if (cached) return cached;
+    const bones = ZONE_BONES[z].map((b) => this.bones[b]);
+    const list = this.meshes.filter((m) => {
+      for (let n = m.parent; n; n = n.parent) { if (bones.includes(n as TransformNode)) return true; if (n === this.model) break; }
+      return false;
+    });
+    this.zoneMeshes[z] = list;
+    for (const m of list) { m.overlayColor = new Color3(0.9, 0.06, 0.08); m.overlayAlpha = 0; }
+    return list;
+  }
+
+  /** A fresh wound on zone z: a bright red flash that fades. */
+  flashZone(z: Zone): void { this.flash[z] = 1; }
+
+  /** Which zones are out of action (they keep a faint red pulse). */
+  setDisabled(zones: Zone[]): void { this.out = new Set(zones); }
+
+  updateWounds(dt: number, t: number): void {
+    for (const z of Object.keys(ZONE_BONES) as Zone[]) {
+      const f = this.flash[z] ?? 0;
+      const base = this.out.has(z) ? 0.18 + 0.12 * Math.sin(t * 5) : 0;
+      const a = Math.max(base, f * 0.85);
+      if (a <= 0.001 && !this.zoneMeshes[z]) continue;
+      for (const m of this.meshesFor(z)) { m.renderOverlay = a > 0.001; m.overlayAlpha = a; }
+      if (f > 0) this.flash[z] = Math.max(0, f - dt / 0.5);
+    }
+  }
+
   setVisibility(a: number): void {
     for (const m of this.meshes) { m.visibility = a; m.isVisible = a > 0.01; }
   }
