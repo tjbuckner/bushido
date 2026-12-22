@@ -67,6 +67,11 @@ export function zoneDisabled(f: Fighter, zone: Zone): boolean {
   return f.wounds[zone] >= HUMAN_BODY[zone].limit;
 }
 
+/** How many legs are out of action (0, 1 or 2). */
+export function legsOut(f: Fighter): number {
+  return (zoneDisabled(f, 'legL') ? 1 : 0) + (zoneDisabled(f, 'legR') ? 1 : 0);
+}
+
 function attackRate(f: Fighter): number {
   let r = 1;
   for (const z of ZONES) if (zoneDisabled(f, z) && HUMAN_BODY[z].effect === 'weakenAttack') r *= 0.75;
@@ -76,7 +81,9 @@ function attackRate(f: Fighter): number {
 function moveSpeed(f: Fighter, engaged: boolean): number {
   let s = engaged ? f.weapon.walkSpeed : f.weapon.runSpeed;
   if (f.crouching) s *= f.weapon.crouchSpeedMul;
-  for (const z of ZONES) if (zoneDisabled(f, z) && HUMAN_BODY[z].effect === 'slow') s *= 0.5;
+  const legs = legsOut(f);
+  if (legs === 1) s = Math.min(s, f.weapon.walkSpeed) * 0.5;   // a limp: never runs
+  if (legs === 2) s = f.weapon.walkSpeed * 0.15;               // on your knees: a shuffle
   return s;
 }
 
@@ -108,7 +115,7 @@ function tryAction(f: Fighter, a: Action, tick: number): boolean {
       if (f.stanceT > 0) return false;                    // still changing stance (buffered meanwhile)
       return startAttack(f, a, tick);
     case 'dodge':
-      if (!grounded(f)) return false;
+      if (!grounded(f) || legsOut(f) === 2) return false;      // can't sidestep on your knees
       f.crouching = false;
       f.state = { t: 'dodge', frame: 0 };
       return true;
@@ -118,12 +125,12 @@ function tryAction(f: Fighter, a: Action, tick: number): boolean {
       f.state = { t: 'catch', frame: 0, stance: f.stance };
       return true;
     case 'shove':
-      if (!grounded(f)) return false;
+      if (!grounded(f) || legsOut(f) === 2) return false;      // no leverage on your knees
       f.crouching = false;
       f.state = { t: 'shove', frame: 0 };
       return true;
     case 'jump':
-      if (!grounded(f)) return false;
+      if (!grounded(f) || legsOut(f) > 0) return false;
       f.crouching = false;
       f.vy = JUMP_VELOCITY;
       return true;
@@ -171,12 +178,12 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
       const mx = Math.max(-1, Math.min(1, intent.moveX));
       // Sprint: double-tap forward; held forward keeps it going.
       const fwd = mx * f.facing > 0.5, wasFwd = prev.moveX * f.facing > 0.5;
-      if (fwd && !wasFwd) { if (tick - f.lastFwd <= SPRINT.window) f.sprint = true; f.lastFwd = tick; }
+      if (fwd && !wasFwd) { if (tick - f.lastFwd <= SPRINT.window && legsOut(f) === 0) f.sprint = true; f.lastFwd = tick; }
       if (!fwd) f.sprint = false;
       // Back-step: double-tap back while facing an opponent in range.
       const back = engaged && mx * f.facing < -0.5, wasBack = prev.moveX * f.facing < -0.5;
       if (back && !wasBack) {
-        if (tick - f.lastBack <= SPRINT.window && f.stanceT === 0) { f.state = { t: 'backstep', frame: 0 }; f.lastBack = -999; break; }
+        if (tick - f.lastBack <= SPRINT.window && f.stanceT === 0 && legsOut(f) === 0) { f.state = { t: 'backstep', frame: 0 }; f.lastBack = -999; break; }
         f.lastBack = tick;
       }
       const speed = f.sprint ? Math.max(moveSpeed(f, engaged), f.weapon.runSpeed * SPRINT.speedMul) : moveSpeed(f, engaged);

@@ -1,5 +1,6 @@
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
+import { legsOut } from './fighter';
 import { BLOCKED_FRAMES, CATCH, EVADE_FREEZE, HITSTOP, KNOCK, PERFECT_DODGE_FRAMES, SHOVE } from './rules';
 import type { Ruleset } from './rules';
 import type { Capsule, Seg, Vec3, Zone } from './types';
@@ -168,6 +169,8 @@ function applyHit(h: Hit, events: SimEvent[], rules: Ruleset): void {
   }
   def.wounds[zone] += att.weapon.zoneDamage[zone] * (clean ? att.weapon.cleanMultiplier : 1);
   const rule = HUMAN_BODY[zone];
+  // Without crippling leg wounds (BB2), a leg can be hurt but never put out of action.
+  if (!(rules.legWounds ?? true) && rule.effect === 'slow') def.wounds[zone] = Math.min(def.wounds[zone], rule.limit - 1);
   const disabled = def.wounds[zone] >= rule.limit;
   const fatal = disabled && rule.fatal;
   if (disabled && rule.effect === 'dropWeapon' && !def.disarmed) { def.disarmed = true; events.push({ type: 'disarm', fighter: def.id, at: h.at }); }
@@ -381,7 +384,8 @@ export function resolveShoves(fighters: readonly Fighter[], events: SimEvent[]):
     }
   }
   for (const { s, t } of landed) {
-    t.state = { t: 'stagger', frame: 0, duration: SHOVE.knockdown, down: true };
+    // Already on their knees (both legs cut): can't be knocked down further, only pushed back.
+    t.state = legsOut(t) === 2 ? { t: 'stagger', frame: 0, duration: t.weapon.recoilFrames } : { t: 'stagger', frame: 0, duration: SHOVE.knockdown, down: true };
     t.push += s.facing * SHOVE.push;
     t.hitstop = Math.max(t.hitstop, HITSTOP.hit);
     s.hitstop = Math.max(s.hitstop, HITSTOP.hit);

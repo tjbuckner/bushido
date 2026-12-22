@@ -1,6 +1,6 @@
 import type { FState, Fighter } from '../sim/fighter';
 import { PICKUP, SHOVE } from '../sim/rules';
-import { createFighter, grounded, isAlive } from '../sim/fighter';
+import { createFighter, grounded, isAlive, legsOut } from '../sim/fighter';
 import { jointsOf } from '../sim/combat';
 import type { AttackKind, Intent, MoveDef, Stance, WeaponDef } from '../sim/types';
 import { NO_INTENT, STANCES } from '../sim/types';
@@ -90,6 +90,7 @@ type Phase = 'startup' | 'active' | 'recovery';
 interface Seen {
   alive: boolean; team: number; weapon: WeaponDef; x: number; stance: Stance; state: FState['t'];
   move: MoveDef | null; startTick: number; phase: Phase | null;
+  kneeling: boolean;            // both legs cut: on their knees (a shove only pushes them)
 }
 
 function observe(f: Fighter): Seen {
@@ -101,7 +102,7 @@ function observe(f: Fighter): Seen {
   }
   return {
     alive: isAlive(f), team: f.team, weapon: f.weapon, x: f.pos.x, stance: f.stance, state: s.t,
-    move: s.t === 'attack' ? s.move : null, startTick: s.t === 'attack' ? s.startTick : -1, phase,
+    move: s.t === 'attack' ? s.move : null, startTick: s.t === 'attack' ? s.startTick : -1, phase, kneeling: legsOut(f) === 2,
   };
 }
 
@@ -234,7 +235,7 @@ export class Bot {
         this.desired = weaponReach(me.weapon) * 0.85 + (this.rng() * 2 - 1) * T.spacingError;
         if (this.rng() < 0.25) this.wantStance = STANCES[Math.floor(this.rng() * STANCES.length)]!;
         const k: AttackKind = this.rng() < 0.5 ? 'normal' : 'reverse';
-        const shoveable = w.rules.catches && dist <= SHOVE.reach && (target.state === 'idle' || target.state === 'catch');
+        const shoveable = w.rules.catches && dist <= SHOVE.reach && (target.state === 'idle' || target.state === 'catch') && !target.kneeling && legsOut(me) < 2;
         if (shoveable && this.rng() < T.aggression * 1.5) this.queued = 'shove';
         else if (inRange(k) && target.state !== 'attack' && this.rng() < T.aggression) this.queued = k;
         else if (this.rng() < T.mistake) this.queued = k;

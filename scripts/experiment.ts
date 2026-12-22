@@ -22,6 +22,7 @@ const VARIANTS: Record<string, Ruleset> = {
   'current + parry window 10':     { ...DEFAULT_RULES, parryWindow: 10 },
   'no catch / shove':              { ...DEFAULT_RULES, catches: false },
   'no knockback':                  { ...DEFAULT_RULES, knockback: false },
+  'no leg wounds (BB2)':           { ...DEFAULT_RULES, legWounds: false },
   'crossing cuts exact (0)':       { ...DEFAULT_RULES, crossReach: 0 },
   'crossing reach 0.5':            { ...DEFAULT_RULES, crossReach: 0.5 },
   'instant stance change':         { ...DEFAULT_RULES, stanceFrames: 0 },

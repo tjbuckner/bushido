@@ -1,6 +1,6 @@
 import type { Fighter } from './fighter';
 import { BACKSTEP, CATCH, PICKUP, SHOVE } from './rules';
-import { grounded } from './fighter';
+import { grounded, legsOut } from './fighter';
 import type { Capsule, Stance, Vec3, WeaponDef, Zone } from './types';
 import { v3 } from './types';
 
@@ -171,6 +171,14 @@ export function poseOf(f: Fighter): Pose {
   } else if (s.t === 'stagger') {
     const k = 1 - s.frame / s.duration;            // recoil, easing back to guard
     p = { ...base, handR: add(base.handR, v3(0.05 * k, -0.12 * k, -0.15 * k)), lean: base.lean - 0.1 * k };
+  }
+  if (legsOut(f) === 2 && s.t !== 'dead') {
+    // Both legs cut: down on the knees, still fighting. Everything above the hips drops with them
+    // (so high cuts can pass over); the shins lie on the floor behind.
+    const drop = 0.42;
+    p = { ...p, hips: add(p.hips, v3(0, -drop, -0.05)), handR: add(p.handR, v3(0, -drop * 0.85, 0)),
+      handL: p.handL ? add(p.handL, v3(0, -drop * 0.85, 0)) : null,
+      footR: v3(0.14, 0.06, -0.3), footL: v3(-0.14, 0.06, -0.42), lean: p.lean + 0.04 };
   }
   if (!grounded(f)) {                                // tuck the legs in the air
     p = { ...p, footL: add(p.footL, v3(0, 0.25, 0.1)), footR: add(p.footR, v3(0, 0.3, 0.05)) };

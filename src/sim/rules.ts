@@ -67,10 +67,12 @@ export interface Ruleset {
    * metres. Crossing blades rarely touch exactly; plain blade radius otherwise.
    */
   crossReach: number;
+  /** Leg cuts cripple (one leg out: limp, no sprint/back-step/jump; both: kneeling, no dodge). */
+  legWounds: boolean;
   /** Distance between the fighters at the start of a round, metres. */
   startGap: number;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, startGap: 4.5 };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5 };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short

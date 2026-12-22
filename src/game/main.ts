@@ -19,7 +19,7 @@ import type { Zone } from '../sim/types';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Mesh } from '@babylonjs/core';
 import { InputManager, P1_KEYS, P2_KEYS } from '../input/input';
-import { bowPose, idlePose, runPose, victoryPose, walkPose, RUN_STRIDE, STRIDE } from '../render/anim';
+import { bowPose, idlePose, limpPose, runPose, victoryPose, walkPose, RUN_STRIDE, STRIDE } from '../render/anim';
 import type { Stage, StageId } from '../render/stages';
 import { STAGES, applyEnv, buildStage } from '../render/stages';
 import { DEFAULT_RULES } from '../sim/rules';
@@ -39,6 +39,7 @@ import { flat } from '../render/ps1';
 import { createScene } from '../render/setup';
 import { bladeSegment, bodyParts, jointsOf, toWorld } from '../sim/combat';
 import type { Fighter } from '../sim/fighter';
+import { legsOut, zoneDisabled } from '../sim/fighter';
 import { TICK_RATE } from '../sim/rules';
 import type { Intent } from '../sim/types';
 import { NO_INTENT } from '../sim/types';
@@ -183,7 +184,9 @@ function walkJoints(v: View, f: Fighter, dt: number) {
   v.runAmt = Math.max(0, Math.min(1, v.runAmt + (running ? 7 : -6) * dt));
   v.walkAmt = Math.max(0, Math.min(1 - v.runAmt, v.walkAmt + (walking && !running ? 8 : -5) * dt));
   if (v.walkAmt <= 0.001 && v.runAmt <= 0.001) return jointsOf(f);
-  return solvePose(runPose(walkPose(poseOf(f), v.walkPhase, v.walkAmt), v.runPhase, v.runAmt), f.weapon.offHand);
+  let pose = runPose(walkPose(poseOf(f), v.walkPhase, v.walkAmt), v.runPhase, v.runAmt);
+  if (legsOut(f) === 1) pose = limpPose(pose, v.walkPhase, v.walkAmt, zoneDisabled(f, 'legR'));
+  return solvePose(pose, f.weapon.offHand);
 }
 
 function buildViews(m: Match): void {
@@ -1215,6 +1218,9 @@ applyMono();
   // Dev: fast-forward a match (no rendering) to just after the first kill, e.g. to inspect the
   // kill cam. &seed= makes it repeatable.
   const started = match as Match | null;   // assigned inside start(); TS can't see that
+  // Dev: start fighter 1 with one or both legs cut (?legs=1|2), to see the limp and the kneel.
+  const legs = Number(q.get('legs') ?? 0);
+  if (started && legs > 0) { const f = started.world.fighters[0]!; f.wounds.legR = 2; if (legs > 1) f.wounds.legL = 2; }
   if (started && q.get('until') === 'clash') {
     // Dev: stop just after the first blade clash (e.g. to look at sparks with &speed=0.1).
     const m = started;

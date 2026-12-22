@@ -151,3 +151,21 @@ export function runPose(p: Pose, phase: number, amount: number): Pose {
     dir: blend(p.dir, v3(0.05, -0.38, 1)),
   };
 }
+
+/**
+ * A limp over the walk cycle (one leg cut): while the hurt leg carries the weight the hips sink
+ * and the body leans; that foot drags instead of lifting. Presentation only.
+ */
+export function limpPose(p: Pose, phase: number, amount: number, hurtRight: boolean): Pose {
+  if (amount <= 0.001) return p;
+  const ph = phase + (hurtRight ? 0 : 0.5);
+  const u = ph - Math.floor(ph);
+  const load = u < 0.5 ? Math.sin(Math.PI * (u / 0.5)) : 0;          // weight on the hurt leg
+  const foot = hurtRight ? 'footR' : 'footL';
+  return {
+    ...p,
+    hips: add(p.hips, v3(0, -0.06 * load * amount, 0)),
+    lean: p.lean + 0.07 * load * amount,
+    [foot]: { ...p[foot], y: p[foot].y - 0.03 * amount * (u >= 0.5 ? 1 : 0) },  // drag: no lift on the swing
+  };
+}
