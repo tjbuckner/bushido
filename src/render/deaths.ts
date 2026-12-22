@@ -4,7 +4,9 @@ import type { P, Phase, V } from './ragdoll';
 /**
  * Death variety (presentation only). A clean ragdoll throw for heavy blows; everything else plays a
  * scripted death on the ragdoll's strings (ragdoll.ts Phase) before the body is cut loose:
- *  - knees:   stagger, drop to the knees, a beat, fall on the face (the default)
+ *  - knees:   stagger, drop to the knees, a beat, fall on the face (the default). With `noto` (the
+ *             killer has a katana) they stay kneeling, upright and silent, until the killer's blade
+ *             clicks home in its scabbard; only then does the wound open and the body fall (the chanbara trope)
  *  - throat:  head/neck cuts: the free hand goes to the throat, then the knees
  *  - gut:     horizontal body cuts: fold over the wound, slump sideways
  *  - stumble: cut from behind: pitch forward a step and fall on the face
@@ -97,10 +99,24 @@ const fall = (v: number): Phase['push'] => ({ pts: FALLING, v: { x: 0, y: 0, z: 
 const LAYOUT: Phase = { dur: 0.7, k: 0.035, targets: (p) => ({
   hips: { x: p.hips.x, y: 0.13, z: p.hips.z + 0.28 }, hipL: { x: p.hipL.x, y: 0.1, z: p.hipL.z + 0.28 }, hipR: { x: p.hipR.x, y: 0.1, z: p.hipR.z + 0.28 } }) };
 
-export function deathScript(kind: DeathKind, back: number): Phase[] {
+/** Knees, held for the killer's noto (see the header). */
+function notoKnees(back: number): Phase[] {
+  return [
+    { dur: 0.3, k: 0.09, targets: (p) => stagger(p, back) },
+    { dur: 0.45, k: 0.08, targets: (p) => kneel(p, 0.1, 0.35) },                  // down onto the knees, still upright
+    { dur: 0.15, until: 'noto', k: 0.1, targets: (p) => kneel(p, 0.06, 0.45) },    // frozen, head a little bowed: waiting for the click
+    { dur: 0.45, k: 0.12, event: 'spray', targets: (p) => kneel(p, 0.2, 0.9) },     // the wound opens
+    { dur: 0.8, k: 0.15, targets: (p) => kneel(p, 0.45, 1.1) },
+    { dur: 0.25, push: fall(0.8) },
+    LAYOUT,
+  ];
+}
+
+export function deathScript(kind: DeathKind, back: number, noto = false): Phase[] {
   switch (kind) {
     case 'ragdoll': return [];
-    case 'knees': return [
+    case 'knees': if (noto) return notoKnees(back);
+      return [
       { dur: 0.3, k: 0.09, targets: (p) => stagger(p, back) },
       { dur: 0.35, k: 0.1, event: 'spray', targets: (p) => kneel(p, 0.25) },
       { dur: 0.9, k: 0.15, targets: (p) => kneel(p, 0.45, 1.1) },

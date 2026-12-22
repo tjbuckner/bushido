@@ -42,6 +42,7 @@ export interface Phase {
   push?: { pts: P[]; v: V };                                     // velocity added when the phase starts
   event?: string;                                                // reported once when the phase starts
   dir?: V;                                                       // sword direction while scripted (e.g. planted)
+  until?: string;                                                // hold here (the clock stops) until open(gate) is called
 }
 const len = (a: V, b: V) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
@@ -94,6 +95,12 @@ export class Ragdoll {
     if (this.script.length) this.enter(0);
   }
 
+  private gates = new Set<string>();
+  /** Let a phase waiting on `gate` run on (e.g. 'noto': the killer's blade is back in its scabbard). */
+  open(gate: string): void { this.gates.add(gate); }
+  /** Holding at a gate that hasn't opened. */
+  waiting(gate: string): boolean { return this.scripted && this.script[this.phase]!.until === gate && !this.gates.has(gate); }
+
   /** Still following the script (not yet cut loose). */
   get scripted(): boolean { return this.phase >= 0 && this.phase < this.script.length; }
   /** The body has been free for a while: the death has played out. */
@@ -121,7 +128,7 @@ export class Ragdoll {
   private step(h: number): void {
     if (this.scripted) {
       const ph = this.script[this.phase]!;
-      this.phaseT += h;
+      if (!ph.until || this.gates.has(ph.until)) this.phaseT += h;
       if (this.phaseT >= ph.dur) this.enter(this.phase + 1);
     } else this.freeT += h;
     const g = -9.8 * h * h;
