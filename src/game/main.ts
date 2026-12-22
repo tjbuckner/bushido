@@ -992,7 +992,10 @@ engine.runRenderLoop(() => {
     const last = m.log[m.log.length - 1];
     const winner = m.phase !== 'fight' && m.phase !== 'intro' && last && m.timeScale === 1 && last.winner >= 0 ? last.winner : null;
     showcase.update(dt, {
-      fighters: m.world.fighters.map((f) => ({ pos: f.pos, facing: f.facing, dead: f.state.t === 'dead' })),
+      fighters: m.world.fighters.map((f, i) => {
+        const b = views[i]?.puppet.bones.pelvis.getAbsolutePosition();   // where the body really is (ragdoll)
+        return { pos: f.pos, facing: f.facing, dead: f.state.t === 'dead', body: b ? { x: b.x, y: b.y, z: b.z } : undefined };
+      }),
       killCam: m.phase === 'outcome' && m.timeScale < 1, winner,
     });
     camPos.set(showcase.pos.x, showcase.pos.y, showcase.pos.z);
