@@ -63,6 +63,8 @@ import { registerMenus } from './menus';
 import type { MenuCtx } from './menus';
 import { PS1 } from '../render/ps1';
 import { SOUND, play, setMuted, setVolume, unlockAudio } from '../render/audio';
+import { fallerAt, gustAt } from '../sim/hazards';
+import type { HazardView } from '../render/stages';
 import type { Side } from './match';
 import { Match, INTRO, INTRO_TICKS, countdownAt } from './match';
 
@@ -84,6 +86,7 @@ let ambience: AudioBufferSourceNode | null = null;
 let demoBag: StageId[] = [];
 let lastDemoStage: StageId | null = null;
 let shownStage: StageId | null = null;
+let stageHazards = false;
 const curStageId = (): StageId | null => shownStage;
 function nextDemoStage(): StageId {
   if (!demoBag.length) {
@@ -97,9 +100,12 @@ function setStage(id: StageId): void {
   shownStage = id;
   ambience?.stop(); ambience = null;
   if (id === 'grass') ambience = play('wind', { volume: 0.35, loop: true });
-  if (stage.id === id) return;
+  // Hazard scenery (the broken bridge) only when the match plays hazards; tug of war's ends are exits.
+  const hz = !!match && match.rules.hazards && match.structure === 'duel';
+  if (stage.id === id && stageHazards === hz) return;
   stage.dispose();
-  stage = buildStage(scene, id, ARENA_HALF);
+  stageHazards = hz;
+  stage = buildStage(scene, id, ARENA_HALF, { hazards: hz });
   applyEnv(scene, stage.env, S);
 }
 const effects = new Effects(scene);
@@ -953,6 +959,23 @@ function updateFlyers(dt: number): void {
 }
 function clearFlyers(): void { for (const f of flyers) f.node.dispose(); flyers = []; }
 
+/** Hazard telegraphs: a 風 sign with the wind's direction, and the first creak / gust sound. */
+const gustSign = document.createElement('div');
+gustSign.className = 'gust-sign';
+document.body.appendChild(gustSign);
+let lastGust = '', lastFaller = -1;
+function drawHazardSigns(hz: HazardView): void {
+  const g = hz.gust, key = g ? `${g.phase}${g.dir}` : '';
+  if (key !== lastGust) {
+    if (g && g.phase === 'warn' && !lastGust.startsWith('warn')) play('wind', { volume: 0.9, rate: 1.15 });
+    gustSign.style.display = g ? 'block' : 'none';
+    gustSign.innerHTML = g ? `<b>風</b><span>${g.dir > 0 ? '→→' : '←←'}</span>` : '';
+    gustSign.classList.toggle('blow', g?.phase === 'blow');
+    lastGust = key;
+  }
+  if (hz.faller && hz.faller.k !== lastFaller) { lastFaller = hz.faller.k; play('block', { volume: 0.5, rate: 0.3 }); }
+}
+
 /** Thrown blades in flight (world.projectiles): point first along the line, with a slight wobble. */
 const thrownNodes = new Map<number, TransformNode>();
 function drawThrown(m: Match | null): void {
@@ -1046,6 +1069,12 @@ function afterTick(m: Match): void {
       // The part that was hit jerks away from the blow (punches too).
       const vd = views[e.defender], att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
       if (vd) vd.flinch = { zone: e.zone, t: 0, away: (att.pos.x - def.pos.x) * def.facing >= 0 ? -1 : 1 };
+    }
+    if (e.type === 'ringout') {
+      // Knocked off the broken end of the bridge: a limp body tipping over the edge.
+      const vd = views[e.fighter], f = w.fighters[e.fighter]!;
+      if (vd) { vd.killZone = 'torso'; vd.killBack = (e.at.x > f.pos.x - 0.01 ? 1 : -1) * f.facing; vd.deathKind = 'ragdoll'; }
+      if (mode !== 'demo') hud.callout(1 - e.fighter, 'RING OUT', 'off the broken bridge', '#2a6fb0');
     }
     if (e.type === 'hit' && e.fatal) {
       // The ragdoll is thrown away from the killer, hardest at the part that was hit.
@@ -1568,7 +1597,11 @@ engine.runRenderLoop(() => {
       if (f.state.t === 'dead') {
         // Ragdoll from the pose at the moment of death (presentation only).
         v.deathT += dt * ts;
-        v.rag ??= new Ragdoll(jointsOf(f), v.killBack, v.killZone, { kick: v.deathKind === 'ragdoll' ? 1 : 0, script: deathScript(v.deathKind, v.killBack) });
+        // Snow bridge with hazards: no floor past the broken ends, so a body thrown that way goes over.
+        const edges = m.world.stage?.ringOut && m.world.rules.hazards && m.structure === 'duel' ? m.world.bounds : null;
+        const fx = f.pos.x, ff = f.facing;
+        v.rag ??= new Ragdoll(jointsOf(f), v.killBack, v.killZone, { kick: v.deathKind === 'ragdoll' ? 1 : 0, script: deathScript(v.deathKind, v.killBack),
+          floor: edges ? (z) => { const x = fx + ff * z; return x >= edges.min - 0.15 && x <= edges.max + 0.15; } : undefined });
         v.rag.update(dt * ts);
         for (const ev of v.rag.events.splice(0)) {
           if (ev === 'spray' && v.wound) {
@@ -1605,7 +1638,10 @@ engine.runRenderLoop(() => {
     if (r.t > 0.6) { r.mesh.dispose(); rings.splice(i, 1); }
   }
   effects.update(dt * ts);
-  stage.update(dt * ts, m ? m.world.fighters.flatMap((f) => [bladeSegment(f), f.lastBlade].filter((s): s is NonNullable<typeof s> => !!s)) : []);
+  const hzw = m && m.world.stage && m.world.rules.hazards ? m.world : null;
+  const hzView: HazardView = { gust: hzw ? gustAt(hzw.stage!, hzw.tick) : null, faller: hzw ? fallerAt(hzw.stage!, hzw.tick, hzw.bounds) : null };
+  stage.update(dt * ts, m ? m.world.fighters.flatMap((f) => [bladeSegment(f), f.lastBlade].filter((s): s is NonNullable<typeof s> => !!s)) : [], hzView);
+  drawHazardSigns(hzView);
 
   // Camera: demo mode hands it to the showcase director; otherwise a side view framing both
   // fighters that closes in on the victim during the kill cam.
@@ -1849,6 +1885,7 @@ applyMono();
   if (q.get('seed')) settings.seed = Number(q.get('seed'));
   const qs = STAGES.find((s) => s.id === q.get('stage'));
   if (qs) settings.stage = qs.id;
+  if (q.get('hazards')) settings.rules.hazards = q.get('hazards') === '1';   // dev: &hazards=1|0
   if (q.get('ps1') === '0') S.togglePs1(false);
   const replay = q.get('replay') === 'last' ? localStorage.getItem(REPLAY_KEY) : null;
   if (replay) playReplay(JSON.parse(replay) as ReplayData);

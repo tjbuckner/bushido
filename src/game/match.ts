@@ -256,7 +256,7 @@ export class Match {
     if (winner >= 0) this.sides[winner]!.wins++;
     const zone = this.fatalZone || '?';
     this.fatalZone = '';
-    this.lastResult = winner < 0 ? 'DOUBLE KILL' : `${this.sides[winner]!.name} cuts down ${this.sides[1 - winner]!.name}`;
+    this.lastResult = winner < 0 ? 'DOUBLE KILL' : zone === 'ringout' ? `${this.sides[winner]!.name} throws ${this.sides[1 - winner]!.name} off the bridge` : `${this.sides[winner]!.name} cuts down ${this.sides[1 - winner]!.name}`;
     this.tally.disarms = w.fighters.filter((f) => f.disarmed).length;
     this.log.push({ round: this.round, winner, ticks: this.roundTicks, how: winner < 0 ? 'trade' : zone, ...this.tally });
     this.phase = 'outcome';

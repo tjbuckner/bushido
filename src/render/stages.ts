@@ -20,13 +20,19 @@ import { LIGHT } from './setup';
 
 export interface Env { clear: string; fogStart: number; fogEnd: number; hemi: number; sun: number; ground: string }
 
+/** What the sim's stage hazards are doing this frame (sim/hazards.ts gustAt / fallerAt), for the scenery. */
+export interface HazardView {
+  gust: { dir: 1 | -1; phase: 'warn' | 'blow'; u: number } | null;
+  faller: { x: number; u: number; k: number } | null;
+}
+
 export interface Stage {
   id: string;
   name: string;
   env: Env;
   root: TransformNode;
   /** Called every frame with the world-space blades currently live (for cuttable scenery). */
-  update(dt: number, blades: Seg[]): void;
+  update(dt: number, blades: Seg[], hz?: HazardView): void;
   dispose(): void;
 }
 
@@ -40,7 +46,7 @@ export type StageId = typeof STAGES[number]['id'];
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
-export function buildStage(scene: Scene, id: StageId, half: number): Stage {
+export function buildStage(scene: Scene, id: StageId, half: number, opts: { hazards?: boolean } = {}): Stage {
   const root = new TransformNode(`stage-${id}`, scene);
   const before = new Set<unknown>([...scene.meshes, ...scene.transformNodes]);
   // Everything the stage builds hangs off root (meshes and nodes), so dispose() takes it all.
@@ -50,7 +56,7 @@ export function buildStage(scene: Scene, id: StageId, half: number): Stage {
   let stage: Omit<Stage, 'root' | 'dispose'>;
   switch (id) {
     case 'bamboo': stage = bamboo(scene, half); break;
-    case 'snow': stage = snowBridge(scene, half); break;
+    case 'snow': stage = snowBridge(scene, half, !!opts.hazards); break;
     case 'grass': stage = grassHill(scene, half); break;
     default:
       buildDojo(scene, half);
@@ -117,11 +123,48 @@ function bamboo(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
   const leafMat = flat(scene, '#8fae58');
   const debris = new TransformNode('bamboo-debris', scene);   // cut stalks and leaves: adopted, so they go with the stage
   const falling: { m: Mesh; v: Vector3; life: number }[] = [];
+  // Falling stalk hazard: a tall stalk behind the line creaks, leans, then crashes down across it.
+  // Its shadow on the ground marks where it will land from the first creak.
+  const FALL_Z = 1.9, FALL_H = 6.2;
+  const shadowMat = flat(scene, '#14120c');
+  let faller: { k: number; pivot: TransformNode; shadow: Mesh; x: number; after: number } | null = null;
+  const dropFaller = () => { faller?.pivot.dispose(false, true); faller?.shadow.dispose(); faller = null; };
 
   return {
     id: 'bamboo', name: 'Bamboo Grove',
     env: { clear: '#5e7356', fogStart: 4, fogEnd: 16, hemi: 0.85, sun: 0.55, ground: '#4a4430' },
-    update(dt, blades) {
+    update(dt, blades, hz) {
+      const fv = hz?.faller ?? null;
+      if (fv && (!faller || faller.k !== fv.k)) {
+        dropFaller();
+        const pivot = new TransformNode('faller', scene);
+        pivot.parent = debris; pivot.position.set(fv.x, 0, FALL_Z);
+        const stalk = bambooStalk(scene, 0, 0, FALL_H, 0.085, true);
+        stalk.parent = pivot; stalk.position.set(0, FALL_H / 2, 0);
+        const shadow = MeshBuilder.CreateBox('faller-shadow', { width: 0.22, height: 0.004, depth: FALL_Z + 1.6 }, scene);
+        shadow.parent = debris; shadow.position.set(fv.x, 0.015, (FALL_Z - 1.6) / 2); shadow.material = shadowMat; shadow.visibility = 0;
+        faller = { k: fv.k, pivot, shadow, x: fv.x, after: 0 };
+      }
+      if (faller) {
+        if (fv) {
+          // Creak and sway, then go: the last 30% of the warning is the fall (lands on the impact tick).
+          const u = fv.u, go = Math.max(0, (u - 0.7) / 0.3);
+          faller.pivot.rotation.x = -(Math.sin(u * 40) * 0.03 * (1 - go) + go * go * Math.PI / 2);
+          faller.shadow.visibility = 0.15 + 0.45 * u;
+          if (Math.random() < dt * 12) {
+            const m = MeshBuilder.CreateBox('leaf', { width: 0.08, height: 0.01, depth: 0.03 }, scene);
+            m.material = leafMat; m.parent = debris;
+            m.position.set(faller.x + rnd(-0.5, 0.5), rnd(3, 5), rnd(-0.6, 0.6));
+            falling.push({ m, v: new Vector3(rnd(-0.2, 0.2), rnd(-1.2, -0.7), rnd(-0.2, 0.2)), life: 5 });
+          }
+        } else {
+          // Down: lie across the line a while, then sink into the leaf litter.
+          faller.pivot.rotation.x = -Math.PI / 2; faller.shadow.visibility = 0;
+          faller.after += dt;
+          if (faller.after > 2.5) faller.pivot.position.y = -(faller.after - 2.5) * 0.15;
+          if (faller.after > 3.5) dropFaller();
+        }
+      }
       for (const s of stalks) {
         if (!s.cut) {
           for (const b of blades) {
@@ -173,46 +216,74 @@ function bamboo(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
 // ------------------------------------------------------------------------------------------
 // Snow bridge at night: white deck (blood shows), railings, lanterns, falling snow.
 
-function snowBridge(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
-  const W = half * 2 + 4;
-  const river = MeshBuilder.CreateBox('river', { width: W + 40, height: 0.1, depth: 40 }, scene);
-  river.position.set(0, -2.2, 10);
+function snowBridge(scene: Scene, half: number, broken = false): Omit<Stage, 'root' | 'dispose'> {
+  // Broken (Ruleset.hazards): the middle span ends at the arena edges, a gap, then the bridge goes on.
+  // Knocked off an end, you fall to the river (sim/hazards.ts ring-out).
+  const GAP = 2.6, FAR = 14;
+  const spans: [number, number][] = broken ? [[-half - FAR, -half - GAP], [-half, half], [half + GAP, half + FAR]] : [[-half - 2, half + 2]];
+  const river = MeshBuilder.CreateBox('river', { width: half * 2 + 60, height: 0.1, depth: 40 }, scene);
+  river.position.set(0, broken ? -5.5 : -2.2, 10);
   river.material = flat(scene, '#141c2a');
-  const deck = MeshBuilder.CreateBox('deck', { width: W, height: 0.16, depth: 2.4 }, scene);
-  deck.position.set(0, -0.08, 0.3);
-  deck.material = flat(scene, '#e9edf2');
-  for (let x = -W / 2; x < W / 2; x += 0.35) {                         // planks showing through
-    const p = MeshBuilder.CreateBox('plank', { width: 0.02, height: 0.005, depth: 2.4 }, scene);
-    p.position.set(x, 0.012, 0.3);     // well clear of the deck: thinner flickers (depth precision)
-    p.material = flat(scene, '#c9cfd8');
-  }
-  // Front curb stays low so it never hides legs (stance and crouch are gameplay information).
-  const curb = MeshBuilder.CreateBox('curb', { width: W, height: 0.14, depth: 0.14 }, scene);
-  curb.position.set(0, 0.07, -0.95);
-  curb.material = flat(scene, '#4a3022');
-  for (const z of [1.45]) {
+  const deckMat = flat(scene, '#e9edf2'), plankMat = flat(scene, '#c9cfd8'), woodMat = flat(scene, '#4a3022'), railMat = flat(scene, '#5a3b2a'), capMat = flat(scene, '#f2f4f7');
+  const underMat = flat(scene, '#2e241c');
+  for (const [a, b] of spans) {
+    const W = b - a, cx = (a + b) / 2;
+    const deck = MeshBuilder.CreateBox('deck', { width: W, height: 0.16, depth: 2.4 }, scene);
+    deck.position.set(cx, -0.08, 0.3); deck.material = deckMat;
+    const beam = MeshBuilder.CreateBox('beam', { width: W, height: 0.22, depth: 0.2 }, scene);   // a dark girder under the deck edge
+    beam.position.set(cx, -0.27, -0.85); beam.material = underMat;
+    for (let x = a + 0.17; x < b; x += 0.35) {                           // planks showing through
+      const p = MeshBuilder.CreateBox('plank', { width: 0.02, height: 0.005, depth: 2.4 }, scene);
+      p.position.set(x, 0.012, 0.3);     // well clear of the deck: thinner flickers (depth precision)
+      p.material = plankMat;
+    }
+    // Front curb stays low so it never hides legs (stance and crouch are gameplay information).
+    const curb = MeshBuilder.CreateBox('curb', { width: W, height: 0.14, depth: 0.14 }, scene);
+    curb.position.set(cx, 0.07, -0.95); curb.material = woodMat;
     const rail = MeshBuilder.CreateBox('rail', { width: W, height: 0.08, depth: 0.08 }, scene);
-    rail.position.set(0, 0.85, z);
-    rail.material = flat(scene, '#5a3b2a');
+    rail.position.set(cx, 0.85, 1.45); rail.material = railMat;
     const snowCap = MeshBuilder.CreateBox('cap', { width: W, height: 0.04, depth: 0.1 }, scene);
-    snowCap.position.set(0, 0.91, z);
-    snowCap.material = flat(scene, '#f2f4f7');
-    for (let x = -W / 2; x <= W / 2; x += 1.6) {
+    snowCap.position.set(cx, 0.91, 1.45); snowCap.material = capMat;
+    for (let x = a; x <= b + 1e-6; x += 1.6) {
       const post = MeshBuilder.CreateBox('post', { width: 0.12, height: 1.0, depth: 0.12 }, scene);
-      post.position.set(x, 0.45, z);
-      post.material = flat(scene, '#4a3022');
+      post.position.set(x, 0.45, 1.45); post.material = woodMat;
       const knob = MeshBuilder.CreateBox('knob', { width: 0.16, height: 0.06, depth: 0.16 }, scene);
-      knob.position.set(x, 0.98, z);
-      knob.material = flat(scene, '#f2f4f7');
+      knob.position.set(x, 0.98, 1.45); knob.material = capMat;
     }
-    for (const x of [-half + 1, half - 1]) {                            // lanterns
-      const lantern = MeshBuilder.CreateBox('lantern', { width: 0.2, height: 0.28, depth: 0.2 }, scene);
-      lantern.position.set(x, 1.15, z);
-      const lm = new StandardMaterial('lantern', scene);
-      lm.emissiveColor = Color3.FromHexString('#ffb860');
-      lm.disableLighting = true;
-      lantern.material = lm;
+  }
+  if (broken) {
+    // Splintered ends: planks snapped at odd lengths, a few hanging into the drop, a torn rail.
+    const ends: [number, number][] = [[-half, -1], [half, 1], [-half - GAP, 1], [half + GAP, -1]];
+    for (const [x, dir] of ends) {
+      for (let k = 0; k < 7; k++) {
+        const z = -0.8 + k * 0.36 + rnd(-0.05, 0.05), len = rnd(0.12, 0.55), hang = k % 3 === 1;
+        const pl = MeshBuilder.CreateBox('splinter', { width: len, height: 0.05, depth: 0.3 }, scene);
+        pl.material = k % 2 ? plankMat : deckMat;
+        pl.setPivotPoint(new Vector3(-dir * len / 2, 0, 0));
+        pl.position.set(x + dir * len / 2, -0.04, z);
+        pl.rotation.z = dir * -(hang ? rnd(0.7, 1.3) : rnd(0, 0.2));
+        pl.rotation.y = rnd(-0.15, 0.15);
+      }
+      const torn = MeshBuilder.CreateBox('torn-rail', { width: 0.7, height: 0.08, depth: 0.08 }, scene);
+      torn.setPivotPoint(new Vector3(-dir * 0.35, 0, 0));
+      torn.position.set(x + dir * 0.35, 0.85, 1.45); torn.rotation.z = -dir * 0.9; torn.material = railMat;
+      const stub = MeshBuilder.CreateBox('stub-girder', { width: 0.5, height: 0.22, depth: 0.2 }, scene);
+      stub.setPivotPoint(new Vector3(-dir * 0.25, 0, 0));
+      stub.position.set(x + dir * 0.25, -0.27, -0.85); stub.rotation.z = -dir * 0.35; stub.material = underMat;
     }
+    // Stone piers under the middle span, so it reads as standing over a long drop.
+    for (const x of [-half + 0.6, half - 0.6]) {
+      const pier = MeshBuilder.CreateBox('pier', { width: 0.6, height: 5.4, depth: 1.2 }, scene);
+      pier.position.set(x, -2.9, 0.3); pier.material = flat(scene, '#3a3f48');
+    }
+  }
+  for (const x of [-half + 1, half - 1]) {                            // lanterns
+    const lantern = MeshBuilder.CreateBox('lantern', { width: 0.2, height: 0.28, depth: 0.2 }, scene);
+    lantern.position.set(x, 1.15, 1.45);
+    const lm = new StandardMaterial('lantern', scene);
+    lm.emissiveColor = Color3.FromHexString('#ffb860');
+    lm.disableLighting = true;
+    lantern.material = lm;
   }
   for (let i = 0; i < 40; i++) {                                         // snowy pines on the far bank
     const x = rnd(-half - 12, half + 12), z = rnd(7, 16), h = rnd(2.5, 5);
@@ -302,22 +373,26 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
   };
   band(0.45, 4, 900, 0.5, 1.1);           // behind the fighters
   band(-1.3, -0.45, 380, 0.45, 0.75);     // in front: tall enough to hide a crouch or a low stance
-  let t = 0;
+  let t = 0, windNow = 0;
   return {
     id: 'grass', name: 'Windswept Hill',
     env: { clear: '#8a7458', fogStart: 6, fogEnd: 26, hemi: 0.8, sun: 0.6, ground: '#5d5a37' },
-    update(dt) {
+    update(dt, _blades, hz) {
       t += dt;
-      const gust = 0.15 + 0.25 * Math.max(0, Math.sin(t * 0.6));
-      for (const b of blades) b.m.rotation.z = Math.sin(t * 2.1 + b.x * 0.7 + b.phase * 0.3) * gust - gust * 0.6;
+      // The sim's gusts (sim/hazards.ts) drive the wind: it builds through the warning, then howls.
+      const g = hz?.gust ?? null;
+      const target = g ? (g.phase === 'warn' ? 0.4 + 0.5 * g.u : 1.3) * g.dir : 0.15 + 0.25 * Math.max(0, Math.sin(t * 0.6));
+      windNow += (target - windNow) * Math.min(1, dt * 4);
+      const gust = Math.abs(windNow), wdir = windNow >= 0 ? 1 : -1;
+      for (const b of blades) b.m.rotation.z = Math.sin(t * 2.1 + b.x * 0.7 + b.phase * 0.3) * Math.min(gust, 0.5) * 0.6 - wdir * gust * 0.6;
       // Petals ride the same gusts: drift sideways, flutter, fall, wrap round.
       for (let i = 0; i < petals.length; i++) {
         const p = petals[i]!, m = p.m;
         m.position.y -= dt * 0.35 * p.s;
-        m.position.x -= dt * (0.4 + gust * 3) * p.s;
+        m.position.x += wdir * dt * (0.4 + gust * 3) * p.s;
         m.position.z += Math.sin(t * 1.3 + i) * dt * 0.2;
         m.rotation.x += dt * 2.5 * p.s; m.rotation.z += dt * 1.7;
-        if (m.position.y < 0.03 || m.position.x < -half - 6) { m.position.set(rnd(-half, half + 8), rnd(3, 5.5), rnd(-2, 7)); }
+        if (m.position.y < 0.03 || m.position.x < -half - 7 || m.position.x > half + 7) { m.position.set(wdir > 0 ? rnd(-half - 7, half) : rnd(-half, half + 7), rnd(3, 5.5), rnd(-2, 7)); }
       }
     },
   };

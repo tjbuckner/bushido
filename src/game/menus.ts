@@ -70,6 +70,11 @@ const h = (tag: string, cls: string, text = ''): HTMLElement => {
   const e = document.createElement(tag); e.className = cls; if (text) e.textContent = text; return e;
 };
 
+/** Title-screen logo choice, kept in localStorage. */
+const LOGO_KEY = 'chanbara.titleLogo';
+const titleLogo = (): 'chunky' | 'brush' => (localStorage.getItem(LOGO_KEY) === 'brush' ? 'brush' : 'chunky');
+const setTitleLogo = (v: 'chunky' | 'brush'): void => localStorage.setItem(LOGO_KEY, v);
+
 export function registerMenus(screens: Screens, ctx: MenuCtx): void {
   const S = ctx.settings;
   let pending: 'cpu' | 'local' = 'cpu';
@@ -102,11 +107,14 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
     {
       id: 'title', overlay: true, footer: '',
       body: (b) => {
-        // The brushed 剣 logo (public/title/logo.png, keyed from the owner's mockup): red kanji, white
-        // slash and name, with an ink shadow so it reads over bright and dark stages alike.
-        const logo = document.createElement('img');
-        logo.className = 'logo-img'; logo.alt = 'CHANBARA CLASH'; logo.src = `${import.meta.env.BASE_URL}title/logo.png`;
-        b.append(logo, h('div', 'press', 'PRESS START'));
+        // Two title logos (Options > Title logo): the chunky チャンバラ type (default), or the brushed 剣
+        // (public/title/logo.png, keyed from the owner's mockup: red kanji, white slash and name).
+        if (titleLogo() === 'brush') {
+          const logo = document.createElement('img');
+          logo.className = 'logo-img'; logo.alt = 'CHANBARA CLASH'; logo.src = `${import.meta.env.BASE_URL}title/logo.png`;
+          b.append(logo);
+        } else b.append(h('div', 'logo-jp', 'チャンバラ'), h('div', 'logo', 'CHANBARA CLASH'));
+        b.append(h('div', 'press', 'PRESS START'));
       },
       enter: () => { ctx.attract(); },
       anyKey: () => screens.push('main'),
@@ -268,6 +276,8 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
           change: (d: number) => { const ids = Object.keys(LOOKS) as LookId[]; ctx.hud.setLook(ids[(ids.indexOf(ctx.hud.look()) + (d < 0 ? ids.length - 1 : 1)) % ids.length]!); } },
         { label: 'Button prompts', value: () => (ctx.hud.prompts() ? 'On' : 'Off'), sub: 'The controller diagram beside each fighter. Hide it once you know the controls.', change: () => ctx.hud.togglePrompts() },
         { label: 'Enemy stance', value: () => (ctx.hud.foeStance() ? 'Shown' : 'Hidden'), sub: 'Hidden makes catches a real read.', change: () => ctx.hud.toggleFoeStance() },
+        { label: 'Title logo', value: () => (titleLogo() === 'brush' ? 'Brush 剣' : 'Chunky チャンバラ'), sub: 'Which logo the title screen shows.',
+          change: () => setTitleLogo(titleLogo() === 'brush' ? 'chunky' : 'brush') },
         { label: 'Rules…', act: () => screens.push('rules') },
         { label: 'Controls…', act: () => screens.push('controls') },
       ],
@@ -317,6 +327,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
           { label: 'Catch / shove', value: () => (r.catches ? 'On' : 'Off'), change: () => { r.catches = !r.catches; } },
           { label: 'Stance flick', value: () => (r.stanceFlick ? 'On' : 'Off'), sub: 'Blades crossed: change stance to knock their sword away.', change: () => { r.stanceFlick = !r.stanceFlick; } },
           { label: 'Throws', value: () => (r.throws ? 'On' : 'Off'), sub: 'Catch + back throws your wakizashi, then your katana.', change: () => { r.throws = !r.throws; } },
+          { label: 'Stage hazards', value: () => (r.hazards ? 'On' : 'Off'), sub: 'Dojo walls stun, bamboo falls, wind on the hill, a broken snow bridge to knock them off.', change: () => { r.hazards = !r.hazards; } },
           { label: 'Dead arms', value: () => (r.disabledLimbsPassThrough ? 'Cuts pass through' : 'Still block'), sub: 'Once an arm is out of action, does it still stop a cut?', change: () => { r.disabledLimbsPassThrough = !r.disabledLimbsPassThrough; } },
           { label: 'Knockback', value: () => (r.knockback ? 'On' : 'Off'), sub: 'Clashes, blocks and wounds push fighters apart a little.', change: () => { r.knockback = !r.knockback; } },
           { label: 'Perfect dodge', value: () => (r.perfectDodge ? 'On' : 'Off'), sub: 'Dodge through a cut at the last moment to freeze the attacker.', change: () => { r.perfectDodge = !r.perfectDodge; } },

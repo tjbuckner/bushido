@@ -20,6 +20,11 @@
         display: grid; place-items: center; color: #e8e2d0; background: rgba(10, 8, 8, .55); border: 1px solid #3a342c; opacity: .55; }
       .mute-btn:hover, .mute-btn:focus-visible { opacity: 1; border-color: #d0101a; }
       .fs-btn { left: calc(var(--fx) + 38px); }
+      /* Wind warning on the hill (stage hazard): top centre of the frame, blinking while it builds. */
+      .gust-sign { position: fixed; z-index: 7; display: none; pointer-events: none; left: calc(var(--fx) + var(--fw) / 2); top: calc(var(--fy) + var(--fh) * 0.16); transform: translateX(-50%);
+        padding: 2px 12px; color: #fbf7ee; background: rgba(10, 8, 8, .7); border-left: 3px solid #d0101a; font: calc(14px * var(--uiz, 1)) "DotGothic16", serif; animation: replayblink .5s steps(2) infinite; }
+      .gust-sign b { color: #d0101a; margin-right: 8px; font-weight: normal; }
+      .gust-sign.blow { animation: none; }
       button { font: inherit; color: var(--ink); background: #1b1916; border: 1px solid var(--line); padding: 7px 12px; cursor: pointer; }
       button:hover, button:focus-visible { border-color: var(--accent); outline: none; }
       button.on { background: #3a2f18; border-color: var(--accent); }

@@ -30,12 +30,12 @@ export const MATCHUPS: [number, number][] = [[5, 5], [8, 8], [9, 5], [7, 3]];
 export interface Row extends RoundLog { variant: string; levelA: number; levelB: number }
 
 /** Play `rounds` rounds of each matchup under `rules`. */
-export function runVariant(variant: string, rules: Ruleset, rounds: number, matchups = MATCHUPS, onMatchup?: (done: number) => void): Row[] {
+export function runVariant(variant: string, rules: Ruleset, rounds: number, matchups = MATCHUPS, onMatchup?: (done: number) => void, stage = 'dojo'): Row[] {
   const rows: Row[] = [];
   matchups.forEach(([la, lb], k) => {
     const side = (name: string, level: number, costume: number): Side =>
       ({ name, look: MUSASHI, costume, control: { kind: 'bot', level }, wins: 0 });
-    const m = new Match([side('A', la, 0), side('B', lb, 1)], 1e9, 1234, rules);
+    const m = new Match([side('A', la, 0), side('B', lb, 1)], 1e9, 1234, rules, 'duel', stage);
     while (m.log.length < rounds) {
       m.step([]);
       if (m.phase === 'fight' && m.roundTicks > ROUND_CAP) m.timeout();

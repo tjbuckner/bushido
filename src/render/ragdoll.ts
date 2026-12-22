@@ -66,8 +66,12 @@ export class Ragdoll {
    * @param back    local z direction to throw the body (-1 = backwards)
    * @param zone    where the killing blow landed (gets the strongest kick)
    */
-  constructor(j: Joints, back: number, zone: Zone | null, opts: { kick?: number; script?: Phase[] } = {}) {
+  /** Where there's floor, by body-local z (forward); missing = everywhere. Off the end of a broken bridge there's none. */
+  private floor: ((z: number) => boolean) | undefined;
+
+  constructor(j: Joints, back: number, zone: Zone | null, opts: { kick?: number; script?: Phase[]; floor?: (z: number) => boolean } = {}) {
     const step = 1 / 60, kick = opts.kick ?? 1;
+    this.floor = opts.floor;
     this.script = opts.script ?? [];
     for (const k of POINTS) {
       const p = j[k];
@@ -143,7 +147,7 @@ export class Ragdoll {
       this.limits();
       for (const k of POINTS) {
         const p = this.pos[k], o = this.old[k], r = RADIUS[k] ?? 0.05;
-        if (p.y < r) {
+        if (p.y < r && p.y > r - 0.25 && (!this.floor || this.floor(p.z))) {   // below the deck's lip: already falling
           // A small bounce off the floor the first hard landing, then friction.
           const vy = p.y - o.y;
           p.y = r;
