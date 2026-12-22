@@ -1,3 +1,4 @@
+import { ReplayPlayer, ReplayRecorder, type ReplayData } from './replay';
 import { BOT_CHARGE } from '../bot/bot';
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
 import { ShowcaseCamera } from './showcase';
@@ -117,6 +118,14 @@ const settings = {
 };
 let mode: Mode = 'bot';
 let match: Match | null = null;
+/** Replays (replay.ts): every bot / local match is recorded; ?replay=last plays the latest back. */
+let recorder: ReplayRecorder | null = null, player: ReplayPlayer | null = null, savedRounds = -1;
+const REPLAY_KEY = 'chanbara.replay.last';
+function saveReplay(): void {
+  if (!recorder || recorder.ticks < 60) return;
+  try { localStorage.setItem(REPLAY_KEY, JSON.stringify(recorder.data)); } catch { /* storage full or blocked: replays are a nicety */ }
+}
+addEventListener('beforeunload', saveReplay);
 let menuOpen = true;
 let paused = false, stepOnce = false;
 const debugEl = document.getElementById('debug')!;
@@ -226,6 +235,17 @@ const PLAYABLE = DEMO_POOL;            // character select offers the same fight
 const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]!;
 let demoBouts = 0;
 
+/** Watch a recorded match: the same Match, fed the recorded inputs (nobody can join in). */
+function playReplay(data: ReplayData): void {
+  start('bot');
+  recorder = null;
+  player = new ReplayPlayer(data, (id) => ROSTER.find((l) => l.id === id) ?? MUSASHI);
+  match = player.match;
+  buildViews(match);
+  let tag = document.querySelector<HTMLElement>('.replay-tag');
+  if (!tag) { tag = document.createElement('div'); tag.className = 'replay-tag ui-float'; tag.textContent = 'REPLAY'; document.querySelector('.hud')?.appendChild(tag); }
+}
+
 function start(m: Mode, keepMenu = false): void {
   if (m === 'online') return;                       // online matches start from the lobby
   if (net) leaveOnline();
@@ -242,7 +262,11 @@ function start(m: Mode, keepMenu = false): void {
     : m === 'local' ? [human(0, 'P1'), human(1, 'P2')]
     : m === 'demo' ? demoSides(bot)
     : [bot(settings.levelA, c1, `A · Lv${settings.levelA}`), bot(settings.levelB, c2, `B · Lv${settings.levelB}`)];
-  match = new Match(sides, m === 'botbot' || m === 'demo' ? 1e9 : 5, settings.seed ?? (Date.now() % 100000) + 1, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure);
+  saveReplay();
+  const seed = settings.seed ?? (Date.now() % 100000) + 1;
+  match = new Match(sides, m === 'botbot' || m === 'demo' ? 1e9 : 5, seed, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure);
+  recorder = m === 'bot' || m === 'local' ? new ReplayRecorder(match, seed) : null;
+  player = null; savedRounds = 0;
   // Demo: every bout is a fresh random pairing on a random stage (the first honours ?stage=).
   setStage(m === 'demo' && demoBouts++ > 0 ? nextDemoStage() : settings.stage);
   lastDemoStage = m === 'demo' ? curStageId() : lastDemoStage;
@@ -1034,7 +1058,7 @@ function hudView(m: Match): HudView {
   if (mode === 'local') { add(0, 0, 'left', P1_KEYS); add(1, 1, 'right', P2_KEYS); }
   else if (mode === 'bot') add(0, 0, 'right', P1_KEYS);
   else if (mode === 'online' && net) add(net.slot, 0, 'right', P1_KEYS);
-  return { players, prompts: hudOpts.prompts, foeStance: hudOpts.foeStance };
+  return { players, prompts: hudOpts.prompts && !player, foeStance: hudOpts.foeStance };
 }
 
 let lastCount = 99;
@@ -1059,7 +1083,13 @@ engine.runRenderLoop(() => {
         // Online: the rollback session simulates (and re-simulates) frames; effects fire from onStep.
         net.session.tick(netBot ? netBot.think(m.world) : menuOpen ? NO_INTENT : humanIntents()[0]!);
       } else {
-        m.step(renderFrame < quietUntil ? [NO_INTENT, NO_INTENT] : humanIntents());
+        if (player) player.step();
+        else {
+          const ins = renderFrame < quietUntil ? [NO_INTENT, NO_INTENT] : humanIntents();
+          m.step(ins);
+          recorder?.record(ins, m);
+          if (recorder && (m.log.length !== savedRounds)) { savedRounds = m.log.length; saveReplay(); }
+        }
         afterTick(m);
       }
       input.endTick();
@@ -1403,7 +1433,9 @@ applyMono();
   const qs = STAGES.find((s) => s.id === q.get('stage'));
   if (qs) settings.stage = qs.id;
   if (q.get('ps1') === '0') S.togglePs1(false);
-  if (qm === 'bot' || qm === 'local' || qm === 'botbot' || qm === 'demo') start(qm);
+  const replay = q.get('replay') === 'last' ? localStorage.getItem(REPLAY_KEY) : null;
+  if (replay) playReplay(JSON.parse(replay) as ReplayData);
+  else if (qm === 'bot' || qm === 'local' || qm === 'botbot' || qm === 'demo') start(qm);
   else screens.reset('title');
   dev.netbot = Number(q.get('netbot') ?? 0);
   const room = q.get('room');
@@ -1444,3 +1476,8 @@ applyMono();
   }
 }
 void NO_INTENT;
+
+/** Read-only handle for browser tests (scripts/*.ts drive headless Chrome). */
+(globalThis as unknown as { __chanbara: object }).__chanbara = {
+  get match() { return match; }, get player() { return player; }, get recorder() { return recorder; },
+};

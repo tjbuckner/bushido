@@ -11,11 +11,11 @@
     "bots": "tsx tests/bots.ts",
     "match": "tsx tests/match.ts",
     "experiment": "tsx scripts/experiment.ts",
-    "rollback": "tsx tests/rollback.ts",
+    "rollback": "tsx tests/rollback.ts && tsx tests/replay.ts",
     "online-e2e": "tsx scripts/online-e2e.ts",
     "models": "tsx scripts/models.ts",
     "lookdev": "tsx scripts/lookdev.ts",
-    "check": "tsc --noEmit && tsx tests/smoke.ts && tsx tests/bots.ts && tsx tests/match.ts && tsx tests/rollback.ts",
+    "check": "tsc --noEmit && tsx tests/smoke.ts && tsx tests/bots.ts && tsx tests/match.ts && tsx tests/rollback.ts && tsx tests/replay.ts",
     "compare": "tsx scripts/compare.ts",
     "poses": "tsx scripts/poses.ts"
   },

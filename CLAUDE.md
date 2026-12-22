@@ -44,6 +44,7 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - `&tug=1` Nidhogg tug of war (`Match` structure `tug`, rules in `TUG`); `npx tsx scripts/tug-stats.ts 7 7` = balance over 20 bot matches
 - `&seed=3&until=kill&after=12` fast-forward to just after the first kill (repeatable)
 - `&death=knees|throat|gut|stumble|plant|still|ragdoll` force a death type (`src/render/deaths.ts`); `&charge=1` bots charge every attack
+- `?replay=last` plays back the latest bot/local match (`src/game/replay.ts`: setup + packed human inputs; bots re-think from the seed). `tests/replay.ts` checks replays match every tick
 - Headless screenshots: Chrome `--headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --screenshot=...` against `vite preview`
 
 ## Online
