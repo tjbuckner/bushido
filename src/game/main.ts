@@ -104,6 +104,7 @@ function setStage(id: StageId): void {
 }
 const effects = new Effects(scene);
 if (new URLSearchParams(location.search).get('models') === 'v1') MODELS.enabled = false;
+{ const af = new URLSearchParams(location.search).get('affine'); if (af !== null) PS1.affine = Number(af); }
 await preloadLooks(scene, ROSTER);
 const input = new InputManager();
 const hud = new Hud(document.body);

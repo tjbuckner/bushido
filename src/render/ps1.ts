@@ -21,6 +21,12 @@ export const PS1 = {
   enabled: true,
   lines: 240,                       // internal vertical resolution when enabled
   snap: { x: 160, y: 120 },         // vertex grid; updated from the render size
+  /**
+   * Affine texture mapping, 0..1: the PS1 interpolated UVs linearly in screen space (no perspective
+   * correction), so textures bend and swim across big polygons as the camera moves. 1 = the real
+   * thing; less keeps faces and the floor steadier. Dev: &affine=0.5
+   */
+  affine: 0.7,
 };
 
 class Ps1VertexSnap extends MaterialPluginBase {
@@ -33,12 +39,14 @@ class Ps1VertexSnap extends MaterialPluginBase {
   }
   override getClassName(): string { return 'Ps1VertexSnap'; }
   override getUniforms() {
-    return { ubo: [{ name: 'ps1SnapRes', size: 2, type: 'vec2' }], vertex: 'uniform vec2 ps1SnapRes;' };
+    return { ubo: [{ name: 'ps1SnapRes', size: 2, type: 'vec2' }, { name: 'ps1Affine', size: 1, type: 'float' }],
+      vertex: 'uniform vec2 ps1SnapRes;\nuniform float ps1Affine;', fragment: 'uniform float ps1Affine;' };
   }
   override bindForSubMesh(ubo: UniformBuffer): void {
     // A huge grid = effectively no snapping when the effect is off.
     const on = PS1.enabled;
     ubo.updateFloat2('ps1SnapRes', on ? PS1.snap.x : 1e5, on ? PS1.snap.y : 1e5);
+    ubo.updateFloat('ps1Affine', on ? PS1.affine : 0);
   }
   override getCustomCode(shaderType: string): Record<string, string> | null {
     // Snapping moves vertices on screen; left alone, the GPU would also take depth from the snapped
@@ -46,8 +54,12 @@ class Ps1VertexSnap extends MaterialPluginBase {
     // centimetres: the drop shadow flickers into the floor and inner layers show through outer ones.
     // So the true (unsnapped) clip z and w ride along to the fragment shader, which writes the depth.
     if (shaderType === 'vertex') return {
-      CUSTOM_VERTEX_DEFINITIONS: 'varying vec2 vPs1ZW;',
+      CUSTOM_VERTEX_DEFINITIONS: 'varying vec2 vPs1ZW;\n#if defined(DIFFUSE) && defined(UV1)\nvarying vec3 vPs1Aff;\n#endif',
       CUSTOM_VERTEX_MAIN_END: `
+        // Affine texturing: carry uv * w (and w) so the fragment can divide per pixel, linearly.
+        #if defined(DIFFUSE) && defined(UV1)
+        vPs1Aff = vec3(uvUpdated * gl_Position.w, gl_Position.w);
+        #endif
         {
           vec4 p = gl_Position;
           vPs1ZW = p.zw;
@@ -57,7 +69,12 @@ class Ps1VertexSnap extends MaterialPluginBase {
         }`,
     };
     if (shaderType === 'fragment') return {
-      CUSTOM_FRAGMENT_DEFINITIONS: 'varying vec2 vPs1ZW;',
+      CUSTOM_FRAGMENT_DEFINITIONS: 'varying vec2 vPs1ZW;\n#if defined(DIFFUSE) && defined(UV1)\nvarying vec3 vPs1Aff;\n#endif',
+      // Re-sample the diffuse texture between the perspective-correct UV and the affine one.
+      CUSTOM_FRAGMENT_UPDATE_ALPHA: `
+        #if defined(DIFFUSE) && defined(UV1)
+        if (ps1Affine > 0.0) baseColor = texture2D(diffuseSampler, mix(vDiffuseUV, vPs1Aff.xy / vPs1Aff.z, ps1Affine) + uvOffset);
+        #endif`,
       CUSTOM_FRAGMENT_MAIN_END: `gl_FragDepth = clamp(0.5 * (vPs1ZW.x / vPs1ZW.y) + 0.5 - ${(this.depthBias ?? 0).toFixed(6)}, 0.0, 1.0);`,
     };
     return null;
