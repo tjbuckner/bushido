@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chanbara Clash · animation gallery</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b0b0d; color: #e8e2d0; overflow: hidden; font: 12px/1.3 ui-monospace, Consolas, monospace; }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; outline: none; touch-action: none; }
+      .label { position: fixed; pointer-events: none; padding: 3px 6px; background: rgba(8, 6, 6, 0.72); border-left: 3px solid #d0101a; white-space: nowrap; }
+      .label b { color: #fbf7ee; } .label span { color: #9a9282; }
+      .cell { position: fixed; pointer-events: none; border: 1px solid #1d1b1a; box-sizing: border-box; }
+      #bar { position: fixed; right: 8px; top: 8px; display: flex; gap: 6px; }
+      button { font: inherit; color: #e8e2d0; background: #1b1916; border: 1px solid #3a352d; padding: 4px 8px; cursor: pointer; }
+      button.on { border-color: #d0101a; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div id="bar"></div>
+    <script type="module" src="/src/anims/main.ts"></script>
+  </body>
+</html>
