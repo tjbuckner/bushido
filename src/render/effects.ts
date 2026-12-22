@@ -10,7 +10,8 @@ import { flat, makeDecal } from './ps1';
  * Render code may use Math.random; none of this feeds back into the sim.
  */
 
-interface Particle { mesh: Mesh; vel: Vector3; life: number; kind: 'blood' | 'spark' | 'steel'; landed: boolean; len?: number; max?: number }
+interface Particle { mesh: Mesh; vel: Vector3; life: number; kind: 'blood' | 'spark' | 'steel'; landed: boolean; len?: number; max?: number; size: number }
+type PoolKind = 'blood' | 'spark' | 'dust';
 interface Jet { follow: () => Vector3; dir: () => Vector3; t: number; dur: number; rate: number; acc: number }
 
 const MAX_DECALS = 260;
@@ -22,6 +23,33 @@ export class Effects {
   private poolMats: StandardMaterial[];
   private jets: Jet[] = [];
   private sparkMat: StandardMaterial;
+  /**
+   * Particles and floor pools reuse meshes instead of building new ones: a fight used to create
+   * hundreds of boxes (garbage for the GC to collect mid-fight). All are unit boxes, sized by scaling.
+   */
+  private pools: Record<PoolKind, Mesh[]> = { blood: [], spark: [], dust: [] };
+  private glintMats = new Map<string, StandardMaterial>();
+
+  private take(kind: PoolKind): Mesh {
+    const m = this.pools[kind].pop() ?? MeshBuilder.CreateBox(kind, { size: 1 }, this.scene);
+    m.setEnabled(true);
+    m.rotation.set(0, 0, 0); m.rotationQuaternion = null;
+    return m;
+  }
+  private give(m: Mesh): void {
+    m.setEnabled(false);
+    const k = m.name as PoolKind;
+    if (k in this.pools) this.pools[k].push(m); else m.dispose();
+  }
+  private glintMat(color: string): StandardMaterial {
+    let m = this.glintMats.get(color);
+    if (!m) {
+      m = new StandardMaterial(`glint-${color}`, this.scene);
+      m.emissiveColor = Color3.FromHexString(color); m.diffuseColor = Color3.Black(); m.specularColor = Color3.Black(); m.disableLighting = true;
+      this.glintMats.set(color, m);
+    }
+    return m;
+  }
 
   constructor(private scene: Scene) {
     // Unlit, so blood stays the same red in any light (and survives the black-and-white look's red key).
@@ -32,7 +60,25 @@ export class Effects {
     this.sparkMat.emissiveColor = Color3.FromHexString('#fffbea');
     this.sparkMat.diffuseColor = Color3.Black();
     this.sparkMat.disableLighting = true;
+    this.dustMat = flat(scene, '#8f8576');
+    // Warm every effect shader up front: the first blood of a match used to stall a frame ~200 ms.
+    // Compiling isn't enough (the GPU driver finishes the job on the first real draw), so each
+    // material is drawn once on a speck in front of the camera during the first frames (update()).
+    for (const m of [...this.bloodMats, ...this.poolMats, this.sparkMat, this.dustMat, this.glintMat('#ffffff')]) {
+      const p = this.take('blood');
+      p.material = m;
+      p.scaling.setAll(0.0005);
+      p.alwaysSelectAsActiveMesh = true;
+      this.probes.push(p);
+    }
+    // The wound flash (puppet.ts renderOverlay) has its own shader: warm that too.
+    const o = this.take('blood');
+    o.material = this.sparkMat; o.scaling.setAll(0.0005); o.alwaysSelectAsActiveMesh = true;
+    o.renderOverlay = true; o.overlayAlpha = 0.01; o.overlayColor = new Color3(0.9, 0.06, 0.08);
+    this.probes.push(o);
   }
+  private probes: Mesh[] = [];
+  private probeFrames = 0;
 
   /** Blood spray from `at`, thrown along `dir` (the cut's direction). Kills spray a lot more. */
   blood(at: Vector3, dir: Vector3, amount: number): void {
@@ -56,10 +102,11 @@ export class Effects {
   }
 
   private spawnDrop(at: Vector3, vel: Vector3, thick: number, i: number): void {
-    const m = MeshBuilder.CreateBox('blood', { width: thick, height: thick, depth: 1 }, this.scene);
+    const m = this.take('blood');
     m.material = this.bloodMats[i % this.bloodMats.length]!;
     m.position.copyFrom(at);
-    this.live.push({ mesh: m, vel, life: 3, kind: 'blood', landed: false, len: thick * (2 + Math.random() * 2) });
+    m.scaling.set(thick, thick, 1);
+    this.live.push({ mesh: m, vel, life: 3, kind: 'blood', landed: false, len: thick * (2 + Math.random() * 2), size: thick });
   }
 
   /** One slow drop from a wound; it falls straight down and pools. */
@@ -75,27 +122,25 @@ export class Effects {
    */
   sparks(at: Vector3, amount = 14): void {
     for (let i = 0; i < Math.round(amount * 1.6); i++) {
-      const m = MeshBuilder.CreateBox('spark', { width: 0.014, height: 0.014, depth: 1 }, this.scene);
+      const m = this.take('spark');
       m.material = this.sparkMat;
+      m.scaling.set(0.014, 0.014, 1);
       m.position.copyFrom(at);
       const fast = Math.random() < 0.75;
       const vel = new Vector3(Math.random() - 0.5, 0.15 + Math.random() * 0.85, Math.random() - 0.5).normalize()
         .scale(fast ? 4 + Math.random() * 4 : 1.5 + Math.random() * 2);
       m.lookAt(at.add(vel));
       const life = fast ? 0.25 + Math.random() * 0.25 : 0.6 + Math.random() * 0.5;
-      this.live.push({ mesh: m, vel, life, max: life, kind: 'steel', landed: false });
+      this.live.push({ mesh: m, vel, life, max: life, kind: 'steel', landed: false, size: 0.014 });
     }
   }
 
-  private dustMat: StandardMaterial | null = null;
+  private dustMat: StandardMaterial;
   private glints: { mesh: Mesh; follow: () => Vector3; t: number }[] = [];
 
   /** A four-point star that follows a point (the sword tip) for a moment: an attack's tell. */
   glint(follow: () => Vector3, color: string): void {
-    const mat = new StandardMaterial('glint', this.scene);
-    mat.emissiveColor = Color3.FromHexString(color);
-    mat.diffuseColor = Color3.Black();
-    mat.disableLighting = true;
+    const mat = this.glintMat(color);
     const a = MeshBuilder.CreateBox('glint', { width: 0.32, height: 0.025, depth: 0.001 }, this.scene);
     const b = MeshBuilder.CreateBox('glint2', { width: 0.025, height: 0.32, depth: 0.001 }, this.scene);
     a.material = b.material = mat;
@@ -107,8 +152,7 @@ export class Effects {
 
 /** Steel on steel: a big white four-point star (bigger than the attack tell) at the contact point. */
   clashStar(at: Vector3, size = 1): void {
-    const mat = new StandardMaterial('clash-star', this.scene);
-    mat.emissiveColor = Color3.White(); mat.diffuseColor = Color3.Black(); mat.disableLighting = true;
+    const mat = this.glintMat('#ffffff');
     const s = 0.9 * size;
     const a = MeshBuilder.CreateBox('star', { width: s, height: 0.04, depth: 0.001 }, this.scene);
     const b = MeshBuilder.CreateBox('star2', { width: 0.04, height: s, depth: 0.001 }, this.scene);
@@ -126,15 +170,22 @@ export class Effects {
   /** A puff of dust at the feet (knockdowns): grey sparks that drift up and fade. */
   dust(at: Vector3): void {
     for (let i = 0; i < 16; i++) {
-      const m = MeshBuilder.CreateBox('dust', { size: 0.04 + Math.random() * 0.04 }, this.scene);
-      m.material = this.dustMat ??= flat(this.scene, '#8f8576');
+      const m = this.take('dust');
+      m.material = this.dustMat;
+      const size = 0.04 + Math.random() * 0.04;
+      m.scaling.setAll(size);
       m.position.copyFrom(at);
       const vel = new Vector3((Math.random() - 0.5) * 2.2, 0.3 + Math.random() * 0.8, (Math.random() - 0.5) * 1.2);
-      this.live.push({ mesh: m, vel, life: 0.35 + Math.random() * 0.3, kind: 'spark', landed: false });
+      this.live.push({ mesh: m, vel, life: 0.35 + Math.random() * 0.3, kind: 'spark', landed: false, size });
     }
   }
 
   update(dt: number): void {
+    if (this.probes.length) {
+      const cam = this.scene.activeCamera;
+      if (cam) for (const p of this.probes) p.position.copyFrom(cam.position.add(cam.getDirection(Vector3.Forward()).scale(0.5)));
+      if (++this.probeFrames > 3) { for (const p of this.probes) { p.alwaysSelectAsActiveMesh = false; p.renderOverlay = false; this.give(p); } this.probes = []; }
+    }
     this.jets = this.jets.filter((j) => {
       j.t += dt;
       if (j.t >= j.dur) return false;
@@ -153,7 +204,7 @@ export class Effects {
     this.glints = this.glints.filter((g) => {
       g.t += dt;
       const u = g.t / 0.3;
-      if (u >= 1) { g.mesh.material?.dispose(); g.mesh.dispose(); return false; }
+      if (u >= 1) { g.mesh.dispose(); return false; }   // materials are cached per colour
       g.mesh.position.copyFrom(g.follow());
       const k = u < 0.25 ? u / 0.25 : 1 - (u - 0.25) / 0.75;   // pop in, fade out
       g.mesh.scaling.setAll(0.2 + k);
@@ -169,7 +220,7 @@ export class Effects {
         if (p.mesh.position.y <= 0.01 && p.vel.y < 0) { p.mesh.position.y = 0.01; p.vel.y *= -0.35; p.vel.x *= 0.5; p.vel.z *= 0.5; }
         const sp = p.vel.length();
         const fade = Math.max(0, p.life / (p.max ?? 0.3));
-        p.mesh.scaling.set(0.5 + fade * 0.7, 0.5 + fade * 0.7, Math.max(0.01, Math.min(0.16, sp * 0.018)) * (0.4 + fade * 0.6));
+        p.mesh.scaling.set(p.size * (0.5 + fade * 0.7), p.size * (0.5 + fade * 0.7), Math.max(0.01, Math.min(0.16, sp * 0.018)) * (0.4 + fade * 0.6));
         if (sp > 0.01) p.mesh.lookAt(p.mesh.position.add(p.vel));
       }
       if (p.kind === 'blood' && p.len !== undefined) {
@@ -184,23 +235,23 @@ export class Effects {
         const flat2 = new Vector3(p.vel.x, 0, p.vel.z);
         p.mesh.position.y = 0.028;   // above plank seams and leaves
         p.mesh.rotation.set(0, flat2.length() > 0.01 ? Math.atan2(flat2.x, flat2.z) : Math.random() * 3, 0);
-        p.mesh.scaling.set(1.5 + Math.random() * 2, 0.05, Math.min(0.2, 0.03 + flat2.length() * 0.015) * (1 + Math.random() * 0.6));
+        p.mesh.scaling.set(p.size * (1.5 + Math.random() * 2), p.size * 0.05, Math.min(0.2, 0.03 + flat2.length() * 0.015) * (1 + Math.random() * 0.6));
         p.mesh.material = this.poolMats[Math.floor(Math.random() * this.poolMats.length)]!;
         this.decals.push(p.mesh);
-        if (this.decals.length > MAX_DECALS) this.decals.shift()!.dispose();
+        if (this.decals.length > MAX_DECALS) this.give(this.decals.shift()!);
         return false;
       }
-      if (p.life <= 0) { p.mesh.dispose(); return false; }
+      if (p.life <= 0) { this.give(p.mesh); return false; }
       return true;
     });
   }
 
   clear(): void {
     this.jets = [];
-    for (const p of this.live) p.mesh.dispose();
-    for (const g of this.glints) { g.mesh.material?.dispose(); g.mesh.dispose(); }
+    for (const p of this.live) this.give(p.mesh);
+    for (const g of this.glints) g.mesh.dispose();
     this.glints = [];
-    for (const d of this.decals) d.dispose();
+    for (const d of this.decals) this.give(d);
     this.live = [];
     this.decals = [];
   }

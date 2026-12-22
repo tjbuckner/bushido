@@ -15,7 +15,8 @@ export const LIGHT = { fill: 0.75, key: 1.7, model: 0.5, face: 1.0 };   // model
 
 /** Engine, scene, lights and fog shared by every page. Call `attach(camera)` once a camera exists. */
 export function createScene(canvas: HTMLCanvasElement, bg = '#17151a') {
-  const engine = new Engine(canvas, false, { stencil: false, preserveDrawingBuffer: false }, false);
+  // high-performance: laptops with two GPUs use the dedicated one (the integrated one can't hold 60 fps on some).
+  const engine = new Engine(canvas, false, { stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' }, false);
   const scene = new Scene(engine);
   const BG = Color3.FromHexString(bg);
   scene.clearColor = Color4.FromColor3(BG);

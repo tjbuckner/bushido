@@ -131,6 +131,7 @@ let match: Match | null = null;
  */
 const KILL_REPLAY = { before: 150, after: 60, speed: 0.35 };
 let history: { world: World; intents: Intent[]; kill: boolean }[] = [], historySeq = -1;
+let warmFrames = 0;   // see warmEffects
 let killReplay: { live: Match; liveViews: View[]; copy: Match; frames: Intent[][]; i: number } | null = null;
 function canKillReplay(m: Match | null): boolean {
   return !!m && !net && !killReplay && mode !== 'demo' && (m.phase === 'outcome' || m.phase === 'over') && history.some((h) => h.kill);
@@ -155,7 +156,7 @@ function startKillReplay(): void {
 }
 function endKillReplay(): void {
   if (!killReplay) return;
-  for (const v of views) { v.puppet.dispose(); v.ghost.dispose(); v.hitboxes.enabled = false; }
+  for (const v of views) { v.puppet.dispose(); v.ghost.dispose(); v.hitboxes.dispose(); }
   views = killReplay.liveViews;
   for (const v of views) v.puppet.root.setEnabled(true);
   match = killReplay.live;
@@ -309,7 +310,8 @@ function walkJoints(v: View, f: Fighter, dt: number) {
 
 function buildViews(m: Match): void {
   clearFlyers();
-  for (const v of views) { v.puppet.dispose(); v.ghost.dispose(); v.hitboxes.enabled = false; }
+  for (const v of views) { v.puppet.dispose(); v.ghost.dispose(); v.hitboxes.dispose(); v.glint.dispose(); }
+  warmFrames = 3;
   views = m.sides.map((s, i) => {
     const f = m.world.fighters[i]!;
     const puppet = new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0);
@@ -320,6 +322,28 @@ function buildViews(m: Match): void {
       vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null, face: new FaceDriver(),
     };
   });
+}
+
+/**
+ * Shader warm-up: effects that stay hidden until something happens (charge glint, dodge ghost, wound
+ * flash) compiled their shaders the first time they showed, stalling that frame by up to ~200 ms
+ * mid-fight. For a few frames after the views are built (under the wipe) they are drawn faintly.
+ */
+function warmEffects(on: boolean): void {
+  for (const v of views) {
+    if (on) {
+      v.glint.update(1, 0, false);
+      for (const gm of v.ghost.root.getChildMeshes()) if (gm.material !== ghostMat() && !gm.metadata?.bladeLine) gm.material = ghostMat();
+      v.ghost.setVisibility(0.05);
+      const pm = v.puppet.root.getChildMeshes()[0];
+      if (pm) { pm.renderOverlay = true; pm.overlayAlpha = 0.002; }
+    } else {
+      v.glint.update(0, 0, false);
+      v.ghost.setVisibility(0);
+      const pm = v.puppet.root.getChildMeshes()[0];
+      if (pm) { pm.renderOverlay = false; pm.overlayAlpha = 0; }
+    }
+  }
 }
 
 /** Demo mode draws its fighters from everyone whose weapon the sim can fight with (only the katana
@@ -550,7 +574,12 @@ window.addEventListener('resize', () => { fitFrame(); S.togglePs1(PS1.enabled); 
 let uiPixel = 0;
 /** Keep the UI's pixel size in step with the 3D view's (call every frame; it only touches the DOM on change). */
 let uiZoom = 0;
+let uiSyncKey = '';
 function syncUiPixels(): void {
+  // Runs every frame: nothing to do unless the canvas size or the PS1 switch changed.
+  const key = `${engine.getRenderingCanvas()?.clientHeight}|${PS1.enabled}|${PS1.lines}`;
+  if (key === uiSyncKey) return;
+  uiSyncKey = key;
   const z = Math.min(2.2, Math.max(0.8, Math.round(((engine.getRenderingCanvas()?.clientHeight ?? 640) / 640) * 20) / 20));
   if (z !== uiZoom) { uiZoom = z; document.documentElement.style.setProperty('--uiz', String(z)); }
   const on = PS1.enabled;
@@ -826,7 +855,8 @@ function drawStanceMarkers(m: Match | null): void {
       lad.className = 'ui-float';
       document.body.appendChild(lad); ladderEls[i] = lad;
     }
-    const ladHtml = !ladder ? '' : order.map((s) => {
+    const ladKey = `${ladder}|${f.stance}|${changing && !blink}|${changing}|${f.crouching}|${arrow}|${c}`;
+    const ladHtml = lad.dataset.key === ladKey ? lad.dataset.html! : !ladder ? '' : order.map((s) => {
       const on = s === f.stance;
       const bg = on ? (changing && !blink ? 'transparent' : c) : 'rgba(10,8,6,0.55)';
       const col = on ? (changing && !blink ? c : '#111') : '#8a8273';
@@ -834,6 +864,7 @@ function drawStanceMarkers(m: Match | null): void {
     }).join('') + (f.crouching ? `<b style="color:${c};font-size:11px">伏</b>` : '') + (arrow ? `<b style="color:${c};font-size:10px;position:absolute;right:-13px;top:50%;transform:translateY(-50%)">${arrow}</b>` : '');
     const html = tag;
     if (lad.dataset.html !== ladHtml) { lad.innerHTML = ladHtml; lad.dataset.html = ladHtml; }
+    lad.dataset.key = ladKey;
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; el.style.position = 'fixed'; }
     const head = v.puppet.bones.head.getAbsolutePosition();
     const vp = camera.viewport.toGlobal(cv.clientWidth, cv.clientHeight);
@@ -841,8 +872,9 @@ function drawStanceMarkers(m: Match | null): void {
     // The ladder sits at head height just behind the fighter's back (out of the space between them).
     const b = Vector3.Project(head.add(new Vector3(-f.facing * 0.42, -0.02, 0)), Matrix.Identity(), scene.getTransformMatrix(), vp);
     if (!Number.isFinite(s.x) || !Number.isFinite(b.x)) return;
-    el.style.display = 'flex'; el.style.left = `${s.x}px`; el.style.top = `${s.y}px`;
-    lad.style.display = ladHtml ? 'flex' : 'none'; lad.style.left = `${b.x}px`; lad.style.top = `${b.y}px`;
+    // Moved with transform, not left/top: no page layout every frame.
+    el.style.display = 'flex'; el.style.left = '0'; el.style.top = '0'; el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, -100%)`;
+    lad.style.display = ladHtml ? 'flex' : 'none'; lad.style.left = '0'; lad.style.top = '0'; lad.style.transform = `translate(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px) translate(-50%, -50%)`;
   });
   for (let k = m?.world.fighters.length ?? 0; k < stanceEls.length; k++) { stanceEls[k]!.style.display = 'none'; if (ladderEls[k]) ladderEls[k]!.style.display = 'none'; }
 }
@@ -1196,6 +1228,7 @@ window.addEventListener('keydown', (e) => {
 
 const STEP = 1 / TICK_RATE;
 let acc = 0;
+let vsyncLocked = false;
 const camPos = new Vector3(0, 1.4, -5);
 const showroom = new Showroom(scene);
 /** The two picks as character select shows them (a mirror match in the same colours tints player 2). */
@@ -1260,16 +1293,32 @@ let lastCount = 99;
 const fpsEl = new URLSearchParams(location.search).get('fps') ? Object.assign(document.body.appendChild(document.createElement('div')), {
   style: 'position:fixed;left:4px;top:4px;z-index:99;font:12px monospace;color:#0f0;background:#000a;padding:2px 5px;pointer-events:none' }) : null;
 let fpsT = 0, fpsN = 0, fpsWorst = 0;
+// Per-frame cost split (with &fps=1): game logic vs scene.render, sim steps per frame, long frames.
+const perf = { upd: 0, updMax: 0, rnd: 0, rndMax: 0, steps: [0, 0, 0, 0], hitches: [] as string[] };
+(window as unknown as { __perf: typeof perf }).__perf = perf;
+const newStuff: string[] = [];
+(window as unknown as { __new: string[] }).__new = newStuff;
+if (fpsEl) { scene.onNewMaterialAddedObservable.add((mt) => newStuff.push(`f${renderFrame} mat ${mt.name}`)); scene.onNewMeshAddedObservable.add((me) => { newStuff.push(`f${renderFrame} mesh ${me.name}`); }); }
+let frameT0 = 0, frameSteps = 0;
+const knownFx = new Set<string>();
+const seenActive = new Set<number>();
 engine.runRenderLoop(() => {
+  frameT0 = performance.now();
   if (fpsEl) {
     const ms = engine.getDeltaTime(); fpsT += ms; fpsN++; fpsWorst = Math.max(fpsWorst, ms);
     if (fpsT > 500) {
-      fpsEl.textContent = `${Math.round(fpsN * 1000 / fpsT)} fps · avg ${(fpsT / fpsN).toFixed(1)} ms · worst ${fpsWorst.toFixed(0)} ms · ${scene.getActiveMeshes().length} meshes · ${engine.getRenderWidth()}x${engine.getRenderHeight()}`;
-      fpsT = 0; fpsN = 0; fpsWorst = 0;
+      const n = fpsN;
+      fpsEl.textContent = `${Math.round(n * 1000 / fpsT)} fps · worst ${fpsWorst.toFixed(0)} ms · logic ${(perf.upd / n).toFixed(1)}/${perf.updMax.toFixed(1)} · render ${(perf.rnd / n).toFixed(1)}/${perf.rndMax.toFixed(1)} ms · steps 0:${perf.steps[0]} 1:${perf.steps[1]} 2+:${perf.steps[2]! + perf.steps[3]!} · ${scene.getActiveMeshes().length} meshes · ${engine.getRenderWidth()}x${engine.getRenderHeight()}`;
+      fpsT = 0; fpsN = 0; fpsWorst = 0; perf.upd = perf.updMax = perf.rnd = perf.rndMax = 0; perf.steps = [0, 0, 0, 0];
     }
   }
   syncUiPixels();
-  const dt = Math.min(engine.getDeltaTime() / 1000, 0.25);
+  // Frame pacing: on a 60 Hz display a frame is one sim step, but rAF timestamps wobble by a
+  // millisecond or so, which made some frames run 0 steps and the next 2 (a stutter, and a frame of
+  // extra lag now and then). Within 2 ms of one step, count it as exactly one step.
+  let dt = Math.min(engine.getDeltaTime() / 1000, 0.25);
+  vsyncLocked = Math.abs(dt - STEP) < 0.002;
+  if (vsyncLocked) dt = STEP;
   renderFrame++;
   const pads = scanPads();
   if (padOrder.length) unlockAudio();
@@ -1319,6 +1368,7 @@ engine.runRenderLoop(() => {
       input.endTick();
       acc -= STEP;
       steps++;
+      frameSteps = steps;
       if (match !== m) break;                          // left the match mid-loop
       if (m.roundSeq !== lastRound) {                  // new round or rematch: clean the floor, reset views
         lastRound = m.roundSeq;
@@ -1344,7 +1394,9 @@ engine.runRenderLoop(() => {
   }
 
   // Draw fighters.
-  const alpha = Math.min(1, acc / STEP);
+  // Interpolate positions between sim steps only on faster displays; at 60 Hz draw the newest state
+  // (poses aren't interpolated, so a blended position would trail the pose).
+  const alpha = vsyncLocked ? 1 : Math.min(1, acc / STEP);
   const ts = killReplay ? KILL_REPLAY.speed : m?.timeScale ?? 1;
   if (m) {
     m.world.fighters.forEach((f, i) => {
@@ -1581,9 +1633,23 @@ engine.runRenderLoop(() => {
   updateFlyers(dt * (m?.timeScale ?? 1));
   hideOccluders();
   if (m && !menuOpen && mode !== 'demo') hud.update(m, blindOn() ? 'blind: you see your opponent only when they make a sound' : '', hudView(m));
+  const tRender = performance.now();
+  if (warmFrames > 0) warmEffects(true);
   scene.render();
+  if (warmFrames > 0) { warmFrames--; warmEffects(false); }
   wipe.capture();
   wipe.update(dt);
+  if (fpsEl) {
+    const tEnd = performance.now(), u = tRender - frameT0, r = tEnd - tRender;
+    perf.upd += u; perf.updMax = Math.max(perf.updMax, u); perf.rnd += r; perf.rndMax = Math.max(perf.rndMax, r);
+    perf.steps[Math.min(3, frameSteps)]!++;
+    for (const am of scene.getActiveMeshes().data.slice(0, scene.getActiveMeshes().length)) if (!seenActive.has(am.uniqueId)) { seenActive.add(am.uniqueId); if (renderFrame > 30) newStuff.push(`f${renderFrame} active ${am.name} ${am.material?.name ?? ''}`); }
+    const fx = Object.keys((engine as unknown as { _compiledEffects: Record<string, unknown> })._compiledEffects ?? {});
+    if (fx.length !== knownFx.size) { for (const k of fx) if (!knownFx.has(k)) { knownFx.add(k); if (renderFrame > 3) newStuff.push(`f${renderFrame} effect ${k.slice(0, 160)}`); } }
+    if (u + r > 12) perf.hitches.push(`f${renderFrame} logic ${u.toFixed(1)} render ${r.toFixed(1)} steps ${frameSteps} ${match?.phase ?? "-"} ${match?.world.events.map((e) => e.type).join(",") ?? ""} meshes ${scene.meshes.length} mats ${scene.materials.length}`);
+    if (perf.hitches.length > 200) perf.hitches.shift();
+  }
+  frameSteps = 0;
 });
 
 // ------------------------------------------------------------------------------------------

@@ -16,7 +16,10 @@ export class FilmGrain {
     Object.assign(this.el.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '3', mixBlendMode: 'overlay',
       backgroundSize: '192px 192px', imageRendering: 'pixelated', display: 'none' });
     parent.appendChild(this.el);
-    // A few pre-made noise tiles, cycled (cheaper than drawing noise every frame).
+  }
+
+  /** A few pre-made noise tiles, cycled (cheaper than drawing noise every frame); made on first use. */
+  private makeTiles(): void {
     for (let k = 0; k < 6; k++) {
       const c = document.createElement('canvas');
       c.width = c.height = 96;
@@ -36,6 +39,7 @@ export class FilmGrain {
     this.on = v;
     this.el.style.display = v ? '' : 'none';
     clearInterval(this.timer);
+    if (v && !this.tiles.length) this.makeTiles();
     if (v) this.timer = window.setInterval(() => this.frame(), 80);
   }
 

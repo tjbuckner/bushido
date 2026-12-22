@@ -212,6 +212,7 @@ export class Puppet {
         line.color = Color3.FromHexString('#d8dde4');
         line.parent = bones.weapon;
         line.metadata = { bladeLine: true };
+        this.bladeLine = line;
         this.meshes.push(line);
       }
     } else {
@@ -327,7 +328,8 @@ export class Puppet {
     for (const m of this.meshes) { m.visibility = a; m.isVisible = a > 0.01; }
   }
 
-  dispose(): void { this.root.dispose(); this.face?.texture.dispose(); this.ownMaterial?.dispose(); }
+  private bladeLine: LinesMesh | null = null;
+  dispose(): void { this.bladeLine?.material?.dispose(); this.root.dispose(); this.face?.texture.dispose(); this.ownMaterial?.dispose(); }
 
   /** Animated face (faces.ts); a no-op for characters without one. */
   setFace(e: Expression): void { this.face?.set(e); }
@@ -353,6 +355,8 @@ export class HitboxOverlay {
 
   set enabled(on: boolean) { this.node.setEnabled(on); }
 
+  dispose(): void { this.node.dispose(); this.blade?.dispose(); this.blade?.material?.dispose(); this.mat.dispose(); }
+
   /** Parts and blade in the overlay's space (fighter-local if parented, world otherwise). */
   update(parts: BodyPart[], blade: Seg | null): void {
     parts.forEach((p, i) => {
@@ -370,12 +374,16 @@ export class HitboxOverlay {
       if (len > 1e-4) aim(m, m.position, m.position.add(b.subtract(a)));
       m.position = a.add(b).scale(0.5);
     });
-    this.blade?.dispose();
-    this.blade = null;
+    // One line mesh, its points updated in place (it used to be rebuilt every frame).
     if (blade) {
-      this.blade = MeshBuilder.CreateLines('blade', { points: [toV3(blade.a), toV3(blade.b)] }, this.scene);
-      this.blade.color = new Color3(1, 0.25, 0.2);
-      this.blade.parent = this.node;
+      const pts = [toV3(blade.a), toV3(blade.b)];
+      if (this.blade) MeshBuilder.CreateLines('blade', { points: pts, instance: this.blade });
+      else {
+        this.blade = MeshBuilder.CreateLines('blade', { points: pts, updatable: true }, this.scene);
+        this.blade.color = new Color3(1, 0.25, 0.2);
+        this.blade.parent = this.node;
+      }
     }
+    this.blade?.setEnabled(!!blade);
   }
 }

@@ -36,6 +36,9 @@ export class Glint {
     this.hide();
   }
 
+  /** The meshes hang off the weapon bone (disposed with the puppet); the material is ours. */
+  dispose(): void { this.mat.dispose(); }
+
   private hide(): void { this.edge.setEnabled(false); this.star.setEnabled(false); this.starT = -1; }
 
   /**
