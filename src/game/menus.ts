@@ -102,8 +102,11 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
     {
       id: 'title', overlay: true, footer: '',
       body: (b) => {
-        b.append(h('div', 'logo-jp', 'チャンバラ'), h('div', 'logo', 'CHANBARA CLASH'), h('div', 'press', 'PRESS START'),
-          h('div', 'legal', 'a fan-made duel for friends · prototype build'));
+        // The brushed 剣 logo (public/title/logo.png, keyed from the owner's mockup): red kanji, white
+        // slash and name, with an ink shadow so it reads over bright and dark stages alike.
+        const logo = document.createElement('img');
+        logo.className = 'logo-img'; logo.alt = 'CHANBARA CLASH'; logo.src = `${import.meta.env.BASE_URL}title/logo.png`;
+        b.append(logo, h('div', 'press', 'PRESS START'));
       },
       enter: () => { ctx.attract(); },
       anyKey: () => screens.push('main'),
