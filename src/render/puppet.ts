@@ -6,6 +6,8 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import type { LinesMesh, Mesh, Scene } from '@babylonjs/core';
 import { flat } from './ps1';
 import { loadedModel, preloadModel } from './models';
+import { Ribbon } from './ribbons';
+import type { RibbonSpec } from './ribbons';
 import type { BodyPart, Joints } from '../sim/skeleton';
 import type { Seg, Vec3, WeaponDef } from '../sim/types';
 
@@ -86,6 +88,8 @@ export interface CharacterLook {
   dress(d: Dresser, c: Costume): void;
   /** Blender models per costume index (paths under public/). Missing = use dress() primitives. */
   models?: Record<number, string>;
+  /** Animated cloth strips (headband tails...) per costume model; see ribbons.ts. */
+  ribbons?: Record<number, RibbonSpec[]>;
 }
 
 /** Load every Blender model these characters use, so Puppets can be built synchronously. */
@@ -171,6 +175,7 @@ export class Puppet {
         m.material = mat;
         this.meshes.push(m);
       }
+      for (const spec of look.ribbons?.[ci] ?? []) this.meshes.push(...new Ribbon(scene, bones[spec.bone], spec, bones.head).meshes);
     } else {
       const d = new Dresser(scene, bones);
       look.dress(d, costume);

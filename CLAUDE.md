@@ -31,6 +31,8 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   (`@babylonjs/core/Meshes/meshBuilder`), never the package root: the root pulls in all of it (5x bigger).
 - `src/render/stages.ts`: stages (dojo, bamboo, snow, grass) with their own env; scenery may react to blades.
 - `src/render/anim.ts`: presentation-only poses (idle, victory). Never feeds the sim.
+- Scene changes use the Kurosawa wipe (`src/game/wipe.ts`); demo mode (`?mode=demo`) is the attract
+  loop with `src/game/showcase.ts` as its camera director.
 - `src/viewer`: character viewer page. `src/mockups`: screen mockups (`?view=`), PNGs in `public/mockups/`.
 
 ## Dev URLs (game page)
@@ -79,6 +81,12 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   `logs/uv/<model>-guide.png` (UV wireframes over the texture). A hand-painted `art/textures/<model>.png`
   replaces the generated texture as-is: paint over a copy of the built PNG using the guide.
 - Faces: only forward-facing head faces get the face texture; the sides stay vertex-coloured skin.
+- `npm run poses [-- model [filter]]`: renders the model in every guard/attack/idle/victory pose
+  (`logs/poses/`) and prints how many arm vertices end up inside the body (CLIP). Check it after arm,
+  sleeve or torso changes. `npm run compare` also writes `-heads.png` (head close-ups vs the target).
+- Musashi's face texture wraps round the head, mirrored (`face_wrap_uv`), painted from the front and
+  side views. Headband tails are not modelled: `CharacterLook.ribbons` + `src/render/ribbons.ts`
+  animate cloth strips anchored to a bone (presentation only).
 - Live Blender (MCP): `exec(open('art/blender/live_preview.py').read()); show('musashi-0')` loads a built
   model on a rest pose using the PNG the game loads.
 

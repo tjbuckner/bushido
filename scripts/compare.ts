@@ -10,5 +10,5 @@ mkdirSync('logs/compare', { recursive: true });
 const out = `logs/compare/${model}.png`;
 const r = spawnSync(blender, ['--background', '--factory-startup', '--python', 'art/blender/compare.py', '--', model, ref, out], { encoding: 'utf8' });
 const log = `${r.stdout ?? ''}${r.stderr ?? ''}`;
-for (const line of log.split('\n')) if (/COMPARE|OVERLAY|PROFILE|Error|Traceback|line \d+/.test(line)) console.log(line.trim());
+for (const line of log.split('\n')) if (/COMPARE|OVERLAY|PROFILE|HEADS|Error|Traceback|line \d+/.test(line)) console.log(line.trim());
 process.exitCode = r.status ?? 1;

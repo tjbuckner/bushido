@@ -104,3 +104,18 @@ if overlays:
     print('OVERLAY', p)
     with open(out_png.replace('.png', '.json'), 'w') as fh:
         json.dump(profiles, fh)
+
+# Heads up close: <out>-heads.png, [target | ours] per view, the top of each figure at 3x.
+heads = []
+for t in tiles:
+    top = t[int(H * 0.83):]                               # arrays are bottom-up: the last rows are the top
+    cols = np.nonzero((top[:, :, :3].min(axis=2) < 0.9).any(axis=0))[0]
+    cx = int(cols.mean()) if len(cols) else t.shape[1] // 2
+    hw = int(H * 0.085)
+    crop = np.ones((top.shape[0], hw * 2, 4), dtype=np.float32)
+    lo, hi = max(cx - hw, 0), min(cx + hw, t.shape[1])
+    crop[:, lo - (cx - hw):hi - (cx - hw)] = top[:, lo:hi]
+    heads += [np.repeat(np.repeat(crop, 3, 0), 3, 1), np.ones((top.shape[0] * 3, 12, 4), dtype=np.float32)]
+p = out_png.replace('.png', '-heads.png')
+save(np.concatenate(heads[:-1], axis=1), p)
+print('HEADS', p)

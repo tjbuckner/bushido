@@ -33,7 +33,7 @@ PARTS = {
     'pelvis': (('front', 'side', 'back'), None),
     'thighL': (('front', 'side', 'back'), None),
     'shinL': (('front', 'side', 'back'), None),
-    'head': (('front',), FACE, 0.05),   # the face is a front projection already: take it all
+    'head': (('front', 'side'), FACE, 0.05),   # wrapped face: front paints the front, the side view the profile
 }
 MIN_FACING = 0.35
 EDGE = 3   # target pixels this close to the background are skipped (the blur mixes white into them)
@@ -152,6 +152,10 @@ for part, spec in PARTS.items():
         if abs(area) < 0.5:          # degenerate (caps and plain-colour faces share one texel)
             continue
         P = [M @ me.vertices[vi].co for vi in tri.vertices]
+        # The wrapped face texture is mirrored: both halves of the head share texels. Paint it from his
+        # left half only (the half the side view shows), so the two halves of the drawing never blur.
+        if part == 'head' and sum(p.x for p in P) / 3 < -0.004:
+            continue
         n = (R @ tri.normal).normalized()
         facing = {name: n.dot(v['toward']) for name, v in views.items() if name in allowed}
         facing = {name: f for name, f in facing.items() if f > min_facing}
@@ -176,7 +180,7 @@ for part, spec in PARTS.items():
                     col_ = sample(v, p, head=part == 'head')
                     if col_ is None:
                         continue
-                    w = f * f
+                    w = f ** 6 if part == 'head' else f * f      # head: the squarest view wins
                     acc[ty, tx] += col_ * w
                     wsum[ty, tx] += w
                     painted += 1
