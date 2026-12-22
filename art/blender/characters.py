@@ -51,16 +51,16 @@ def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False, hair=None, hairl
     # unit undoes the costume's head_scale, applied to the whole head afterwards.
     P = [
         (-0.100, 0.026, 0.036, 0.033, 0.022, 0.000),   # under the jaw, meeting the throat
-        (-0.096, 0.036, 0.082, 0.076, 0.058, -0.022),   # chin underside: a hard edge, so the chin reads
-        (-0.088, 0.046, 0.086, 0.080, 0.064, -0.046),   # chin
-        (-0.080, 0.055, 0.083, 0.080, 0.066, -0.072),   # crease under the lip
+        (-0.096, 0.036, 0.086, 0.078, 0.058, -0.022),   # chin underside: a hard edge, so the chin reads
+        (-0.088, 0.046, 0.091, 0.082, 0.064, -0.046),   # chin: square, a little proud of the lips
+        (-0.080, 0.055, 0.082, 0.079, 0.066, -0.072),   # crease under the lip
         (-0.070, 0.060, 0.091, 0.084, 0.068, -0.080),   # lower lip
         (-0.062, 0.062, 0.089, 0.084, 0.069, -0.086),   # mouth line
         (-0.052, 0.063, 0.095, 0.087, 0.070, -0.090),   # upper lip
-        (-0.041, 0.065, 0.097, 0.091, 0.072, -0.094),   # under the nose
-        (-0.030, 0.068, 0.111, 0.094, 0.074, -0.097),   # nose tip, cheekbones
-        (-0.012, 0.069, 0.106, 0.095, 0.075, -0.099),   # nose bridge
-        (0.008, 0.070, 0.102, 0.090, 0.076, -0.100),    # eyes (set back), nose root
+        (-0.041, 0.065, 0.094, 0.090, 0.072, -0.094),   # under the nose: cut back sharply
+        (-0.030, 0.068, 0.117, 0.094, 0.074, -0.097),   # nose tip, cheekbones
+        (-0.012, 0.069, 0.110, 0.095, 0.075, -0.099),   # nose bridge: straight from root to tip
+        (0.008, 0.070, 0.101, 0.090, 0.076, -0.100),    # eyes (set back), nose root
         (0.026, 0.070, 0.107, 0.101, 0.078, -0.101),    # brow ridge, just under the headband
         (0.052, 0.068, 0.099, 0.095, 0.075, -0.101),    # forehead
         (0.064, 0.067, 0.097, 0.093, 0.073, -0.102),    # the headband's lower edge (hair above it)
@@ -551,9 +551,11 @@ def musashi(atlas, c):
     # with the hairline behind the brow so the face reads in profile.
     # Behind the ears at the sides (the profile shows cheek, ear and sideburn), a low crown on top.
     # Flat at the back and on top, as on the target: the back of the head drops straight into the neck.
-    h.loft([R(-0.050, 0.052, -0.052, -0.097, shade(hair, 0.9)), R(-0.030, 0.064, -0.026, -0.099, hair),
-            R(-0.010, 0.069, -0.026, -0.100, hair), R(0.010, 0.071, -0.022, -0.101, hair),
-            R(0.036, 0.072, -0.014, -0.102, hair),                                   # stops behind the ear
+    # By the ear the shell's front edge sits well inside the skull (hidden), so its surface comes out
+    # of the head right behind the ear, as on the target, not a few centimetres further back.
+    h.loft([R(-0.050, 0.054, -0.040, -0.097, shade(hair, 0.9)), R(-0.030, 0.068, 0.010, -0.099, hair),
+            R(-0.010, 0.072, 0.020, -0.100, hair), R(0.010, 0.074, 0.022, -0.101, hair),
+            R(0.036, 0.074, 0.026, -0.102, hair),                                    # right behind the ear
             R(0.045, 0.072, 0.074, -0.103, hair), R(0.080, 0.067, 0.082, -0.104, hair),
             R(0.105, 0.060, 0.098, -0.103, hair), R(0.122, 0.050, 0.075, -0.101, hair),
             R(0.133, 0.036, 0.050, -0.095, hair)], sides=12, cap_start=False)

@@ -52,6 +52,43 @@ def fill_unseen(rgb, procedural, done, rect, unit):
     sub[~ok] = np.clip(proc[~ok] * tint, 0, 1)
 
 
+def face_cleanup(rgb, done, procedural, S, feather=10, band=6):
+    """
+    The projected face, tidied where it meets the rest of the head (pixel rows run bottom-up here):
+    - The target's headband edge is painted into the face's top rows (a pale strip under our band):
+      the top `band` texels of each column take the colour just below them (forehead, or sideburn hair).
+    - The painting ends on the target's shaded jaw side, darker than the plain skin the rest of the head
+      is vertex-coloured with, which showed as a dark band where the paint stops. The last texels
+      toward the end of the wrap fade into that skin (hair texels, dark, are left alone).
+    """
+    h = S // 2
+    sub, ok, proc = rgb[h:S, 0:h], done[h:S, 0:h], procedural[h:S, 0:h]
+    if not ok.any():
+        return
+    skin = np.median(proc[~ok], axis=0) if (~ok).any() else sub[ok].mean(axis=0)
+    lum = sub @ np.array([0.3, 0.59, 0.11])
+    unit = S / 128
+    for x in range(h):
+        rows = np.nonzero(ok[:, x])[0]
+        if not len(rows):
+            continue
+        top = rows.max()
+        y = top - round(band * unit)
+        if y >= 0 and ok[y, x]:
+            sub[y + 1:top + 1, x] = sub[y, x]
+    for y in range(sub.shape[0]):
+        cols = np.nonzero(ok[y])[0]
+        if not len(cols):
+            continue
+        end = cols.max()
+        for x in range(max(0, end - round(feather * unit)), end + 1):
+            if not ok[y, x] or lum[y, x] < 0.18:
+                continue
+            t = 1 - (end - x) / (feather * unit)
+            t = 0.85 * t * t
+            sub[y, x] = sub[y, x] * (1 - t) + skin * t
+
+
 def masked_blur(img, mask, r):
     """Mean of img over the masked texels in a (2r+1)^2 box around each texel (integral images)."""
     def box(a):
@@ -219,6 +256,7 @@ rgb = atlas[:, :, :3]
 for i, rect in enumerate(ISLANDS):
     delight(rgb, done, rect, S / 128, radius=8 if i == 0 else 10, strength=0.6 if i == 0 else 0.85)   # [0] = face: keep some modelling
     fill_unseen(rgb, procedural, done, rect, S / 128)
+face_cleanup(rgb, done, procedural, S)
 atlas[:, :, :3] = rgb
 img.pixels[:] = atlas.ravel()
 img.filepath_raw = atlas_path
