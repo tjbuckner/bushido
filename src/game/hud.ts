@@ -63,9 +63,6 @@ function doll(f: Fighter): string {
   return `<svg viewBox="0 0 40 60" class="doll" aria-label="wounds">${parts.join('')}</svg>`;
 }
 
-function initials(s: Side): string {
-  return s.look.name.split(/\s+/).filter((w) => !/^the$/i.test(w)).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
-}
 
 /** Who is playing on this screen, for the button prompts and stance ladders. */
 export interface HudView {
@@ -149,7 +146,7 @@ export class Hud {
       const costume = s.look.costumes[0]!;
       const accent = s.costume > 0 ? '#4a5a7a' : Object.values(costume.colors)[0] ?? '#888';
       const html = `
-        <div class="portrait" style="background:${accent}">${initials(s)}</div>
+        <div class="portrait" style="background-color:#120f0e;background-image:url(${import.meta.env.BASE_URL}mockups/portraits/${s.look.id}.png);border-color:${playerColors()[i] ?? accent}"></div>
         <div class="meta">
           <div class="pname">${s.name}</div>
           <div class="cname">${s.look.name.replace(/^The /, '')} · ${costume.name}${s.costume > 0 ? ' (alt)' : ''}</div>
