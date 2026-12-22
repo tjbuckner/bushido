@@ -85,7 +85,8 @@ def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False, hair=None, hairl
             # Only faces turned toward the camera: a planar front texture smears on the head's sides,
             # so those stay plain skin, as on PS1 heads.
             f.normal_update()
-            if hair is not None and gy > hairline:
+            # At the temples the band rides lower than at the front, so the hairline drops there too.
+            if hair is not None and (gy > hairline or (gy > 0.04 and abs(gx) > 0.06)):
                 # Above the headband line the scalp is hair, not painted forehead (the projected
                 # painting had a higher band in it, which showed above ours).
                 for loop in f.loops:
