@@ -40,7 +40,7 @@ export function hashWorld(w: World): number {
   mix(w.tick);
   mix(w.tug?.runner ?? -2);
   for (const f of w.fighters) {
-    mix(f.pos.x); mix(f.pos.y); mix(f.pos.z); mix(f.vy); mix(f.facing); mix(f.hitstop);
+    mix(f.pos.x); mix(f.pos.y); mix(f.pos.z); mix(f.vy); mix(f.facing); mix(f.hitstop); mix(f.push);
     mix(['idle', 'attack', 'dodge', 'stagger', 'dead', 'catch', 'shove'].indexOf(f.state.t));
     if (f.state.t === 'attack' || f.state.t === 'dodge' || f.state.t === 'stagger' || f.state.t === 'catch' || f.state.t === 'shove') mix(f.state.frame);
     if (f.state.t === 'dodge' && f.state.evaded) mix(7);

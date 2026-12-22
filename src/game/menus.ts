@@ -259,6 +259,8 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
           { label: 'Guard blocks', value: () => (r.guardBlocks ? 'On' : 'Off'), sub: 'A held sword stops a cut.', change: () => { r.guardBlocks = !r.guardBlocks; } },
           { label: 'Parry window', value: () => `${r.parryWindow} frames`, sub: 'How early a counter-swing can meet a cut.', change: (d) => { r.parryWindow = Math.max(0, Math.min(14, r.parryWindow + d * 2)); } },
           { label: 'Dodge recovery', value: () => `${r.dodgeRecovery} frames`, change: (d) => { r.dodgeRecovery = Math.max(0, Math.min(24, r.dodgeRecovery + d * 2)); } },
+          { label: 'Catch / shove', value: () => (r.catches ? 'On' : 'Off'), change: () => { r.catches = !r.catches; } },
+          { label: 'Knockback', value: () => (r.knockback ? 'On' : 'Off'), sub: 'Clashes, blocks and wounds push fighters apart a little.', change: () => { r.knockback = !r.knockback; } },
           { label: 'Perfect dodge', value: () => (r.perfectDodge ? 'On' : 'Off'), sub: 'Dodge through a cut at the last moment to freeze the attacker.', change: () => { r.perfectDodge = !r.perfectDodge; } },
         ];
       },

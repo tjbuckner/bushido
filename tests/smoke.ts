@@ -114,6 +114,22 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
   check('dodge steps out of the plane and returns', maxZ > 0.5 && d.fighters[0]!.pos.z === 0 && d.fighters[0]!.state.t === 'idle');
   check('a dodge ends with a short recovery on the line', recovering);
 
+  // Knockback: two simultaneous cuts trade wounds; each wound pushes its victim back the same amount.
+  {
+    const cut = { ...NO_INTENT, attackNormal: true };
+    const gap = (knockback: boolean) => {
+      const w = createDuel(KATANA, KATANA, 1.3);
+      w.rules = { ...w.rules, knockback };
+      let clashed = false;
+      for (let t = 0; t < 60; t++) { stepWorld(w, t === 0 ? [cut, cut] : [NO_INTENT, NO_INTENT]); clashed ||= w.events.some((e) => e.type === 'clash'); }
+      const [a, b] = w.fighters;
+      return { clashed, gap: b!.pos.x - a!.pos.x, mid: a!.pos.x + b!.pos.x };
+    };
+    const on = gap(true), off = gap(false);
+    console.log(`knockback: gap after clash ${on.gap.toFixed(3)} m vs ${off.gap.toFixed(3)} m without; centre ${on.mid} vs ${off.mid}; clashed ${on.clashed}`);
+    check('trading wounds pushes both fighters apart, symmetrically', on.gap > off.gap + 0.2 && Math.abs(on.mid - off.mid) < 1e-9);
+  }
+
   // Catch / shove triangle (cut > shove > catch > cut).
   {
     const cut = KATANA.moves.find((m) => m.stance === 'mid' && m.kind === 'normal')!;

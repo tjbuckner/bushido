@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import {
-  CATCH, SHOVE, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
+  CATCH, KNOCK, SHOVE, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
 import type { Ruleset } from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, Vec3, WeaponDef, Zone } from './types';
@@ -34,6 +34,7 @@ export interface Fighter {
   wounds: Record<Zone, number>;
   disarmed: boolean;
   hitstop: number;                     // frames left frozen (see rules.ts HITSTOP)
+  push: number;                        // knockback still to slide, metres along world x (see KNOCK)
   buffer: { action: Action; ttl: number } | null;
   prev: Intent;                        // last tick's intent, for edge detection
   lastBlade: Seg | null;               // live blade at the end of last tick, for swept hit tests
@@ -45,7 +46,7 @@ export function createFighter(id: number, team: number, weapon: WeaponDef, x: nu
   for (const zone of ZONES) wounds[zone] = 0;
   return {
     id, team, weapon, pos: v3(x, 0, 0), vy: 0, facing, stance: 'mid', crouching: false,
-    state: { t: 'idle' }, wounds, disarmed: false, hitstop: 0, buffer: null,
+    state: { t: 'idle' }, wounds, disarmed: false, hitstop: 0, push: 0, buffer: null,
     prev: NO_INTENT, lastBlade: null, lastClashBlade: null,
   };
 }
@@ -136,6 +137,12 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
   if (pressed) f.buffer = { action: pressed, ttl: INPUT_BUFFER_FRAMES };
 
   if (f.hitstop > 0) { f.hitstop--; return; }   // frozen: no movement, no gravity, no timers
+  if (f.push !== 0) {                           // knockback slides out over a few frames
+    const d = f.push * KNOCK.rate;
+    f.pos.x += d;
+    f.push = f.push - d;
+    if (f.push < 0.002 && f.push > -0.002) f.push = 0;
+  }
   const s = f.state;
 
   switch (s.t) {

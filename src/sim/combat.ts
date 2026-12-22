@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
-import { BLOCKED_FRAMES, CATCH, EVADE_FREEZE, HITSTOP, PERFECT_DODGE_FRAMES, SHOVE } from './rules';
+import { BLOCKED_FRAMES, CATCH, EVADE_FREEZE, HITSTOP, KNOCK, PERFECT_DODGE_FRAMES, SHOVE } from './rules';
 import type { Ruleset } from './rules';
 import type { Capsule, Seg, Vec3, Zone } from './types';
 import { v3 } from './types';
@@ -159,6 +159,7 @@ function applyHit(h: Hit, events: SimEvent[], rules: Ruleset): void {
   const fatal = disabled && rule.fatal;
   if (disabled && rule.effect === 'dropWeapon') def.disarmed = true;
   def.state = fatal ? { t: 'dead' } : { t: 'stagger', frame: 0, duration: def.weapon.staggerFrames };
+  if (!fatal) knock(def, att, KNOCK.wound, rules);
   const stop = fatal ? HITSTOP.kill : HITSTOP.hit;
   att.hitstop = Math.max(att.hitstop, stop);
   def.hitstop = Math.max(def.hitstop, stop);
@@ -173,7 +174,14 @@ function applyHit(h: Hit, events: SimEvent[], rules: Ruleset): void {
  *  - Anything else (same kind, OR different stances) = the interceptor is left open.
  *  - Both started on the same tick = neither side earned it; both get the short recoil.
  */
-function resolveClash(a: Fighter, b: Fighter, at: Vec3, events: SimEvent[]): void {
+/** Queue a push of `m` metres for `f`, directly away from `from` (no index bias: same x falls back to f's own back). */
+function knock(f: Fighter, from: Fighter, m: number, rules: Ruleset): void {
+  if (!rules.knockback || f.state.t === 'dead') return;
+  const away = f.pos.x > from.pos.x ? 1 : f.pos.x < from.pos.x ? -1 : -f.facing;
+  f.push += away * m;
+}
+
+function resolveClash(a: Fighter, b: Fighter, at: Vec3, events: SimEvent[], rules: Ruleset): void {
   if (a.state.t !== 'attack' || b.state.t !== 'attack') return;
   const sa = a.state, sb = b.state;
   const perfect = sa.startTick !== sb.startTick &&
@@ -181,12 +189,15 @@ function resolveClash(a: Fighter, b: Fighter, at: Vec3, events: SimEvent[]): voi
   if (sa.startTick === sb.startTick) {
     a.state = { t: 'stagger', frame: 0, duration: a.weapon.recoilFrames };
     b.state = { t: 'stagger', frame: 0, duration: b.weapon.recoilFrames };
+    knock(a, b, KNOCK.clash, rules); knock(b, a, KNOCK.clash, rules);
   } else {
     const [atk, def] = sa.startTick < sb.startTick ? [a, b] : [b, a];
     const loser = perfect ? atk : def;
     const winner = perfect ? def : atk;
     loser.state = { t: 'stagger', frame: 0, duration: loser.weapon.staggerFrames };
     winner.state = { t: 'stagger', frame: 0, duration: winner.weapon.recoilFrames };
+    knock(loser, winner, perfect ? KNOCK.perfect : KNOCK.clashLoser, rules);
+    knock(winner, loser, KNOCK.clash, rules);
   }
   const stop = perfect ? HITSTOP.perfect : HITSTOP.clash;
   a.hitstop = Math.max(a.hitstop, stop);
@@ -296,6 +307,7 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
       def.state = { t: 'idle' };
     } else {
       att.state = { t: 'stagger', frame: 0, duration: CATCH.deflectStagger };
+      knock(att, def, KNOCK.deflect, rules);
       def.state = { t: 'idle' };
       att.hitstop = Math.max(att.hitstop, HITSTOP.perfect);
       def.hitstop = Math.max(def.hitstop, HITSTOP.perfect);
@@ -318,12 +330,13 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
   });
 
   clashes.sort((p, q) => p.k - q.k);
-  for (const c of clashes) resolveClash(fighters[c.i]!, fighters[c.j]!, c.at, events);
+  for (const c of clashes) resolveClash(fighters[c.i]!, fighters[c.j]!, c.at, events, rules);
 
   for (const b of blocks) {
     const att = fighters[b.i]!, def = fighters[b.j]!;
     if (att.state.t !== 'attack' || b.k !== kBlock[b.i] || def.state.t !== 'idle') continue;
     att.state = { t: 'stagger', frame: 0, duration: BLOCKED_FRAMES };
+    knock(att, def, KNOCK.block, rules);
     att.hitstop = Math.max(att.hitstop, HITSTOP.clash);
     def.hitstop = Math.max(def.hitstop, HITSTOP.clash);
     events.push({ type: 'clash', a: att.id, b: def.id, perfect: false, at: b.at, block: true });
@@ -351,7 +364,7 @@ export function resolveShoves(fighters: readonly Fighter[], events: SimEvent[]):
   }
   for (const { s, t } of landed) {
     t.state = { t: 'stagger', frame: 0, duration: SHOVE.knockdown, down: true };
-    t.pos.x += s.facing * SHOVE.push;
+    t.push += s.facing * SHOVE.push;
     t.hitstop = Math.max(t.hitstop, HITSTOP.hit);
     s.hitstop = Math.max(s.hitstop, HITSTOP.hit);
     events.push({ type: 'shove', shover: s.id, target: t.id, at: v3((s.pos.x + t.pos.x) / 2, 1.1, s.pos.z) });

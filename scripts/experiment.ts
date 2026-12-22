@@ -16,11 +16,12 @@ const ROUND_CAP = 60 * 45;            // 45 s without a kill = timeout
 
 const OLD_DODGE = { dodgeRecovery: 0, perfectDodge: false };
 const VARIANTS: Record<string, Ruleset> = {
-  'previous default (free dodge)': { ...DEFAULT_RULES, ...OLD_DODGE },
+  // 'previous default (free dodge)': { ...DEFAULT_RULES, ...OLD_DODGE },
   'dodge recovery only':           { ...DEFAULT_RULES, perfectDodge: false },
   'current default':               DEFAULT_RULES,
   'current + parry window 10':     { ...DEFAULT_RULES, parryWindow: 10 },
   'no catch / shove':              { ...DEFAULT_RULES, catches: false },
+  'no knockback':                  { ...DEFAULT_RULES, knockback: false },
 };
 const MATCHUPS: [number, number][] = [[5, 5], [8, 8], [9, 5], [7, 3]];
 
