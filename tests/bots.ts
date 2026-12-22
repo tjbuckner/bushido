@@ -3,6 +3,7 @@
 import { Bot } from '../src/bot/bot';
 import { KATANA } from '../src/sim/data/katana';
 import { createDuel, stepWorld } from '../src/sim/world';
+import { DEFAULT_RULES } from '../src/sim/rules';
 
 let failures = 0;
 function check(name: string, ok: boolean): void {
@@ -14,7 +15,7 @@ const MAX_TICKS = 60 * 60; // a minute per round
 
 /** Returns 0 or 1 for the winner, -1 for a draw/timeout, plus the final world as JSON. */
 function match(l0: number, l1: number, seed: number): { winner: number; ticks: number; json: string } {
-  const w = createDuel(KATANA, KATANA);
+  const w = createDuel(KATANA, KATANA, DEFAULT_RULES.startGap);   // rounds start where real matches do
   const bots = [new Bot(0, l0, seed * 2 + 1), new Bot(1, l1, seed * 2 + 2)];
   for (let t = 0; t < MAX_TICKS; t++) {
     stepWorld(w, bots.map((b) => b.think(w)));
@@ -46,7 +47,8 @@ const N = 60;
 console.log(`level matchups, ${N} rounds each (wins / losses / draws, avg round length)`);
 const results: Record<string, ReturnType<typeof series>> = {};
 for (const [a, b] of [[9, 1], [9, 5], [5, 1], [5, 5], [3, 1], [7, 3]] as const) {
-  const r = series(a, b, N);
+  // L5 vs L1 is a small edge (~55-58%): 60 rounds is too few to see it reliably, so play more.
+  const r = series(a, b, a === 5 && b === 1 ? N * 3 : N);
   results[`${a}v${b}`] = r;
   console.log(`  L${a} vs L${b}: ${r.w0} / ${r.w1} / ${r.draws}   ${r.avgSeconds.toFixed(1)}s`);
 }

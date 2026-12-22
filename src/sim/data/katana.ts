@@ -13,22 +13,26 @@ function key(bx: number, by: number, bz: number, dx: number, dy: number, dz: num
 }
 
 // ALL NUMBERS ARE PLACEHOLDERS to be tuned in the debug view.
+// The two buttons by direction: square (normal) cuts across (horizontal/diagonal), triangle
+// (reverse) cuts along the vertical (overhead, thrust, rising). Perfect Defense = the other button
+// in the same stance, i.e. crossing the incoming cut.
 const moves: MoveDef[] = [
-  // HIGH: overhead / diagonal
-  { id: 'katana.high.normal',  name: 'Overhead', kanji: '唐竹', kind: 'normal',  stance: 'high', startup: 14, active: 5, recovery: 22, lunge: 0.5,
-    from: key(0.10, 1.65, 0.20, 0, 1, 0.3),      to: key(0.10, 1.25, 0.65, 0, -0.5, 1) },
-  { id: 'katana.high.reverse', name: 'Diagonal', kanji: '袈裟', kind: 'reverse', stance: 'high', startup: 12, active: 5, recovery: 24, lunge: 0.4,
+  // HIGH: diagonal / overhead
+  { id: 'katana.high.normal',  name: 'Diagonal', kanji: '袈裟', kind: 'normal',  stance: 'high', startup: 12, active: 5, recovery: 24, lunge: 0.4,
     from: key(0.45, 1.20, 0.25, 0.8, 0.5, 0.4),  to: key(-0.20, 1.35, 0.60, -0.7, -0.2, 1) },
-  // MID: horizontal slashes
+  { id: 'katana.high.reverse', name: 'Overhead', kanji: '唐竹', kind: 'reverse', stance: 'high', startup: 14, active: 5, recovery: 22, lunge: 0.5,
+    from: key(0.10, 1.65, 0.20, 0, 1, 0.3),      to: key(0.10, 1.25, 0.65, 0, -0.5, 1) },
+  // MID: horizontal slash / thrust
   { id: 'katana.mid.normal',   name: 'Slash', kanji: '横薙ぎ', kind: 'normal',  stance: 'mid',  startup: 12, active: 6, recovery: 20, lunge: 0.45,
     from: key(0.45, 1.20, 0.30, 0.9, 0, 0.4),    to: key(-0.20, 1.20, 0.55, -0.9, 0, 0.5) },
-  { id: 'katana.mid.reverse',  name: 'Backhand', kanji: '逆胴', kind: 'reverse', stance: 'mid',  startup: 12, active: 6, recovery: 20, lunge: 0.45,
-    from: key(-0.30, 1.20, 0.30, -0.9, 0, 0.4),  to: key(0.45, 1.20, 0.55, 0.9, 0, 0.5) },
-  // LOW: rising cut / low sweep
-  { id: 'katana.low.normal',   name: 'Rising cut', kanji: '切り上げ', kind: 'normal',  stance: 'low',  startup: 10, active: 5, recovery: 22, lunge: 0.35,
-    from: key(0.30, 0.50, 0.40, 0.5, -0.3, 1),   to: key(-0.10, 1.30, 0.60, -0.4, 0.8, 0.6) },
-  { id: 'katana.low.reverse',  name: 'Low sweep', kanji: '薙ぎ払い', kind: 'reverse', stance: 'low',  startup: 11, active: 5, recovery: 22, lunge: 0.35,
+  // The thrust: longest reach, narrowest line (easy to sidestep), a little longer to recover.
+  { id: 'katana.mid.reverse',  name: 'Thrust', kanji: '突き', kind: 'reverse', stance: 'mid',  startup: 15, active: 6, recovery: 24, lunge: 0.15,
+    from: key(-0.02, 1.12, -0.05, 0, 0.05, 1),   to: key(-0.02, 1.18, 0.40, 0, 0.02, 1) },
+  // LOW: low sweep / rising cut
+  { id: 'katana.low.normal',   name: 'Low sweep', kanji: '薙ぎ払い', kind: 'normal',  stance: 'low',  startup: 11, active: 5, recovery: 22, lunge: 0.35,
     from: key(0.45, 0.60, 0.30, 0.9, -0.1, 0.4), to: key(-0.20, 0.60, 0.45, -0.9, -0.1, 0.5) },
+  { id: 'katana.low.reverse',  name: 'Rising cut', kanji: '切り上げ', kind: 'reverse', stance: 'low',  startup: 10, active: 5, recovery: 22, lunge: 0.35,
+    from: key(0.30, 0.50, 0.40, 0.5, -0.3, 1),   to: key(-0.10, 1.30, 0.60, -0.4, 0.8, 0.6) },
 ];
 
 export const KATANA: WeaponDef = {

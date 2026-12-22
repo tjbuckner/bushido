@@ -61,10 +61,16 @@ export interface Ruleset {
   /** Frames to move between stances; attacks and catches wait for it (0 = instant). Makes a stance a
    *  commitment the opponent can read; switching late costs a beat. */
   stanceFrames: number;
+  /**
+   * Crossing cuts: when the two swings are a Perfect Defense pair (same stance, opposite buttons,
+   * i.e. a vertical against a horizontal), the blades clash if they pass within this distance,
+   * metres. Crossing blades rarely touch exactly; plain blade radius otherwise.
+   */
+  crossReach: number;
   /** Distance between the fighters at the start of a round, metres. */
   startGap: number;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, startGap: 4.5 };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, startGap: 4.5 };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short

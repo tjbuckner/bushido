@@ -242,7 +242,9 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
       if (!si || !sj || !enemies(fighters[i]!, fighters[j]!)) continue;
       if (fighters[i]!.weapon.lethal === false || fighters[j]!.weapon.lethal === false) continue;   // fists never clash
       if (!sweeps[i] && !sweeps[j]) continue;          // two parries-in-waiting don't clash
-      const reach = fighters[i]!.weapon.bladeRadius + fighters[j]!.weapon.bladeRadius;
+      const fi = fighters[i]!.state, fj = fighters[j]!.state;
+      const crossing = fi.t === 'attack' && fj.t === 'attack' && fi.move.stance === fj.move.stance && fi.move.kind !== fj.move.kind;
+      const reach = Math.max(fighters[i]!.weapon.bladeRadius + fighters[j]!.weapon.bladeRadius, crossing ? rules.crossReach ?? 0 : 0);
       for (let k = 1; k <= n; k++) {
         const pa = sweepAt(si, k, n), pb = sweepAt(sj, k, n);
         const c = closestSegSeg(pa.a, pa.b, pb.a, pb.b);
