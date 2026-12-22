@@ -118,3 +118,36 @@ export function walkPose(p: Pose, phase: number, amount: number): Pose {
     hips: add(p.hips, v3(0, -bob * amount, 0)),
   };
 }
+
+/** Distance covered by one full running cycle (two strides), metres. */
+export const RUN_STRIDE = 1.5;
+/**
+ * The chanbara charge (presentation only): low and leaning in, quick strides with the knees up,
+ * the sword carried low in front, tip forward and down, ready to cut. \`phase\` = distance / RUN_STRIDE.
+ * Each foot is planted for ~40% of the cycle (drifting back at body speed) and swings through,
+ * knee high, for the rest.
+ */
+export function runPose(p: Pose, phase: number, amount: number): Pose {
+  if (amount <= 0.001) return p;
+  const PLANT = 0.4, half = RUN_STRIDE / 2;
+  const foot = (ph: number) => {
+    const u = ph - Math.floor(ph);
+    if (u < PLANT) return { z: half * 0.5 - (u / PLANT) * half, y: 0 };                 // planted, sliding back
+    const s = (u - PLANT) / (1 - PLANT);                                                 // swing through
+    return { z: -half * 0.5 + ease(s) * half, y: 0.24 * Math.sin(Math.PI * s) };         // knee up
+  };
+  const r = foot(phase), l = foot(phase + 0.5);
+  const bob = 0.035 * Math.abs(Math.sin(Math.PI * 2 * phase));
+  const sway = 0.03 * Math.sin(Math.PI * 2 * phase);
+  const a = amount;
+  const blend = (x: Vec3, y: Vec3) => lerp(x, y, a);
+  return {
+    ...p,
+    footR: add(p.footR, v3(0, r.y * a, r.z * a)),
+    footL: add(p.footL, v3(0, l.y * a, l.z * a)),
+    hips: add(p.hips, v3(0, (-0.07 - bob) * a, 0.05 * a)),
+    lean: p.lean + 0.26 * a,
+    handR: blend(p.handR, v3(0.16 + sway, 0.98 - bob, 0.32)),
+    dir: blend(p.dir, v3(0.05, -0.38, 1)),
+  };
+}

@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import {
-  CATCH, KNOCK, PICKUP, SHOVE, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
+  CATCH, KNOCK, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
 import type { Ruleset } from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, Vec3, WeaponDef, Zone } from './types';
@@ -37,6 +37,8 @@ export interface Fighter {
   disarmed: boolean;
   hitstop: number;                     // frames left frozen (see rules.ts HITSTOP)
   push: number;                        // knockback still to slide, metres along world x (see KNOCK)
+  sprint: boolean;                     // double-tapped forward: running (see SPRINT)
+  lastFwd: number;                     // tick of the last forward press, for the double tap
   buffer: { action: Action; ttl: number } | null;
   prev: Intent;                        // last tick's intent, for edge detection
   lastBlade: Seg | null;               // live blade at the end of last tick, for swept hit tests
@@ -48,7 +50,7 @@ export function createFighter(id: number, team: number, weapon: WeaponDef, x: nu
   for (const zone of ZONES) wounds[zone] = 0;
   return {
     id, team, weapon, sword: weapon, pos: v3(x, 0, 0), vy: 0, facing, stance: 'mid', crouching: false,
-    state: { t: 'idle' }, wounds, disarmed: false, hitstop: 0, push: 0, buffer: null,
+    state: { t: 'idle' }, wounds, disarmed: false, hitstop: 0, push: 0, sprint: false, lastFwd: -999, buffer: null,
     prev: NO_INTENT, lastBlade: null, lastClashBlade: null,
   };
 }
@@ -146,6 +148,7 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
     if (f.push < 0.002 && f.push > -0.002) f.push = 0;
   }
   const s = f.state;
+  if (s.t !== 'idle') f.sprint = false;
 
   switch (s.t) {
     case 'idle': {
@@ -158,7 +161,12 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
       else if (!engaged && intent.moveX !== 0) f.facing = intent.moveX > 0 ? 1 : -1;
 
       const mx = Math.max(-1, Math.min(1, intent.moveX));
-      f.pos.x += mx * moveSpeed(f, engaged) / TICK_RATE;
+      // Sprint: double-tap forward; held forward keeps it going.
+      const fwd = mx * f.facing > 0.5, wasFwd = prev.moveX * f.facing > 0.5;
+      if (fwd && !wasFwd) { if (tick - f.lastFwd <= SPRINT.window) f.sprint = true; f.lastFwd = tick; }
+      if (!fwd) f.sprint = false;
+      const speed = f.sprint ? Math.max(moveSpeed(f, engaged), f.weapon.runSpeed * SPRINT.speedMul) : moveSpeed(f, engaged);
+      f.pos.x += mx * speed / TICK_RATE;
 
       if (f.buffer && tryAction(f, f.buffer.action, tick)) f.buffer = null;
       break;

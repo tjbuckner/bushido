@@ -146,6 +146,22 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
     check('pressing catch over your dropped sword picks it up', !f.disarmed && f.weapon === KATANA && w.drops.length === 0);
   }
 
+  // Sprint: double-tap forward runs even when close; a single press walks.
+  {
+    const dist = (taps: boolean) => {
+      const w = createDuel(KATANA, KATANA, 4);
+      const f = w.fighters[0]!, x0 = f.pos.x;
+      for (let t = 0; t < 30; t++) {
+        const fwd = taps ? !(t === 2 || t === 3) : true;   // release for two ticks = a second tap
+        stepWorld(w, [{ ...NO_INTENT, moveX: fwd ? 1 : 0 }, NO_INTENT]);
+      }
+      return f.pos.x - x0;
+    };
+    const walk = dist(false), run = dist(true);
+    console.log(`sprint: 30 ticks walking ${walk.toFixed(2)} m, double-tap ${run.toFixed(2)} m`);
+    check('double-tap forward sprints', run > walk * 1.4);
+  }
+
   // Catch / shove triangle (cut > shove > catch > cut).
   {
     const cut = KATANA.moves.find((m) => m.stance === 'mid' && m.kind === 'normal')!;

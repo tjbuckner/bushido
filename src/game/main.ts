@@ -16,7 +16,7 @@ import type { Zone } from '../sim/types';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Mesh } from '@babylonjs/core';
 import { InputManager, P1_KEYS, P2_KEYS } from '../input/input';
-import { bowPose, idlePose, victoryPose, walkPose, STRIDE } from '../render/anim';
+import { bowPose, idlePose, runPose, victoryPose, walkPose, RUN_STRIDE, STRIDE } from '../render/anim';
 import type { Stage, StageId } from '../render/stages';
 import { STAGES, applyEnv, buildStage } from '../render/stages';
 import { DEFAULT_RULES } from '../sim/rules';
@@ -148,6 +148,7 @@ interface View {
   // blind prototype bookkeeping
   vis: number; lastX: number; moved: number; lastStance: string; lastState: string; lastAirborne: boolean;
   walkPhase: number; walkAmt: number; walkX: number;   // footwork (presentation)
+  runPhase: number; runAmt: number;
   rag: Ragdoll | null; killZone: Zone | null; killBack: number;   // death ragdoll and the blow that started it
   swordFlung: boolean;
 }
@@ -158,10 +159,14 @@ function walkJoints(v: View, f: Fighter, dt: number) {
   const dx = f.pos.x - v.walkX;
   v.walkX = f.pos.x;
   const walking = f.state.t === 'idle' && f.pos.y <= 0 && !f.crouching && Math.abs(dx) > 1e-4 && Math.abs(dx) < 0.2;
-  if (walking) v.walkPhase += (dx * f.facing) / STRIDE;
-  v.walkAmt = Math.max(0, Math.min(1, v.walkAmt + (walking ? 8 : -5) * dt));
-  if (v.walkAmt <= 0.001) return jointsOf(f);
-  return solvePose(walkPose(poseOf(f), v.walkPhase, v.walkAmt), f.weapon.offHand);
+  // Above walking pace (sprint, or running with nobody near) the charge takes over from the shuffle.
+  const speed = dt > 0 ? Math.abs(dx) / dt : 0;
+  const running = walking && speed > f.weapon.walkSpeed + 0.6;
+  if (walking) { v.walkPhase += (dx * f.facing) / STRIDE; v.runPhase += Math.abs(dx) / RUN_STRIDE; }
+  v.runAmt = Math.max(0, Math.min(1, v.runAmt + (running ? 7 : -6) * dt));
+  v.walkAmt = Math.max(0, Math.min(1 - v.runAmt, v.walkAmt + (walking && !running ? 8 : -5) * dt));
+  if (v.walkAmt <= 0.001 && v.runAmt <= 0.001) return jointsOf(f);
+  return solvePose(runPose(walkPose(poseOf(f), v.walkPhase, v.walkAmt), v.runPhase, v.runAmt), f.weapon.offHand);
 }
 
 function buildViews(m: Match): void {
@@ -173,7 +178,7 @@ function buildViews(m: Match): void {
       puppet: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), hitboxes: new HitboxOverlay(scene),
       ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
-      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, rag: null, killZone: null, killBack: -1, swordFlung: false,
+      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false,
     };
   });
 }
@@ -988,7 +993,7 @@ engine.runRenderLoop(() => {
 // ------------------------------------------------------------------------------------------
 // Menus: the screens get the game through this context (see menus.ts for the flow).
 
-const CONTROLS = `Keyboard P1  A/D move · W/S stance (S at low = crouch)
+const CONTROLS = `Keyboard P1  A/D move (double-tap forward: sprint) · W/S stance (S at low = crouch)
              IJKL = the pad's buttons:  I reverse (△) · J cut (□) · L sidestep (○) · K jump (✕)
              Space catch (L1) · Space + forward: shove
 Keyboard P2  ←/→ move · ↑/↓ stance · , cut · ; reverse · . sidestep · / jump · RShift catch
