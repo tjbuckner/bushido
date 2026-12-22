@@ -54,6 +54,12 @@ export function synthCues(ctx: BaseAudioContext): Record<string, AudioBuffer[]> 
     const nb = noiseBand(sr, (t) => 5000 + t * 6000, 6);
     return render(ctx, 0.4, (t) => 0.5 * nb(t) * Math.exp(-t * 10) + metal([[2350, 0.5, 9], [3710, 0.4, 12], [5230, 0.3, 16]], 0)(t, 0) * Math.min(1, t * 80));
   };
+  // Hard wood on wood (a clapperboard / kabuki clappers): a crack of band-passed noise and a short,
+  // dry body resonance. No metal ring.
+  const clack = () => {
+    const nb = noiseBand(sr, () => 1900, 2.5);
+    return render(ctx, 0.28, (t) => nb(t) * Math.exp(-t * 70) + metal([[820, 0.9, 38], [1370, 0.6, 52], [2450, 0.35, 70]], 0)(t, 0));
+  };
   const windNb = noiseBand(sr, (t) => 380 + 160 * Math.sin(t * 0.9) + 60 * Math.sin(t * 2.3), 2);
   return {
     swing: [whoosh(500, 2200, 0.2), whoosh(700, 2600, 0.17)],
@@ -64,6 +70,7 @@ export function synthCues(ctx: BaseAudioContext): Record<string, AudioBuffer[]> 
     parry: [clang(700, 1.4, 1.3)],
     draw: [shing()],
     sheathe: [render(ctx, 0.25, (t) => (Math.random() * 2 - 1) * Math.exp(-t * 90) + (t > 0.12 ? metal([[900, 1, 40]], 0.6)(t - 0.12, 0) : 0))],
+    clap: [clack()],
     wind: [render(ctx, 6, (t) => windNb(t) * (0.6 + 0.4 * Math.sin(t * Math.PI / 3) ** 2))],
   };
 }

@@ -1235,7 +1235,7 @@ function afterTick(m: Match): void {
       const hipY = views[e.defender]?.puppet.bones.pelvis.getAbsolutePosition().y;
       // He pops up on the side of the one who landed it (screen left = lower x), facing into the stage.
       const attX = w.fighters[e.attacker]?.pos.x ?? 0, defX = w.fighters[e.defender]?.pos.x ?? 0;
-      if (hipY !== undefined && (cameoAlways || (e.at.y - hipY > -0.13 && e.at.y - hipY < 0.03))) { cameo.show(attX < defX ? -1 : 1); play('block', { volume: 0.35, rate: 1.6 }); }
+      if (hipY !== undefined && (cameoAlways || (e.at.y - hipY > -0.13 && e.at.y - hipY < 0.03))) { cameo.show(attX < defX ? -1 : 1); play('clap', { volume: 0.7 }); }
     }   // the cut limb flashes red
     // Faces react: pain when cut, shock when your cut is caught, dodged or turned aside, a shout when you win the moment.
     const face = (id: number | undefined, ex: Expression, secs: number) => { if (id !== undefined) views[id]?.face.react(ex, secs); };

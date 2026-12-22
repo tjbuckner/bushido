@@ -5,7 +5,7 @@
  * Sources: 効果音ラボ (soundeffect-lab.info), free incl. commercial use, no credit required.
  */
 
-type Cue = 'swing' | 'cut' | 'kill' | 'clash' | 'block' | 'draw' | 'sheathe' | 'parry' | 'wind';
+type Cue = 'swing' | 'cut' | 'kill' | 'clash' | 'block' | 'draw' | 'sheathe' | 'parry' | 'wind' | 'clap';
 
 const FILES: Record<Cue, string[]> = {
   swing: ['katana-gesture1', 'katana-gesture2', 'sword-gesture1'],
@@ -17,6 +17,7 @@ const FILES: Record<Cue, string[]> = {
   draw: ['sword-drawn1'],
   sheathe: ['sword-storage1'],
   wind: ['wind1'],
+  clap: ['clapper1'],          // the director cameo: a clapperboard (none bundled yet: the synth clack plays)
 };
 
 import { synthCues } from './synth';

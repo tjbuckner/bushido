@@ -30,8 +30,9 @@ BAND = hexrgb('#7d6c4e')
 GLASS = hexrgb('#2a211c')
 FRAME = hexrgb('#141110')
 HAIR = hexrgb('#8d8a84')
-MOUTH = hexrgb('#3a1010')
+MOUTH = hexrgb('#140606')
 HAIR_DARK = hexrgb('#2e2a26')
+LIP = hexrgb('#8a4a3a')
 
 
 FACE_Y = 0.14    # head-local height of the painted face's centre
@@ -68,11 +69,10 @@ def paint_face(atlas):
         blob(s * 0.078, -0.03, 0.022, 0.07, mid, 0.8)                       # jaw shadow down the sides
         blob(s * 0.052, 0.0, 0.024, 0.014, light, 0.9)                      # cheekbones
         blob(s * 0.052, -0.035, 0.018, 0.02, mid, 0.7)                      # hollows under them
-        line(s * 0.022, -0.02, s * 0.038, -0.068, 0.0032, dark, 0.85)        # smile folds, nose to mouth
+        line(s * 0.024, -0.022, s * 0.036, -0.056, 0.0028, dark, 0.6)        # smile folds, nose to mouth
         line(s * 0.012, 0.056, s * 0.062, 0.064 + 0.006, 0.006, HAIR_DARK)   # heavy brows, raised inside (wince)
-    blob(0, -0.058, 0.025, 0.016, shade(SKIN, 0.62))                        # full lips...
-    blob(0, -0.058, 0.014, 0.012, MOUTH)                                    # ...round an "ooh"
-    blob(0, -0.083, 0.02, 0.006, mid, 0.8)                                  # shadow under the lower lip
+    blob(0, -0.06, 0.022, 0.019, LIP)                                       # full lips...
+    blob(0, -0.06, 0.014, 0.013, MOUTH)                                     # ...round a big dark "ooh"
     blob(0, -0.12, 0.05, 0.012, mid, 0.6)                                   # under the chin
 
 
@@ -87,13 +87,12 @@ def build():
     b = lib.Part('bust')
     b.loft([ring(-0.34, 0.21, 0.12, JACKET), ring(-0.14, 0.235, 0.125, JACKET), ring(-0.05, 0.215, 0.11, JACKET),
             ring(-0.01, 0.13, 0.08, shade(JACKET, 0.85)), ring(0.01, 0.06, 0.05, shade(JACKET, 0.8))], sides=12)
-    b.loft([ring(-0.02, 0.072, 0.068, SHIRT, cz=-0.01), ring(0.03, 0.066, 0.064, SHIRT, cz=-0.016)],
+    b.loft([ring(-0.02, 0.072, 0.068, shade(SHIRT, 0.8), cz=-0.01), ring(0.03, 0.066, 0.064, shade(SHIRT, 0.8), cz=-0.016)],
            sides=10, cap_start=False, cap_end=False)                                           # shirt collar band, behind the neck
-    b.box((0, -0.06, 0.108), (0.07, 0.1, 0.02), SHIRT, rot=(0.3, 0, 0))                      # shirt front in the open neck
-    b.box((0, -0.025, 0.098), (0.034, 0.05, 0.012), shade(SKIN, 0.9), rot=(0.3, 0, 0))          # a little bare throat
-    for s_ in (-1, 1):
-        b.box((s_ * 0.06, -0.055, 0.118), (0.055, 0.11, 0.012), SHIRT, rot=(0.35, 0, -s_ * 0.5))   # big pointed shirt collar, spread over the jacket
-        b.box((s_ * 0.11, -0.13, 0.1), (0.06, 0.2, 0.025), shade(JACKET, 1.3), rot=(0.12, 0, s_ * 0.3))   # jacket lapels
+    # Kept simple so it reads through the CRT/film filter: one dark jacket mass and a small V of shirt
+    # at the neck (collar points and lapels read as a white card being held up).
+    b.box((0, -0.045, 0.098), (0.05, 0.07, 0.02), shade(SHIRT, 0.8), rot=(0.3, 0, 0))          # shirt V in the open neck
+    b.box((0, -0.02, 0.1), (0.03, 0.04, 0.012), shade(SKIN, 0.9), rot=(0.3, 0, 0))             # a little bare throat
     b.build(mat)
 
     # Head (from the owner's reference photos): big, wide and square-jawed on a thick short neck,
@@ -108,12 +107,12 @@ def build():
     h.tube([(0, 0.16, 0.093), (0, 0.13, 0.11), (0, 0.118, 0.117)], [0.013, 0.018, 0.021], shade(SKIN, 0.96), sides=6)   # broad nose
     h.box((0, 0.112, 0.104), (0.046, 0.014, 0.022), shade(SKIN, 0.9))                           # nostrils / base of the nose
     for s in (-1, 1):
-        h.box((s * 0.042, 0.163, 0.099), (0.062, 0.05, 0.012), GLASS, rot=(0, 0, s * 0.06))    # tall dark lenses
-        h.box((s * 0.042, 0.19, 0.101), (0.068, 0.011, 0.014), FRAME)                           # heavy top rims
-        h.box((s * 0.089, 0.183, 0.05), (0.008, 0.008, 0.1), FRAME)                             # arms to the ears
+        h.box((s * 0.04, 0.155, 0.099), (0.06, 0.048, 0.01), GLASS, rot=(0, 0, s * 0.06))    # tall dark lenses
+        h.box((s * 0.04, 0.181, 0.1), (0.064, 0.01, 0.01), FRAME)                           # heavy top rims
+        h.box((s * 0.086, 0.174, 0.055), (0.007, 0.007, 0.08), FRAME)                             # arms to the ears
         h.box((s * 0.097, 0.145, 0.005), (0.016, 0.05, 0.034), shade(SKIN, 0.9))                  # ears
         h.box((s * 0.088, 0.178, -0.03), (0.014, 0.03, 0.07), HAIR)                             # grey temples
-    h.box((0, 0.172, 0.104), (0.02, 0.008, 0.008), FRAME)                                       # bridge
+    h.box((0, 0.164, 0.103), (0.02, 0.007, 0.007), FRAME)                                       # bridge
     # Soft bucket hat: a domed crown with rows of stitching, and a wide brim drooping steeply all round.
     stitch = shade(HAT, 0.88)
     h.loft([ring(0.2, 0.101, 0.107, HAT), ring(0.225, 0.104, 0.11, stitch), ring(0.235, 0.104, 0.11, HAT), ring(0.26, 0.104, 0.11, stitch),

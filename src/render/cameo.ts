@@ -14,7 +14,7 @@ import { loadModel } from './models';
  */
 const DIST = 1.25;        // metres in front of the camera
 const DUR = 1.7;          // seconds on screen
-const SCALE = 0.62;       // the bust is life size; on screen it's a corner pop-in
+const SCALE = 0.5;        // the bust is life size; on screen it's a small corner pop-in
 
 const ease = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
 
@@ -73,9 +73,9 @@ export class Cameo {
     // Bottom corner of the view at DIST: rises in, holds, sinks out.
     const halfH = DIST * Math.tan(this.camera.fov / 2), halfW = halfH * aspect;
     const up = ease(t / 0.2) * (1 - ease((t - (DUR - 0.25)) / 0.25));
-    this.root.position.set(this.side * (halfW - 0.17), -halfH - 0.2 + up * 0.42, DIST);
-    // The model faces +z; turn it round to face the camera, angled a little toward the middle.
-    this.root.rotation.set(0, Math.PI - this.side * 0.22, 0);
+    this.root.position.set(this.side * (halfW - 0.14), -halfH - 0.16 + up * 0.34, DIST);
+    // The model faces +z; turn it round to face the camera, then three-quarters toward the middle of the stage.
+    this.root.rotation.set(0, Math.PI + this.side * 0.5, 0);
     // The flinch: head snaps back and to the side, then a little shake while the hand covers the mouth.
     const flinch = ease((t - 0.15) / 0.1) * (1 - 0.4 * ease((t - 0.5) / 0.4));
     const shake = t > 0.3 && t < 1.2 ? Math.sin(t * 38) * 0.04 * (1.2 - t) : 0;
