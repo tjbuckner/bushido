@@ -365,7 +365,7 @@ def musashi(atlas, c):
         # 0.75 back) and v: Y(t), linear in height (uv_by_t). Near the front one unit is ~2.4 cm across and
         # ~0.9 cm down, so round things are painted as tall ellipses (ASPECT).
         vest, yoke, lapel, crest = hexrgb(c['vest']), hexrgb(c['yoke']), hexrgb(c['lapel']), hexrgb(c['crest'])
-        V_LO, V_HI = -0.07, 0.575
+        V_LO, V_HI = -0.07, 0.645
         Y = lambda tt: 64 + (V_HI - tt) / (V_HI - V_LO) * 64
         ASPECT = 2.4
         atlas.fill(64, 64, 64, 64, vest)
@@ -403,11 +403,26 @@ def musashi(atlas, c):
         atlas.mottle(64, 64, 64, 64, 0.08, seed=5)
         W = (1.0, 1.0, 1.0)
         # Hangs below the sash; the hem is cut lower at the back (drop).
-        t.loft([ring(V_LO, 0.208, 0.162, W, drop=0.06), ring(0.0, 0.2, 0.155, W), ring(0.12, 0.196, 0.152, W),
-                ring(0.30, 0.232, 0.156, W), ring(0.40, 0.252, 0.152, W), ring(0.46, 0.248, 0.145, W), ring(0.525, 0.232, 0.13, W), ring(V_HI, 0.1, 0.085, W, cz=-0.01)],
-                sides=12, cap_start=False, cap_end=False, uv_rect=(0.5, 0.5, 1.0, 1.0), uv_by_t=True)
+        # The top is a kataginu: stiff wings standing out over the shoulders as a flat shelf (the target's
+        # front view: +-0.29 m at the shoulder line, rising steeply to the collar), set back in profile.
+        # The sleeves come out from under the wing tips.
+        vr = t.loft([ring(V_LO, 0.208, 0.162, W, drop=0.06), ring(0.0, 0.2, 0.155, W), ring(0.12, 0.196, 0.152, W),
+                     ring(0.30, 0.232, 0.156, W), ring(0.40, 0.252, 0.150, W), ring(0.47, 0.266, 0.136, W, cz=-0.010),
+                     ring(0.53, 0.282, 0.120, W, cz=-0.025), ring(0.560, 0.290, 0.112, W, cz=-0.032),
+                     ring(0.576, 0.280, 0.104, W, cz=-0.034), ring(0.598, 0.180, 0.094, W, cz=-0.034),
+                     ring(V_HI, 0.096, 0.080, W, cz=-0.028)],
+                    sides=12, cap_start=False, cap_end=False, uv_rect=(0.5, 0.5, 1.0, 1.0), uv_by_t=True)
+        for rg in vr[-4:-1]:                                 # wing tips flare up a little: the kataginu point
+            for v in rg:
+                gx = abs(v.co.x)
+                if gx > 0.2:
+                    v.co.z += (gx - 0.2) * 0.2              # blender z = game y
         # Vest collar: an ochre band standing round the back of the neck, sinking into the lapels at the front.
-        t.loft([ring(0.515, 0.088, 0.082, lapel, cz=-0.012, drop=0.035), ring(0.555, 0.074, 0.07, lapel, cz=-0.014, drop=0.035)],
+        # Collar: the ochre vest collar stands up round the neck to just under the jaw, dipping at the
+        # front into the lapels; inside it the white kimono collar crosses at the throat.
+        t.loft([ring(0.612, 0.086, 0.088, lapel, cz=-0.022, drop=0.05), ring(0.672, 0.070, 0.072, lapel, cz=-0.026, drop=0.05)],
+               sides=10, cap_start=False, cap_end=False)
+        t.loft([ring(0.600, 0.076, 0.078, collar, cz=-0.018, drop=0.06), ring(0.650, 0.062, 0.064, collar, cz=-0.022, drop=0.06)],
                sides=10, cap_start=False, cap_end=False)
         # The sash: a thick wrap of blue and grey cloth over the vest (atlas rect x 64-112, y 16-32), knotted
         # at the front just to the wearer's left, ends hanging over the hakama.

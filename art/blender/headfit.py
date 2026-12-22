@@ -16,9 +16,11 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sheet  # noqa: E402
 
-model, ref_prefix, out_png = sys.argv[sys.argv.index('--') + 1:][:3]
+args = sys.argv[sys.argv.index('--') + 1:]
+model, ref_prefix, out_png = args[:3]
+BODY = len(args) > 3 and args[3] == 'body'     # whole figure, heights above the floor
 out_png = os.path.abspath(out_png)
-Z = 5
+Z = 2 if BODY else 5
 
 col, cam = sheet.setup(model)
 head = next(o for o in bpy.data.objects if o.type == 'MESH' and o.name.split('.')[0].endswith('head'))
@@ -45,6 +47,8 @@ for name in ('front', 'side'):
     top = np.nonzero(mr.any(axis=1))[0].max()
     y0, y1 = int(hy - 0.20 / mpp), min(top + 6, H)
     x0, x1 = int(hx - 0.22 / mpp), int(hx + 0.22 / mpp)
+    if BODY:
+        y0, x0, x1 = max(r0 - 4, 0), int(hx - 0.6 / mpp), int(hx + 0.6 / mpp)
     x0, x1 = max(x0, 0), min(x1, W)
     crop = lambda a: a[y0:y1, x0:x1]
     ov = np.ones((y1 - y0, x1 - x0, 4), np.float32)
@@ -64,14 +68,14 @@ for name in ('front', 'side'):
         print('EYECOL target ' + ''.join(code(ref[y, cx]) for y in rows))
         print('EYECOL ours   ' + ''.join(code(ours_r[y, cx]) for y in rows))
     print(f'FIT {name}: metres/px {mpp:.4f}, head bone at ({hx:.1f}, {hy:.1f})')
-    for y in range(y1 - 1, y0, -2):
+    for y in range(y1 - 1, y0, -10 if BODY else -2):
         t, o = np.nonzero(mr[y, x0:x1])[0], np.nonzero(mo_r[y, x0:x1])[0]
         if not len(t) and not len(o):
             continue
         f = lambda v: f'{(v + x0 - hx) * mpp:+.3f}'
         tl, tr = (f(t.min()), f(t.max())) if len(t) else ('  -   ', '  -   ')
         ol, orr = (f(o.min()), f(o.max())) if len(o) else ('  -   ', '  -   ')
-        print(f'FIT {name} y={(y - hy) * mpp:+.3f}  target {tl}..{tr}   ours {ol}..{orr}')
+        print(f'FIT {name} y={((y - r0) if BODY else (y - hy)) * mpp:+.3f}  target {tl}..{tr}   ours {ol}..{orr}')
 
 h = max(p.shape[0] for p in panels)
 panels = [np.concatenate([p, np.ones((h - p.shape[0], p.shape[1], 4), np.float32)], axis=0) if p.shape[0] < h else p for p in panels]

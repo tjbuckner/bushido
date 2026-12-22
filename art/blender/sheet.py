@@ -141,15 +141,16 @@ def neck_row(mask):
 
 def head_alignment(ours, ours_mask, ref, ref_mask, search=30):
     """
-    Like alignment(), refined for the head: slide our rendered head (top 20% of the figure) over the
+    Like alignment(), refined for the head: slide our rendered head (top 14% of the figure) over the
     target and keep the offset where they match best. Black hair, the white headband and skin line up
     even though the faces differ. Small errors in the body-height fit are largest up here.
     """
     to_ref, s = alignment(ours_mask, ref_mask)
     ys = np.nonzero(ours_mask.any(axis=1))[0]
     hi, h = ys.max(), ys.max() - ys.min()
-    yy, xx = np.nonzero(ours_mask[hi - int(h * 0.2):hi + 1])
-    yy = yy + hi - int(h * 0.2)
+    # Head only (top 14%: crown to chin); lower down the shoulders/collar would pull the fit.
+    yy, xx = np.nonzero(ours_mask[hi - int(h * 0.14):hi + 1])
+    yy = yy + hi - int(h * 0.14)
     pick = slice(None, None, max(1, len(yy) // 4000))
     yy, xx = yy[pick], xx[pick]
     lum = lambda px: px[..., 0] * 0.3 + px[..., 1] * 0.59 + px[..., 2] * 0.11
