@@ -104,28 +104,22 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
     sub: S.structure === 'tug' ? 'A kill gives you right of way: run for your end of the map.'
       : S.queue ? 'A line of players, two controllers: win and you stay on; lose and you hand over the pad. First to 5 wins.'
       : 'Bushido Blade rules: one clean cut ends the round.',
-    change: (d: number) => {
-      const modes = ['duel', 'king', 'tug'] as const;
-      const cur = S.structure === 'tug' ? 2 : S.queue ? 1 : 0, next = modes[(cur + (d < 0 ? 2 : 1)) % 3]!;
-      S.structure = next === 'tug' ? 'tug' : 'duel';
-      S.queue = next === 'king' ? Math.max(3, S.queue || 4) : 0;
-      if (next === 'king') S.teamSize = 1;
-    },
+    change: () => { S.structure = S.structure === 'tug' ? 'duel' : 'tug'; S.queue = 0; S.fighters = 2; },   // winner stays on: Party modes
   });
-  const teamItem = (): Item => S.queue ? ({
-    label: 'Players in line', value: () => String(S.queue),
-    sub: 'Everyone waiting their turn, the two at the controllers included.',
-    change: (d: number) => { S.queue = Math.max(3, Math.min(8, S.queue + (d < 0 ? -1 : 1))); },
-  }) : ({
-    label: 'Players per side', value: () => (S.teamSize > 1 ? `${S.teamSize} · relay` : '1'),
-    sub: 'Relay for bigger groups: teammates share the controller and pass it on. Tug: each time your side is cut down. Duel: when your side loses a round.',
-    change: (d: number) => { S.teamSize = Math.max(1, Math.min(4, S.teamSize + (d < 0 ? -1 : 1))); },
-  });
-  const brawlItem = (): Item => ({
-    label: 'Fighters', value: () => (S.fighters > 2 && S.structure === 'duel' && !S.queue ? `${S.fighters} · brawl` : '2'),
-    sub: 'Brawl: everyone for themselves, last one standing takes the round. Extra fighters are bots. Duels only.',
-    change: (d: number) => { S.fighters = Math.max(2, Math.min(4, S.fighters + (d < 0 ? -1 : 1))); },
-  });
+  /** Party modes (bigger groups), one at a time: winner stays on, relay, brawl. Offline only. */
+  const partyItems = (): Item[] => [
+    { label: 'Winner stays on', value: () => (S.queue ? `${S.queue} players` : 'Off'),
+      sub: 'A line of players, two controllers: win and you stay on; lose and you hand over the pad.',
+      change: (d: number) => { const q = S.queue ? S.queue + (d < 0 ? -1 : 1) : d < 0 ? 0 : 4; S.queue = q < 3 || q > 8 ? 0 : q; if (S.queue) { S.structure = 'duel'; S.teamSize = 1; S.fighters = 2; } } },
+    { label: 'Relay', value: () => (S.teamSize > 1 ? `${S.teamSize} per side` : 'Off'),
+      sub: 'Teammates share a controller and pass it on: in a tug each time your side is cut down, in a duel when your side loses a round.',
+      change: (d: number) => { S.teamSize = Math.max(1, Math.min(4, S.teamSize + (d < 0 ? -1 : 1))); if (S.teamSize > 1) { S.queue = 0; S.fighters = 2; } } },
+    { label: 'Brawl', value: () => (S.fighters > 2 ? `${S.fighters} fighters` : 'Off'),
+      sub: 'Everyone for themselves, last one standing takes the round. Extra fighters are bots. Duels only.',
+      change: (d: number) => { S.fighters = Math.max(2, Math.min(4, S.fighters + (d < 0 ? -1 : 1))); if (S.fighters > 2) { S.queue = 0; S.teamSize = 1; S.structure = 'duel'; } } },
+    { label: 'BACK', act: () => screens.pop() },
+  ];
+  const partyValue = () => (S.queue ? 'Winner stays on' : S.teamSize > 1 ? `Relay ${S.teamSize}` : S.fighters > 2 ? `Brawl ${S.fighters}` : 'Off');
   const stageItem = (): Item => ({
     label: 'Stage', value: () => ctx.stages.find((s) => s.id === S.stage)?.name ?? S.stage,
     change: (d) => { S.stage = cycle(ctx.stages.map((s) => s.id), S.stage, d); },
@@ -153,22 +147,25 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'VS CPU', sub: 'You against the computer.', act: () => { pending = 'cpu'; screens.push('setup'); } },
         { label: 'VS PLAYER', sub: 'Two players, one machine: shared keyboard or two pads.', act: () => { pending = 'local'; screens.push('setup'); } },
         { label: 'ONLINE', sub: 'Play a friend anywhere with a 4-letter room code.', act: () => screens.push('online') },
-        { label: 'TOURNAMENT', sub: 'Brackets for game night (coming later).', act: () => screens.push('tournament') },
         { label: 'TRAINING', sub: 'Practise on a dummy that guards, attacks, dodges or catches. Shows frame advantage.', act: () => ctx.training() },
         { label: 'HOW TO PLAY', sub: 'A two-minute video of every move, played on the real game.', act: () => ctx.howTo() },
         { label: 'OPTIONS', sub: 'Rules, video, sound, controls.', act: () => screens.push('options') },
-        { label: 'EXTRAS', sub: 'Bot vs bot, attract demo, character viewer, mockups.', act: () => screens.push('extras') },
+        { label: 'EXTRAS', sub: 'Bot vs bot, attract demo, character viewer, game logs.', act: () => screens.push('extras') },
       ],
       back: () => { screens.reset('title'); return false; },
     },
     {
+      id: 'party', jp: '宴', title: 'PARTY MODES', subtitle: 'One at a time; picking one turns the others off.', overlay: true,
+      items: partyItems,
+    },
+    {
       id: 'setup', jp: '仕度', title: 'MATCH SETUP', overlay: true,
       items: () => [
-        matchItem(), teamItem(), brawlItem(), stageItem(),
+        matchItem(), stageItem(),
         ...(pending === 'cpu' ? [
           { label: 'CPU level', value: () => String(S.botLevel), change: (d: 1 | -1) => { S.botLevel = Math.max(1, Math.min(9, S.botLevel + d)); } },
-          { label: 'Blind prototype', value: () => (S.blind ? 'On' : 'Off'), sub: 'You only see your opponent when they make a sound.', change: () => { S.blind = !S.blind; } },
         ] : []),
+        { label: 'Party modes…', value: partyValue, sub: 'For bigger groups: winner stays on, relay, brawl.', act: () => screens.push('party') },
         { label: 'Rules…', act: () => screens.push('rules') },
         { label: 'CONTINUE', act: () => screens.push('select') },
       ],
@@ -277,7 +274,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       items: () => {
         const v = ctx.online.view(), host = ctx.online.slot() === 0;
         const its: Item[] = [];
-        if ((v.s === 'hosting' || v.s === 'lobby') && host) its.push(matchItem(), teamItem(), stageItem());
+        if ((v.s === 'hosting' || v.s === 'lobby') && host) { S.queue = 0; S.teamSize = 1; S.fighters = 2; its.push(matchItem(), stageItem()); }   // online: plain duel or tug
         if (v.s === 'lobby' && host) its.push({ label: 'START MATCH', act: () => ctx.online.start() });
         if (v.s === 'hosting' || v.s === 'lobby') its.push({ label: 'Copy invite link', sub: ctx.online.invite(), act: () => { void navigator.clipboard?.writeText(ctx.online.invite()); } });
         its.push({ label: 'LEAVE', act: () => { ctx.online.leave(); screens.reset('title', 'main', 'online'); } });
@@ -377,7 +374,6 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'Bot vs bot', sub: 'Watch two CPUs fight (debug panel: speed, pause, hitboxes, stats).', act: () => ctx.startMode('botbot') },
         { label: 'Attract demo', sub: 'CPUs spar while the camera roams. Esc for the menu.', act: () => ctx.startMode('demo') },
         { label: 'Character viewer', act: () => { location.href = 'characters.html'; } },
-        { label: 'Screen mockups', act: () => { location.href = 'mockups.html'; } },
         { label: 'Download game logs', sub: 'Every human-played match (last 30): rounds, hits by zone, clashes, catches.', act: () => ctx.downloadLogs() },
       ],
     },
