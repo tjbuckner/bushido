@@ -1,8 +1,9 @@
 /**
- * A Japanese voice calling the killing blow, using the browser's own speech synthesis (free, no
- * files). How it sounds depends on the machine's installed Japanese voices (Windows: Haruka / Ayumi /
- * Nanami; Mac: Kyoko / Otoya), so the settings (voice, speed, pitch, style) live in localStorage and
- * are tuned on voice.html. Presentation only. Off unless enabled there or with &voice=1.
+ * The Japanese voice: the kill call and match barks. Clips pre-generated with VOICEVOX
+ * (scripts/voicevox.ts -> public/voice/<voice>/, index.json maps text -> file) play through Web Audio
+ * with optional effects; anything without a clip falls back to the browser's own speech synthesis,
+ * which depends on the machine's installed Japanese voices. Settings live in localStorage, tuned on
+ * voice.html. Presentation only. Off unless enabled there or with &voice=1.
  */
 
 export type CallStyle = 'referee' | 'phrase' | 'narrator' | 'shout';
@@ -16,9 +17,17 @@ export interface VoiceSettings {
   style: CallStyle;
   gap: number;            // ms of silence between the parts of a call ("突き" … "喉あり")
   delay: number;          // ms after the blow before the call starts
+  clipVoice: string;      // VOICEVOX clip folder for the referee ('' = browser voice only)
+  kuroVoice: string;      // clip folder for the Kurosawa cameo
+  tape: number;           // clip playback rate (tape-style: faster = higher)
+  fx: Fx;
+  barks: boolean;         // match barks (start, end, events, Kurosawa), not just the kill call
 }
 
-export const VOICE_DEFAULTS: VoiceSettings = { enabled: false, voice: '', rate: 0.9, pitch: 0.8, volume: 1, style: 'referee', gap: 220, delay: 450 };
+export type Fx = 'none' | 'hall' | 'echo' | 'distant' | 'film';
+
+export const VOICE_DEFAULTS: VoiceSettings = { enabled: false, voice: '', rate: 0.9, pitch: 0.8, volume: 1, style: 'referee', gap: 220, delay: 450,
+  clipVoice: 'kenzaki', kuroVoice: 'jii', tape: 1, fx: 'hall', barks: true };
 const KEY = 'chanbara.voice';
 
 export function loadVoice(): VoiceSettings {
@@ -65,11 +74,94 @@ export function jaVoices(): SpeechSynthesisVoice[] {
   return speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith('ja'));
 }
 
-let timers: number[] = [];
-/** Speak parts in order, `gap` ms apart. Cancels anything already speaking. */
-export function speakParts(parts: string[], s: VoiceSettings, startDelay = 0): void {
-  if (typeof speechSynthesis === 'undefined') return;
+// ---- clips ----
+export interface ClipIndex { voices: { id: string; name: string; label: string }[]; lines: { text: string; jp: string; en: string; cat: string }[]; files: Record<string, string> }
+let index: ClipIndex | null = null, indexP: Promise<ClipIndex | null> | null = null;
+export function clipIndex(): Promise<ClipIndex | null> {
+  indexP ??= fetch(`${base()}voice/index.json`).then((r) => (r.ok ? r.json() as Promise<ClipIndex> : null)).catch(() => null).then((j) => (index = j));
+  return indexP;
+}
+if (typeof window !== "undefined") void clipIndex();
+function base(): string { return (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/"; }
+
+let ctx: AudioContext | null = null;
+const buffers = new Map<string, Promise<AudioBuffer | null>>();
+function audio(): AudioContext { ctx ??= new AudioContext(); if (ctx.state === 'suspended') void ctx.resume(); return ctx; }
+function clip(voice: string, text: string): Promise<AudioBuffer | null> {
+  const file = index?.files[text];
+  if (!file || !voice) return Promise.resolve(null);
+  const key = `${voice}/${file}`;
+  let p = buffers.get(key);
+  if (!p) {
+    p = fetch(`${base()}voice/${key}`).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b ? audio().decodeAudioData(b) : null)).catch(() => null);
+    buffers.set(key, p);
+  }
+  return p;
+}
+/** A decaying noise burst as a reverb impulse. */
+function impulse(c: AudioContext, secs: number, decay: number): AudioBuffer {
+  const n = Math.floor(c.sampleRate * secs), b = c.createBuffer(2, n, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, decay); }
+  return b;
+}
+/** The effect chain's input node for an effect (built per call; cheap). */
+function chain(c: AudioContext, fx: Fx, volume: number): AudioNode {
+  const out = c.createGain(); out.gain.value = volume; out.connect(c.destination);
+  if (fx === 'none') return out;
+  const input = c.createGain();
+  if (fx === 'film') {                    // old optical soundtrack: narrow band, a little grit
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 420;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3000;
+    const sh = c.createWaveShaper(); const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(x * 2.2); }
+    sh.curve = curve;
+    input.connect(hp).connect(lp).connect(sh).connect(out);
+    return input;
+  }
+  const dry = c.createGain(), wet = c.createGain();
+  input.connect(dry).connect(out);
+  if (fx === 'echo') {                    // a valley: repeats
+    const d = c.createDelay(1); d.delayTime.value = 0.3; const fb = c.createGain(); fb.gain.value = 0.38;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200;
+    input.connect(d); d.connect(lp).connect(fb).connect(d); lp.connect(wet); wet.gain.value = 0.7;
+  } else {
+    const conv = c.createConvolver(); conv.buffer = impulse(c, fx === 'distant' ? 3 : 2.2, fx === 'distant' ? 2.2 : 3);
+    input.connect(conv).connect(wet);
+    wet.gain.value = fx === 'distant' ? 0.9 : 0.35;
+    if (fx === 'distant') { dry.gain.value = 0.35; const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800; dry.disconnect(); input.disconnect(); input.connect(lp); lp.connect(dry); lp.connect(conv); }
+  }
+  wet.connect(out);
+  return input;
+}
+let sources: AudioBufferSourceNode[] = [];
+/** Play clips in order with `gap` ms between; false if any part has no clip (caller falls back). */
+async function playClips(parts: string[], voice: string, s: VoiceSettings, startDelay: number, token: number): Promise<boolean> {
+  if (!index || !voice || parts.some((p) => !index!.files[p])) return false;
+  const bufs = await Promise.all(parts.map((p) => clip(voice, p)));
+  if (bufs.some((b) => !b) || token !== playToken) return !bufs.some((b) => !b);
+  const c = audio(), input = chain(c, s.fx, s.volume);
+  let t = c.currentTime + startDelay / 1000;
+  for (const b of bufs as AudioBuffer[]) {
+    const src = c.createBufferSource(); src.buffer = b; src.playbackRate.value = s.tape; src.connect(input); src.start(t);
+    sources.push(src);
+    t += b.duration / s.tape + s.gap / 1000;
+  }
+  return true;
+}
+let playToken = 0;
+
+/** Say these parts: clips in `voice` if they all exist, else the browser voice. */
+export function say(parts: string[], s: VoiceSettings, startDelay = 0, voice = s.clipVoice): void {
   stopVoice();
+  const token = ++playToken;
+  void clipIndex().then(() => playClips(parts, voice, s, startDelay, token)).then((ok) => { if (!ok && token === playToken) speakParts(parts, s, startDelay, true); });
+}
+
+let timers: number[] = [];
+/** Speak parts in order with the browser voice, `gap` ms apart. Cancels anything already speaking. */
+export function speakParts(parts: string[], s: VoiceSettings, startDelay = 0, keep = false): void {
+  if (typeof speechSynthesis === 'undefined') return;
+  if (!keep) stopVoice();
   const all = speechSynthesis.getVoices();
   const voice = all.find((v) => v.name === s.voice) ?? jaVoices()[0];
   let i = 0;
@@ -88,5 +180,6 @@ export function speakParts(parts: string[], s: VoiceSettings, startDelay = 0): v
 
 export function stopVoice(): void {
   timers.forEach((t) => clearTimeout(t)); timers = [];
+  sources.forEach((x) => { try { x.stop(); } catch { /* not started */ } }); sources = [];
   if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
 }

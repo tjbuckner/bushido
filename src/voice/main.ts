@@ -1,4 +1,4 @@
-import { callParts, jaVoices, loadVoice, saveVoice, speakParts, stopVoice, VOICE_DEFAULTS, type CallStyle, type VoiceSettings } from '../render/voice';
+import { callParts, clipIndex, jaVoices, loadVoice, say, saveVoice, stopVoice, VOICE_DEFAULTS, type CallStyle, type Fx, type VoiceSettings } from '../render/voice';
 import { killLine } from '../game/killcam';
 
 /** voice.html: tune the spoken kill call (render/voice.ts) by ear. */
@@ -20,7 +20,7 @@ const MOVES: { name: string; kanji: string }[] = [
 const PHRASES = ['しょうぶあり！', 'いっぽん！', 'それまで！', 'はじめ！', 'みごと！', 'ざん！', 'まいった…', 'きれ！', 'いざ、じんじょうに、しょうぶ！', 'ひきわけ！', 'だいにせん！', 'かち！'];
 
 function sliders(): void {
-  for (const k of ['rate', 'pitch', 'volume', 'gap', 'delay'] as const) {
+  for (const k of ['rate', 'pitch', 'volume', 'gap', 'delay', 'tape'] as const) {
     const el = $<HTMLInputElement>(k), out = $<HTMLOutputElement>(`${k}-o`);
     el.value = String(s[k]);
     const show = (): void => { out.textContent = k === 'gap' || k === 'delay' ? `${s[k]} ms` : s[k].toFixed(2); };
@@ -29,7 +29,11 @@ function sliders(): void {
   }
   $<HTMLSelectElement>('style').value = s.style;
   $<HTMLInputElement>('enabled').checked = s.enabled;
+  $<HTMLSelectElement>('fx').value = s.fx;
+  $<HTMLInputElement>('barks').checked = s.barks;
 }
+$<HTMLSelectElement>('fx').onchange = (e) => { s.fx = (e.target as HTMLSelectElement).value as Fx; saveVoice(s); };
+$<HTMLInputElement>('barks').onchange = (e) => { s.barks = (e.target as HTMLInputElement).checked; saveVoice(s); };
 $<HTMLSelectElement>('style').onchange = (e) => { s.style = (e.target as HTMLSelectElement).value as CallStyle; saveVoice(s); };
 $<HTMLInputElement>('enabled').onchange = (e) => { s.enabled = (e.target as HTMLInputElement).checked; saveVoice(s); };
 $('reset').onclick = () => { s = { ...VOICE_DEFAULTS, enabled: s.enabled }; saveVoice(s); sliders(); fillVoices(); };
@@ -41,7 +45,7 @@ function fillVoices(): void {
   sel.innerHTML = `<option value="">(first Japanese voice)</option>` + list.map((v) => `<option value="${v.name}">${v.name} · ${v.lang}${v.localService ? '' : ' · online'}</option>`).join('');
   sel.value = list.some((v) => v.name === s.voice) ? s.voice : '';
   $('warn').textContent = typeof speechSynthesis === 'undefined' ? 'This browser has no speech synthesis.'
-    : jaVoices().length ? '' : 'No Japanese voice found on this machine. Windows: Settings → Time & language → Speech → Add voices → Japanese. (Chrome may list an online "Google 日本語" voice.)';
+    : jaVoices().length ? '' : 'Browser voice (fallback only): no Japanese voice on this machine, so any line without a recorded clip stays silent. Windows: Settings → Time & language → Speech → Add voices → Japanese. (Chrome may list an online "Google 日本語" voice.)';
 }
 $<HTMLSelectElement>('voice').onchange = (e) => { s.voice = (e.target as HTMLSelectElement).value; saveVoice(s); };
 $<HTMLInputElement>('all').onchange = fillVoices;
@@ -57,15 +61,41 @@ function kill(spot: (typeof SPOTS)[number]): void {
   $('sub').innerHTML = `<b>${spot.sever === 'head' ? '首' : spot.jp}</b>${line}<small>${tag}</small>`;
   const parts = callParts({ romaji: spot.romaji, move: move.name, clean, riposte, thrown, sever: spot.sever }, s.style);
   $('sub').innerHTML += `<small>voice: ${parts.join(' … ')}</small>`;
-  speakParts(parts, s);
+  say(parts, s);
 }
 $('spots').innerHTML = SPOTS.map((p, i) => `<button data-i="${i}">${p.jp} ${p.en}<small>${p.romaji}${p.sever ? ` · severed ${p.sever}` : ''}</small></button>`).join('');
 $('spots').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) kill(SPOTS[Number(b.dataset.i)]!); };
 $('random').onclick = () => { moveSel.value = String(Math.floor(Math.random() * MOVES.length)); kill(SPOTS[Math.floor(Math.random() * SPOTS.length)]!); };
 $('stop').onclick = stopVoice;
-$('say').onclick = () => speakParts($<HTMLInputElement>('free').value.split('|').map((t) => t.trim()).filter(Boolean), s);
+$('say').onclick = () => say($<HTMLInputElement>('free').value.split('|').map((t) => t.trim()).filter(Boolean), s);
 $('phrases').innerHTML = PHRASES.map((p) => `<button>${p}</button>`).join('');
-$('phrases').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) speakParts([b.textContent ?? ''], s); };
+$('phrases').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) say([b.textContent ?? ''], s); };
 
 sliders();
 fillVoices();
+
+// Recorded clips: voice pickers and the bark board (public/voice/index.json from scripts/voicevox.ts).
+void clipIndex().then((idx) => {
+  const cv = $<HTMLSelectElement>('clipVoice'), kv = $<HTMLSelectElement>('kuroVoice');
+  if (!idx) { $('clipnote').textContent = 'No clips found: run npx tsx scripts/voicevox.ts with VOICEVOX open.'; return; }
+  const opts = `<option value="">(browser voice)</option>` + idx.voices.map((v) => `<option value="${v.id}">${v.name} · ${v.label}</option>`).join('');
+  cv.innerHTML = opts; kv.innerHTML = opts; cv.value = s.clipVoice; kv.value = s.kuroVoice;
+  cv.onchange = () => { s.clipVoice = cv.value; saveVoice(s); };
+  kv.onchange = () => { s.kuroVoice = kv.value; saveVoice(s); };
+  $('clipnote').textContent = `${idx.voices.length} voices × ${idx.lines.length} clips`;
+  const cats: Record<string, string> = { start: 'MATCH START', end: 'MATCH END', events: 'EVENTS', kurosawa: 'KUROSAWA CAMEO' };
+  $('barkboard').innerHTML = Object.entries(cats).map(([cat, title]) => `<h3>${title}</h3><div class="grid">` +
+    idx.lines.filter((l) => l.cat === cat).map((l) => `<button data-t="${l.text}" data-c="${cat}">${l.jp}<small>${l.en}</small></button>`).join('') + '</div>').join('');
+  $('barkboard').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) say([b.dataset.t!], s, 0, b.dataset.c === 'kurosawa' ? s.kuroVoice : s.clipVoice); };
+  let last = 'しょうぶあり！';
+  $('barkboard').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) last = b.dataset.t!; });
+  // Compare: the last bark played, in every voice in turn (name shown as it plays).
+  $('compare').onclick = async () => {
+    for (const v of idx.voices) {
+      $('clipnote').textContent = `▶ ${v.name} · ${v.label}`;
+      say([last], s, 0, v.id);
+      await new Promise((r) => setTimeout(r, 1900 / s.tape));
+    }
+    $('clipnote').textContent = `${idx.voices.length} voices × ${idx.lines.length} clips`;
+  };
+});

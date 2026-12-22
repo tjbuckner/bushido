@@ -19,15 +19,28 @@
       #sub { margin-top: 14px; background: #000; padding: 18px; max-width: 900px; text-align: center; font: 22px Georgia, serif; color: #f4ecd8; min-height: 32px; }
       #sub b { color: #e8383f; font: 900 26px 'Yu Mincho', serif; margin-right: 12px; } #sub small { display: block; font: 12px ui-monospace, monospace; color: #b8ac94; margin-top: 4px; }
       #warn { color: #e8a03a; }
+      #barkboard h3 { font-size: 11px; color: #b9b09c; margin: 10px 0 4px; letter-spacing: 2px; }
     </style>
   </head>
   <body>
-    <h1>Voice lab <small>· the kill call, spoken by the browser's Japanese voice</small></h1>
-    <p class="note">Uses your computer's installed Japanese voices, so it will sound different on each machine. Settings save in this browser;
+    <h1>Voice lab <small>· the kill call and match barks, recorded with VOICEVOX</small></h1>
+    <p class="note">Recorded clips sound the same on every machine; the browser voice only fills gaps. Settings save in this browser;
       tick <b>Use in game</b> to hear the call at each kill (or add <code>&amp;voice=1</code> to a game URL). <a href="./tools.html">← tools</a></p>
     <p id="warn"></p>
 
-    <h2>VOICE</h2>
+    <h2>RECORDED VOICE (VOICEVOX)</h2>
+    <div class="row"><label>Referee voice</label><select id="clipVoice"></select> <button id="compare">▶ Compare all voices</button> <span class="note" id="clipnote"></span></div>
+    <div class="row"><label>Kurosawa voice</label><select id="kuroVoice"></select></div>
+    <div class="row"><label>Tape speed</label><input type="range" id="tape" min="0.6" max="1.5" step="0.02"><output id="tape-o"></output> <span class="note">(also shifts pitch, like a tape)</span></div>
+    <div class="row"><label>Effect</label><select id="fx">
+      <option value="none">None (dry)</option><option value="hall">Hall: a dojo's reverb</option><option value="echo">Echo: across a valley</option>
+      <option value="distant">Distant: called from far off</option><option value="film">Film: old optical soundtrack</option></select></div>
+    <div class="row"><label></label><label style="min-width:0"><input type="checkbox" id="barks"> Match barks in game (start, end, events, Kurosawa), not just the kill call</label></div>
+
+    <h2>BARKS</h2>
+    <div id="barkboard"></div>
+
+    <h2>BROWSER VOICE <small style="color:#8a8273;letter-spacing:0">· fallback for anything without a clip; also speed / pitch below apply to it only</small></h2>
     <div class="row"><label>Voice</label><select id="voice"></select> <label style="min-width:0"><input type="checkbox" id="all"> show non-Japanese voices too</label></div>
     <div class="row"><label>Speed</label><input type="range" id="rate" min="0.4" max="2" step="0.05"><output id="rate-o"></output></div>
     <div class="row"><label>Pitch</label><input type="range" id="pitch" min="0" max="2" step="0.05"><output id="pitch-o"></output></div>

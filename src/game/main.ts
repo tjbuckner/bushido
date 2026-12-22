@@ -18,7 +18,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { IaiState } from './iai';
 import { reactionMs } from './iai';
 import { KillSubtitle, killSpot } from './killcam';
-import { callParts, loadVoice, speakParts } from '../render/voice';
+import { callParts, clipIndex, loadVoice, say } from '../render/voice';
 import { FilmGrain } from '../render/film';
 import { LOOK, LOOKS, playerColors, type LookId } from '../render/ps1';
 import { downloadLogs, logNote, logTick, startLog } from './playlog';
@@ -1257,6 +1257,19 @@ function deathsDone(m: Match): boolean {
 const killSub = new KillSubtitle(document.body);
 /** The spoken kill call (voice.html tunes it; &voice=1 turns it on for this visit). */
 const voiceOn = new URLSearchParams(location.search).get('voice') === '1';
+/** A match bark (start, end, events, Kurosawa): only with the voice on, its barks ticked, sound up, and live play. */
+function bark(text: string | string[], opts: { kuro?: boolean; delay?: number; over?: boolean } = {}): void {
+  const vs = loadVoice();
+  if (!(vs.enabled || voiceOn) || !vs.barks || SOUND.muted || SOUND.volume <= 0 || killReplay || mode === 'demo') return;
+  if (!opts.over && performance.now() < voiceBusyUntil) return;     // don't talk over the kill call
+  const t = Array.isArray(text) ? text[Math.floor(Math.random() * text.length)] : text;
+  if (!t) return;
+  say([t], vs, opts.delay ?? 0, opts.kuro ? vs.kuroVoice : vs.clipVoice);
+}
+let voiceBusyUntil = 0, lastBarkPhase = '';
+/** Kurosawa's lines (whole clips; the bark board on voice.html lists them). */
+let KURO_LINES: string[] = [];
+void clipIndex().then((idx) => { KURO_LINES = idx?.lines.filter((l) => l.cat === 'kurosawa').map((l) => l.text) ?? []; });
 /** The kill the subtitle describes (its match and round), so it shows for that round only. */
 let killSubFor: { m: Match; seq: number } | null = null;
 let killShot: { at: Vector3; fade: number; bone: TransformNode | null; local: Vector3 | null } | null = null;
@@ -1295,6 +1308,12 @@ function afterTick(m: Match): void {
   for (const e of w.events) {
     if (mode !== 'demo' && m.structure !== 'iai') {
       // Side callouts for the big moments (on the side of the player who did it).
+      if (!killReplay) {
+        if (e.type === 'evade') bark('みきり！');
+        else if (e.type === 'catch') bark(e.bare ? 'しんけん、しらはどり！' : e.critical ? 'かえしわざ！' : []);
+        else if (e.type === 'disarm') bark('かたなを、おとした！');
+        else if (e.type === 'hit' && !e.fatal && !e.clean) bark('あさい！');
+      }
       if (e.type === 'evade') hud.callout(e.defender, 'PERFECT DODGE', '見切り · the attacker is frozen', '#2a6fb0');
       else if (e.type === 'clash' && e.perfect && e.by !== undefined) hud.callout(e.by, 'PERFECT DEFENSE', 'opposite cut, same stance', '#c8902a');
       else if (e.type === 'clash' && e.block) hud.callout(e.b, 'GUARD', '', '#5a5a5a', 0.8);
@@ -1324,7 +1343,7 @@ function afterTick(m: Match): void {
       const hipY = views[e.defender]?.puppet.bones.pelvis.getAbsolutePosition().y;
       // He pops up on the side of the one who landed it (screen left = lower x), facing into the stage.
       const attX = w.fighters[e.attacker]?.pos.x ?? 0, defX = w.fighters[e.defender]?.pos.x ?? 0;
-      if (hipY !== undefined && (cameoAlways || (e.at.y - hipY > -0.13 && e.at.y - hipY < 0.03))) { cameo.show(attX < defX ? -1 : 1); play('clap', { volume: 0.7 }); }
+      if (hipY !== undefined && (cameoAlways || (e.at.y - hipY > -0.13 && e.at.y - hipY < 0.03))) { cameo.show(attX < defX ? -1 : 1); play('clap', { volume: 0.7 }); if (KURO_LINES.length) bark(KURO_LINES, { kuro: true, delay: 350, over: true }); }
     }   // the cut limb flashes red
     // Faces react: pain when cut, shock when your cut is caught, dodged or turned aside, a shout when you win the moment.
     const face = (id: number | undefined, ex: Expression, secs: number) => { if (id !== undefined) views[id]?.face.react(ex, secs); };
@@ -1361,7 +1380,7 @@ function afterTick(m: Match): void {
       // Knocked off the broken end of the bridge: a limp body tipping over the edge.
       const vd = views[e.fighter], f = w.fighters[e.fighter]!;
       if (vd) { vd.killZone = 'torso'; vd.killBack = (e.at.x > f.pos.x - 0.01 ? 1 : -1) * f.facing; vd.deathKind = 'ragdoll'; }
-      if (mode !== 'demo') hud.callout(1 - e.fighter, 'RING OUT', 'off the broken bridge', '#2a6fb0');
+      if (mode !== 'demo') { hud.callout(1 - e.fighter, 'RING OUT', 'off the broken bridge', '#2a6fb0'); bark('じょうがい！', { over: true }); }
     }
     if (e.type === 'hit' && e.fatal) {
       // The ragdoll is thrown away from the killer, hardest at the part that was hit.
@@ -1409,7 +1428,8 @@ function afterTick(m: Match): void {
         if ((vs.enabled || voiceOn) && !SOUND.muted && SOUND.volume > 0) {
           const spot = killSpot(def, e.zone, e.at), mv = att.state.t === 'attack' ? att.state.move.name : undefined;
           const sev = views[e.defender]?.severZone;
-          speakParts(callParts({ romaji: sev === 'head' ? 'kubi' : spot.romaji, move: mv, clean: e.clean, riposte, thrown: !!e.thrown, sever: sev === 'head' ? 'head' : sev ? 'arm' : undefined }, vs.style), vs, vs.delay);
+          say(callParts({ romaji: sev === 'head' ? 'kubi' : spot.romaji, move: mv, clean: e.clean, riposte, thrown: !!e.thrown, sever: sev === 'head' ? 'head' : sev ? 'arm' : undefined }, vs.style), vs, vs.delay);
+          voiceBusyUntil = performance.now() + vs.delay + 2500;
         }
       }
       if (!killReplay) noteReplay(m, 'callout', `${e.zone}${e.clean ? ' clean' : ''}`);
@@ -2147,6 +2167,21 @@ engine.runRenderLoop(() => {
   // Countdown clicks and the start call (from the match's deterministic intro ticks).
   if (m && mode !== 'demo') {
     const c = m.phase === 'intro' ? countdownAt(m.phaseTick) : m.phase === 'fight' && m.phaseTick < 5 ? -1 : 99;
+    // Barks: the round's name as the count starts, はじめ at the go, the result as the round ends.
+    const bp = `${m.roundSeq}:${m.phase}`;
+    if (bp !== lastBarkPhase) {
+      lastBarkPhase = bp;
+      const last = m.log[m.log.length - 1];
+      if (m.phase === 'outcome' && last?.how === 'trade') bark('あいうち！', { delay: 300, over: true });
+      else if (m.phase === 'outcome' && last?.how === 'timeout') bark('じかんぎれ！', { over: true });
+      else if (m.phase === 'over') bark(last?.winner === -1 ? 'ひきわけ！' : 'しょうぶあり！', { delay: 400, over: true });
+    }
+    if (c !== lastCount && m.structure !== 'iai') {
+      if (c === 3) {
+        const final = m.sides.length === 2 && m.sides.every((sd) => sd.wins === m.firstTo - 1);
+        bark(final ? 'さいごの、いっせん！' : (['だいいっせん！', 'だいにせん！', 'だいさんせん！'][m.round - 1] ?? 'かまえ！'), { over: true });
+      } else if (c === -1 && lastCount >= 1 && lastCount <= 3) bark('はじめ！', { over: true });
+    }
     if (c !== lastCount) {
       if (c >= 1 && c <= 3) play('block', { volume: 0.55, rate: 1.6 });
       else if (c === -1 && lastCount >= 1 && lastCount <= 3) play('clash', { volume: 0.8, rate: 0.8 });

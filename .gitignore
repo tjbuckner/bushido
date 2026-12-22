@@ -9,3 +9,6 @@ reference/
 public/sfx/
 __pycache__/
 docs/gpt-prompts/attach/
+
+# VOICEVOX clips: local until the voice terms are confirmed and the picks are compressed (scripts/voicevox.ts)
+public/voice/
