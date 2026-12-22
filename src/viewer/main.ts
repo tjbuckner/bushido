@@ -33,6 +33,7 @@ S.attach(camera);
 
 const floor = MeshBuilder.CreateGround('floor', { width: 14, height: 8 }, scene);
 floor.material = flat(scene, '#3a2c22');
+floor.position.y = -0.04;   // well below the tatami strips: 5 mm apart they z-fought (dark patches) at the PS1 depth precision
 for (let i = -6; i <= 6; i += 2) {
   const strip = MeshBuilder.CreateBox('strip', { width: 1.9, height: 0.01, depth: 7.8 }, scene);
   strip.position.set(i, 0.005, 0);

@@ -1408,7 +1408,7 @@ engine.runRenderLoop(() => {
         v.ghost.setJoints(jointsOf(f));
         // One flat colour, depth drawn first: a semi-transparent textured copy showed its own torso
         // through its arms (alpha-blended parts don't hide each other) and read as a broken model.
-        for (const gm of v.ghost.root.getChildMeshes()) if (gm.material !== ghostMat()) gm.material = ghostMat();
+        for (const gm of v.ghost.root.getChildMeshes()) if (gm.material !== ghostMat() && !gm.metadata?.bladeLine) gm.material = ghostMat();
         v.ghost.setVisibility(Math.max(dodging ? 0.22 : 0, v.ghostFlash * 0.7));
       } else v.ghost.setVisibility(0);
       // Wounds bleed: drips from cut limbs while alive, a slow pool once dead.

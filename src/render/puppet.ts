@@ -201,6 +201,19 @@ export class Puppet {
         this.meshes.push(m);
       }
       for (const spec of look.ribbons?.[ci] ?? []) this.meshes.push(...new Ribbon(scene, bones[spec.bone], spec, bones.head).meshes);
+      // A katana edge-on is thinner than a pixel at 240 lines and flickers in and out. A line down its
+      // spine (same curve as characters.py's katana) always draws at least one pixel; it sits inside
+      // the steel, so the blade's faces hide it whenever they're wide enough to show themselves.
+      if (look.weapon.id === 'katana') {
+        const pts: Vector3[] = [];
+        for (let k = 0; k <= 8; k++) { const t = k / 8; pts.push(new Vector3(0, 0.058 + 0.71 * t, -0.03 * t * t)); }
+        pts.push(new Vector3(0, 0.82, -0.045));
+        const line = MeshBuilder.CreateLines(`${look.id}-bladeLine`, { points: pts }, scene);
+        line.color = Color3.FromHexString('#d8dde4');
+        line.parent = bones.weapon;
+        line.metadata = { bladeLine: true };
+        this.meshes.push(line);
+      }
     } else {
       const d = new Dresser(scene, bones);
       look.dress(d, costume);
