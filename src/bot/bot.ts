@@ -378,7 +378,8 @@ export class Bot {
     let best: Seen | null = null;
     for (const s of seen) {
       if (!s.alive || s.team === me.team) continue;
-      if (!best || Math.abs(s.x - me.pos.x) < Math.abs(best.x - me.pos.x)) best = s;
+      const d = Math.abs(s.x - me.pos.x), bd = best ? Math.abs(best.x - me.pos.x) : Infinity;
+      if (d < bd || (d === bd && (s.x - me.pos.x) * me.facing > 0)) best = s;   // a tie goes to the one in front, never by index
     }
     return best;
   }

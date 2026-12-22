@@ -131,8 +131,9 @@ export const LOOKS = {
 } as const;
 export type LookId = keyof typeof LOOKS;
 /** Player colours for HUD marks: amber/blue in colour looks; red/bone white in black-and-white ones. */
-export function playerColors(): readonly [string, string] {
-  return LOOK.mono ? ['#d8202a', '#ece6d8'] : ['#d8a24a', '#6fa0ff'];
+export function playerColors(): readonly string[] {
+  // Fighters 3 and 4 (brawl): grey and a dark red in mono looks, green and pink in colour.
+  return LOOK.mono ? ['#d8202a', '#ece6d8', '#8a8478', '#7a1018'] : ['#d8a24a', '#6fa0ff', '#7ccf6a', '#e07ab8'];
 }
 
 export const LOOK: LookSettings = { ...LOOKS.game };   // the game page applies the player's preset

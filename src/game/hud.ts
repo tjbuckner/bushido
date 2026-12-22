@@ -84,7 +84,7 @@ export class Hud {
     this.root = document.createElement('div');
     this.root.className = 'hud';
     this.root.innerHTML = `
-      <div class="card left"></div><div class="card right"></div>
+      <div class="card left"></div><div class="card right"></div><div class="card left b"></div><div class="card right b"></div>
       <div class="banner"><div class="big"></div><div class="small"></div></div>
       <div class="flash"></div><div class="tug"></div>
       <div class="prompt-wrap left"></div><div class="prompt-wrap right"></div>
@@ -138,6 +138,7 @@ export class Hud {
   }
 
   update(m: Match, extraSub = '', view?: HudView): void {
+    this.cards.forEach((c, i) => { c.style.display = i < m.sides.length ? '' : 'none'; });
     m.sides.forEach((s, i) => {
       const f = m.world.fighters[i]!;
       const pips = m.structure === 'tug' ? `<span>${s.wins} kills</span>`
@@ -192,8 +193,8 @@ export class Hud {
     } else if (m.phase === 'fight' && m.phaseTick < 45 && (m.structure === 'duel' || m.round <= 1)) { big = 'BEGIN'; jp = '始め'; }
     else if (m.phase === 'outcome' && m.timeScale === 1 && m.phaseTick < 150) { const dbl = m.lastResult.startsWith('DOUBLE'); big = dbl ? 'DOUBLE KILL' : 'CUT DOWN'; jp = dbl ? '相討ち' : '斬'; small = m.lastResult; }   // after the kill cam's callout
     else if (m.phase === 'over') {
-      const w = m.sides[m.matchWinner] ?? (m.sides[0].wins > m.sides[1].wins ? m.sides[0] : m.sides[1]);
-      big = `${w.name} WINS`; jp = '勝利'; small = 'attack: rematch · Esc: menu';
+      const wi = m.matchWinner;
+      big = wi >= 0 ? `${m.memberName(wi)} WINS` : 'DRAW'; jp = '勝利'; small = 'attack: rematch · Esc: menu';
     }
     const key = jp + big + small;
     if (key !== this.lastKey) {

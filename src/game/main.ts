@@ -129,6 +129,7 @@ const settings = {
   structure: 'duel' as Structure,        // duel rounds, or Nidhogg tug of war
   teamSize: 1,                           // relay: players per team sharing a controller
   queue: 0,                              // winner stays on: players in the line (0 = off)
+  fighters: 2,                           // brawl: fighters on the field (extra ones are bots), offline duels only
   picks: { p1: 0, p2: 0, alt1: false, alt2: false },   // character select (indices into PLAYABLE)
 };
 let mode: Mode = 'bot';
@@ -482,12 +483,15 @@ function start(m: Mode, keepMenu = false): void {
   if (l1 === l2 && c1 === c2) c2 = 1 - c1;
   const human = (slot: number, name: string): Side => ({ name, look: slot === 0 ? l1 : l2, costume: slot === 0 ? c1 : c2, control: { kind: 'human', slot }, wins: 0 });
   const bot = (level: number, costume: number, name = `CPU Lv${level}`): Side => ({ name, look: costume === c1 ? l1 : l2, costume, control: { kind: 'bot', level }, wins: 0 });
-  const sides: [Side, Side] =
+  const sides: Side[] =
     m === 'bot' ? [human(0, 'P1'), bot(settings.botLevel, c2)]
     : m === 'local' ? [human(0, 'P1'), human(1, 'P2')]
     : m === 'training' ? [human(0, 'P1'), human(1, 'DUMMY')]
     : m === 'demo' ? demoSides(bot)
     : [bot(settings.levelA, c1, `A · Lv${settings.levelA}`), bot(settings.levelB, c2, `B · Lv${settings.levelB}`)];
+  // Brawl: fill up to settings.fighters with bots at the chosen level, everyone for themselves.
+  if ((m === 'bot' || m === 'local' || m === 'botbot') && settings.fighters > 2 && settings.structure === 'duel' && !settings.queue)
+    for (let i = 2; i < settings.fighters; i++) sides.push(bot(m === 'botbot' ? settings.levelB : settings.botLevel, i % 2 ? c2 : c1, `CPU ${i + 1}`));
   saveReplay();
   const seed = settings.seed ?? (Date.now() % 100000) + 1;
   // Demo: every bout is a fresh random pairing on a random stage (the first honours ?stage=).
@@ -1342,7 +1346,7 @@ function updateStats(): void {
     return;
   }
   s.textContent = mode === 'botbot'
-    ? `${match.sides[0].name} ${match.sides[0].wins} – ${match.sides[1].wins} ${match.sides[1].name} · ${log.length} rounds · avg ${avg.toFixed(1)}s\n` +
+    ? `${match.sides.map((s) => `${s.name} ${s.wins}`).join(' – ')} · ${log.length} rounds · avg ${avg.toFixed(1)}s\n` +
       `finishing zone: ${Object.entries(zones).map(([z, n]) => `${z} ${n}`).join(' · ') || '-'}` +
       (last ? ` · last: R${last.round} ${last.winner < 0 ? 'trade' : match.sides[last.winner]!.name} (${(last.ticks / TICK_RATE).toFixed(1)}s)` : '')
     : `tick ${match.world.tick}${paused ? ' · PAUSED' : ''}`;
@@ -1910,7 +1914,7 @@ const menuCtx: MenuCtx = {
     const sum = (k: 'perfects' | 'evades' | 'blocks') => m.log.reduce((a, r) => a + r[k], 0);
     return {
       winner: w ? `${w.name} WINS` : 'DRAW',
-      lines: [`${m.sides[0].name} ${m.sides[0].wins} – ${m.sides[1].wins} ${m.sides[1].name}`,
+      lines: [`${m.sides.map((s) => `${s.name} ${s.wins}`).join(' – ')}`,
         `${m.log.length} ${m.structure === 'tug' ? 'kills' : 'rounds'} · perfect defenses ${sum('perfects')} · perfect dodges ${sum('evades')} · blocks ${sum('blocks')}`],
     };
   },
@@ -1953,6 +1957,7 @@ applyMono();
   if (q.get('hitboxes') === '1') settings.hitboxes = true;
   if (q.get('blind') === '1') settings.blind = true;
   if (q.get('tug') === '1') settings.structure = 'tug';
+  if (q.get('brawl')) settings.fighters = Math.max(2, Math.min(4, Number(q.get('brawl'))));   // dev: &brawl=4
   if (q.get('queue')) settings.queue = Math.max(0, Math.min(8, Number(q.get('queue'))));   // dev: &queue=4 winner stays on
   if (q.get('team')) settings.teamSize = Math.max(1, Math.min(4, Number(q.get('team'))));   // dev: &team=2 relay
   if (q.get('seed')) settings.seed = Number(q.get('seed'));

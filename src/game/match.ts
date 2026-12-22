@@ -3,7 +3,7 @@ import { KATANA } from '../sim/data/katana';
 import type { Intent } from '../sim/types';
 import { NO_INTENT } from '../sim/types';
 import type { World } from '../sim/world';
-import { createDuel, stepWorld } from '../sim/world';
+import { createDuel, createWorld, stepWorld } from '../sim/world';
 import { STAGE_HAZARDS } from '../sim/data/stages';
 import { createFighter } from '../sim/fighter';
 import { cloneWorld } from '../sim/snapshot';
@@ -109,7 +109,7 @@ export class Match {
    *  next in line and joins the back; first player to firstTo wins takes the match. */
   king: { seat: number[]; line: number[]; wins: number[] } | null = null;
 
-  constructor(readonly sides: [Side, Side], readonly firstTo = 5, private seed = 1, readonly rules: Ruleset = DEFAULT_RULES,
+  constructor(readonly sides: Side[], readonly firstTo = 5, private seed = 1, readonly rules: Ruleset = DEFAULT_RULES,
     readonly structure: Structure = 'duel', readonly stage = 'dojo', readonly teamSize = 1, readonly queue = 0) {
     this.resetKing();
     this.nextRound();
@@ -136,13 +136,19 @@ export class Match {
   /** Which side won the match (once phase is 'over'). */
   get matchWinner(): number {
     if (this.structure === 'tug') return this.tug.winner;
-    return this.sides[0].wins === this.sides[1].wins ? -1 : this.sides[0].wins > this.sides[1].wins ? 0 : 1;
+    const best = Math.max(...this.sides.map((s) => s.wins));
+    const top = this.sides.flatMap((s, i) => (s.wins === best ? [i] : []));
+    return top.length === 1 ? top[0]! : -1;
   }
 
   nextRound(): void {
     this.round++;
     this.roundSeq++;
-    this.world = createDuel(KATANA, KATANA, this.rules.startGap ?? 4.5, this.rules);
+    // Brawl (3-4 sides, everyone for themselves): spread evenly across the floor, facing the middle.
+    const n = this.sides.length, gap = this.rules.startGap ?? 4.5;
+    this.world = n === 2 ? createDuel(KATANA, KATANA, gap, this.rules)
+      // Starting spots rotate every round: on one line, the middle gets attacked from both sides.
+      : createWorld(this.sides.map((_, i) => { const spot = (i + this.round) % n; const x = -gap * 0.75 + (gap * 1.5 * spot) / (n - 1); return { weapon: KATANA, team: i, x, facing: x <= 0 ? 1 : -1 }; }), undefined, this.rules);
     this.world.stage = STAGE_HAZARDS[this.stage];
     if (this.structure === 'tug') {
       this.world.tug = { runner: -1 };
@@ -201,7 +207,8 @@ export class Match {
     else if (this.phase === 'fight') {
       this.roundTicks++;
       const dead = w.fighters.map((f) => f.state.t === 'dead');
-      if (dead.some(Boolean)) {
+      // The round ends when at most one fighter is left standing (in a 1v1: the first death).
+      if (dead.filter((d) => !d).length <= 1) {
         // Give a same-moment trade two more ticks to land before calling it.
         if (this.phaseTick > 0 && !w.events.length) this.decide(dead);
       }
@@ -277,14 +284,15 @@ export class Match {
 
   private decide(dead: boolean[]): void {
     const w = this.world;
-    let winner = -1;
-    if (dead[0] && !dead[1]) winner = 1;
-    else if (dead[1] && !dead[0]) winner = 0;
+    const standing = dead.flatMap((d, i) => (d ? [] : [i]));
+    const winner = standing.length === 1 ? standing[0]! : -1;
     if (winner >= 0) this.sides[winner]!.wins++;
+    const loserIdx = this.sides.length === 2 ? 1 - Math.max(0, winner) : -1;
     const zone = this.fatalZone || '?';
     this.fatalZone = '';
-    const wn = winner >= 0 ? this.memberName(winner) : '', ln = winner >= 0 ? this.memberName(1 - winner) : '';
-    this.lastResult = winner < 0 ? 'DOUBLE KILL' : zone === 'ringout' ? `${wn} throws ${ln} off the bridge` : `${wn} cuts down ${ln}`;
+    const wn = winner >= 0 ? this.memberName(winner) : '', ln = loserIdx >= 0 ? this.memberName(loserIdx) : '';
+    this.lastResult = winner < 0 ? 'DOUBLE KILL' : loserIdx < 0 ? `${wn} is the last one standing`
+      : zone === 'ringout' ? `${wn} throws ${ln} off the bridge` : `${wn} cuts down ${ln}`;
     // Relay: the beaten team sends in its next member (a double kill rotates both).
     dead.forEach((d, i) => { if (d) this.passOn(i); });
     // Winner stays on: the winner's tally grows (the side shows the seated player's wins), the loser

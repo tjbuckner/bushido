@@ -25,6 +25,8 @@ export interface MenuSettings {
   teamSize: number;
   /** Winner stays on: players in the line (3-8), 0 = off. Duel only. */
   queue: number;
+  /** Brawl: fighters on the field at once (2-4; past the humans they're bots). Offline duels only. */
+  fighters: number;
   picks: { p1: number; p2: number; alt1: boolean; alt2: boolean };   // indices into ctx.playable
 }
 
@@ -119,6 +121,11 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
     sub: 'Relay for bigger groups: teammates share the controller and pass it on. Tug: each time your side is cut down. Duel: when your side loses a round.',
     change: (d: number) => { S.teamSize = Math.max(1, Math.min(4, S.teamSize + (d < 0 ? -1 : 1))); },
   });
+  const brawlItem = (): Item => ({
+    label: 'Fighters', value: () => (S.fighters > 2 && S.structure === 'duel' && !S.queue ? `${S.fighters} · brawl` : '2'),
+    sub: 'Brawl: everyone for themselves, last one standing takes the round. Extra fighters are bots. Duels only.',
+    change: (d: number) => { S.fighters = Math.max(2, Math.min(4, S.fighters + (d < 0 ? -1 : 1))); },
+  });
   const stageItem = (): Item => ({
     label: 'Stage', value: () => ctx.stages.find((s) => s.id === S.stage)?.name ?? S.stage,
     change: (d) => { S.stage = cycle(ctx.stages.map((s) => s.id), S.stage, d); },
@@ -157,7 +164,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
     {
       id: 'setup', jp: '仕度', title: 'MATCH SETUP', overlay: true,
       items: () => [
-        matchItem(), teamItem(), stageItem(),
+        matchItem(), teamItem(), brawlItem(), stageItem(),
         ...(pending === 'cpu' ? [
           { label: 'CPU level', value: () => String(S.botLevel), change: (d: 1 | -1) => { S.botLevel = Math.max(1, Math.min(9, S.botLevel + d)); } },
           { label: 'Blind prototype', value: () => (S.blind ? 'On' : 'Off'), sub: 'You only see your opponent when they make a sound.', change: () => { S.blind = !S.blind; } },

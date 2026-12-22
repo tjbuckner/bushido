@@ -55,13 +55,14 @@ export function createDuel(w0: WeaponDef, w1: WeaponDef, gap = 3, rules: Ruleset
 
 const reachable = (f: Fighter, d: Drop) => Math.abs(d.x - f.pos.x) <= PICKUP.reach && Math.abs(d.z - f.pos.z) <= 0.3;
 
-/** Nearest living enemy by x distance; ties go to the lower id (only matters with 3+ fighters). */
+/** Nearest living enemy by x distance. A tie (3+ fighters) goes to the one in front, never by id. */
 function nearestEnemy(f: Fighter, all: readonly Fighter[]): Fighter | null {
   let best: Fighter | null = null, bestD = Infinity;
   for (const o of all) {
     if (o.team === f.team || !isAlive(o)) continue;
     const d = Math.abs(o.pos.x - f.pos.x);
-    if (d < bestD) { best = o; bestD = d; }
+    const ahead = (o.pos.x - f.pos.x) * f.facing > 0;
+    if (d < bestD || (d === bestD && ahead)) { best = o; bestD = d; }
   }
   return best;
 }
