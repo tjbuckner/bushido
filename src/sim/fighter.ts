@@ -16,7 +16,7 @@ export type FState =
   | { t: 'dodge'; frame: number; evaded?: boolean }   // evaded: a perfect dodge (no recovery)
   | { t: 'stagger'; frame: number; duration: number; down?: boolean }   // down: knocked down by a shove
   | { t: 'catch'; frame: number; stance: Stance }    // a hold, live at that stance's height
-  | { t: 'shove'; frame: number }
+  | { t: 'shove'; frame: number; landed?: boolean }   // landed: it has knocked someone down (lands once)
   | { t: 'pickup'; frame: number }                  // bending to grab a dropped weapon
   | { t: 'backstep'; frame: number }                // double-tap back: a quick hop away
   | { t: 'throw'; frame: number; kind: 'side' | 'main'; stance: Stance }   // Catch + Back (throws.ts releases it)

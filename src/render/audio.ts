@@ -25,11 +25,21 @@ let ctx: AudioContext | null = null;
 let synth: Record<string, AudioBuffer[]> = {};
 const buffers = new Map<string, AudioBuffer | null>();
 let master: GainNode | null = null;
-export const SOUND = { volume: 0.7 };
+const SOUND_KEY = 'chanbara.sound';
+const savedSound = (() => { try { return JSON.parse(localStorage.getItem(SOUND_KEY) ?? 'null') as { volume?: number; muted?: boolean } | null; } catch { return null; } })();
+/** Master volume and mute, saved between visits. */
+export const SOUND = { volume: savedSound?.volume ?? 0.7, muted: savedSound?.muted ?? false };
+const applyGain = () => { if (master) master.gain.value = SOUND.muted ? 0 : SOUND.volume; };
+const saveSound = () => { try { localStorage.setItem(SOUND_KEY, JSON.stringify(SOUND)); } catch { /* private mode */ } };
 
 export function setVolume(v: number): void {
   SOUND.volume = v;
-  if (master) master.gain.value = v;
+  if (v > 0) SOUND.muted = false;
+  applyGain(); saveSound();
+}
+export function setMuted(m: boolean): void {
+  SOUND.muted = m;
+  applyGain(); saveSound();
 }
 
 /** Browsers only allow audio after a user gesture; call this from the first key/click/pad press. */
@@ -37,7 +47,7 @@ export function unlockAudio(): void {
   if (!ctx) {
     ctx = new AudioContext();
     master = ctx.createGain();
-    master.gain.value = SOUND.volume;
+    master.gain.value = SOUND.muted ? 0 : SOUND.volume;
     master.connect(ctx.destination);
     synth = synthCues(ctx);
     for (const names of Object.values(FILES)) for (const n of names) void load(n);

@@ -38,6 +38,7 @@ export function hashWorld(w: World): number {
     for (let i = 0; i < 8; i++) { h ^= bytes[i]!; h = Math.imul(h, 0x01000193); }
   };
   mix(w.tick);
+  mix(w.stage ? w.stage.id.length * 31 + w.stage.id.charCodeAt(0) : 0);
   mix(w.tug?.runner ?? -2);
   mix(w.drops.length); for (const d of w.drops) { mix(d.x); mix(d.owner); }
   mix(w.projectiles.length); for (const p of w.projectiles) { mix(p.id); mix(p.x); mix(p.y); mix(p.travelled); }
@@ -47,6 +48,7 @@ export function hashWorld(w: World): number {
     if (f.state.t === 'attack' || f.state.t === 'dodge' || f.state.t === 'stagger' || f.state.t === 'catch' || f.state.t === 'shove' || f.state.t === 'pickup' || f.state.t === 'backstep' || f.state.t === 'throw') mix(f.state.frame);
     if (f.state.t === 'attack') { mix(f.state.charge ?? 0); mix(f.state.held ? 1 : 0); }
     if (f.state.t === 'dodge' && f.state.evaded) mix(7);
+    if (f.state.t === 'shove' && f.state.landed) mix(11);
     mix(['low', 'mid', 'high'].indexOf(f.stance)); mix(f.crouching ? 1 : 0); mix(f.disarmed ? 1 : 0);
     for (const v of Object.values(f.wounds)) mix(v);
   }

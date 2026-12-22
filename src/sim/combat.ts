@@ -125,7 +125,9 @@ export type SimEvent =
   | { type: 'pickup'; fighter: number; at: Vec3 }
   | { type: 'throw'; fighter: number; kind: 'side' | 'main'; at: Vec3 }                    // a blade leaves the hand (throws.ts)
   | { type: 'deflect'; owner: number; by: number; kind: 'side' | 'main'; caught: boolean; at: Vec3 }   // a thrown blade stopped by a blade or caught
-  | { type: 'land'; owner: number; kind: 'side' | 'main'; at: Vec3 };                      // a thrown blade fell short or hit a wall                                        // weapon picked back up
+  | { type: 'land'; owner: number; kind: 'side' | 'main'; at: Vec3 }
+  | { type: 'hazard'; kind: 'faller' | 'wall'; at: Vec3; hit: number[] }                  // a stage hazard went off (hazards.ts)
+  | { type: 'ringout'; fighter: number; at: Vec3 };                                       // knocked off the end of the stage: a kill                      // a thrown blade fell short or hit a wall                                        // weapon picked back up
 
 interface Hit { attacker: Fighter; defender: Fighter; zone: Zone; clean: boolean; k: number; d2: number; at: Vec3 }
 
@@ -398,7 +400,7 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
 export function resolveShoves(fighters: readonly Fighter[], events: SimEvent[]): void {
   const landed: { s: Fighter; t: Fighter }[] = [];
   for (const s of fighters) {
-    if (s.state.t !== 'shove' || s.state.frame !== SHOVE.startup || s.hitstop > 0) continue;
+    if (s.state.t !== 'shove' || s.state.frame !== SHOVE.startup || s.hitstop > 0 || s.state.landed) continue;
     for (const t of fighters) {
       if (!enemies(s, t) || t.state.t === 'dead' || t.state.t === 'dodge' || t.pos.y > 0) continue;
       if (Math.abs(t.pos.z - s.pos.z) > 0.3 || (t.pos.x - s.pos.x) * s.facing < 0 || Math.abs(t.pos.x - s.pos.x) > SHOVE.reach) continue;
@@ -409,6 +411,7 @@ export function resolveShoves(fighters: readonly Fighter[], events: SimEvent[]):
     }
   }
   for (const { s, t } of landed) {
+    if (s.state.t === 'shove') s.state.landed = true;   // still on its live frame after the hit-pause: don't land again
     // Already on their knees (both legs cut): can't be knocked down further, only pushed back.
     t.state = legsOut(t) === 2 ? { t: 'stagger', frame: 0, duration: t.weapon.recoilFrames } : { t: 'stagger', frame: 0, duration: SHOVE.knockdown, down: true };
     t.push += s.facing * SHOVE.push;

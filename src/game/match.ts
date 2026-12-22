@@ -4,6 +4,7 @@ import type { Intent } from '../sim/types';
 import { NO_INTENT } from '../sim/types';
 import type { World } from '../sim/world';
 import { createDuel, stepWorld } from '../sim/world';
+import { STAGE_HAZARDS } from '../sim/data/stages';
 import { createFighter } from '../sim/fighter';
 import { cloneWorld } from '../sim/snapshot';
 import { DEFAULT_RULES } from '../sim/rules';
@@ -99,7 +100,7 @@ export class Match {
   tug = { screen: 0, seq: 0, respawnIn: [-1, -1], slow: 0, hold: 0, winner: -1 };
 
   constructor(readonly sides: [Side, Side], readonly firstTo = 5, private seed = 1, readonly rules: Ruleset = DEFAULT_RULES,
-    readonly structure: Structure = 'duel') {
+    readonly structure: Structure = 'duel', readonly stage = 'dojo') {
     this.nextRound();
   }
 
@@ -115,6 +116,7 @@ export class Match {
     this.round++;
     this.roundSeq++;
     this.world = createDuel(KATANA, KATANA, this.rules.startGap ?? 4.5, this.rules);
+    this.world.stage = STAGE_HAZARDS[this.stage];
     if (this.structure === 'tug') {
       this.world.tug = { runner: -1 };
       this.tug = { screen: 0, seq: this.tug.seq, respawnIn: [-1, -1], slow: 0, hold: 0, winner: -1 };
@@ -157,6 +159,7 @@ export class Match {
       else if (e.type === 'catch') this.tally.catches++;
       else if (e.type === 'shove') this.tally.shoves++;
       else if (e.type === 'throw') this.tally.throws++;
+      else if (e.type === 'ringout') this.fatalZone = 'ringout';
       else if (e.type === 'deflect') this.tally.deflects++;
       else if (e.type === 'disarm' && e.flick !== undefined) this.tally.flicks++;
       else if (e.type === 'clash') {

@@ -7,6 +7,8 @@ import { FISTS } from './data/fists';
 import type { Ruleset } from './rules';
 import type { Intent, WeaponDef } from './types';
 import type { Projectile } from './throws';
+import type { StageHazards } from './data/stages';
+import { stepHazards } from './hazards';
 import { resolveThrows } from './throws';
 import { NO_INTENT } from './types';
 
@@ -23,6 +25,8 @@ export interface World {
   drops: readonly Drop[];
   /** Thrown blades in flight (throws.ts). Replaced, never mutated. */
   projectiles: readonly Projectile[];
+  /** Where the fight is (static data): its hazards run when rules.hazards. Set by the match. */
+  stage?: StageHazards;
 }
 
 export interface Drop { weapon: WeaponDef; owner: number; x: number; z: number }
@@ -113,6 +117,7 @@ export function stepWorld(w: World, intents: readonly Intent[]): void {
     }
   }
 
+  stepHazards(w, w.events);
   for (const f of fs) f.pos.x = Math.max(w.bounds.min, Math.min(w.bounds.max, f.pos.x));
 
   resolveCombat(fs, w.events, w.rules);

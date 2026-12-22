@@ -95,8 +95,11 @@ export interface Ruleset {
   /** Nidhogg's flick: while two guards' blades touch, changing stance knocks the other sword out of
    *  its owner's hand (it lands FLICK.fly metres behind them). Both changing on the same tick cancel. */
   stanceFlick: boolean;
+  /** Stage hazards (src/sim/data/stages.ts): dojo walls, falling bamboo, wind on the hill, and a
+   *  ring-out off the broken ends of the snow bridge. */
+  hazards: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, stanceFlick: true };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, stanceFlick: true, hazards: false };   // hazards: on once their visuals land
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short

@@ -5,7 +5,9 @@ import { createDuel, createWorld, stepWorld } from '../src/sim/world';
 import type { World } from '../src/sim/world';
 import { NO_INTENT } from '../src/sim/types';
 import type { Intent, MoveDef } from '../src/sim/types';
-import { DODGE_FRAMES } from '../src/sim/rules';
+import { DEFAULT_RULES, DODGE_FRAMES } from '../src/sim/rules';
+import { STAGE_HAZARDS } from '../src/sim/data/stages';
+import { fallerAt, gustAt } from '../src/sim/hazards';
 
 let failures = 0;
 export function check(name: string, ok: boolean): void {
@@ -203,6 +205,63 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
     check('flick: same from the other side', b.flicks === 1 && b.w.fighters[0]!.disarmed && b.w.drops[0]!.x < b.w.fighters[0]!.pos.x);
     check('flick: both at once cancel; uncrossed stances or the rule off do nothing',
       flick([0, 1]).flicks === 0 && flick([0], ['high', 'mid']).flicks === 0 && flick([0], ['mid', 'mid'], false).flicks === 0);
+  }
+
+  // Stage hazards (Ruleset.hazards).
+  {
+    const shoveAtEdge = (stage: string, side: 1 | -1, on = true) => {
+      const w = createDuel(KATANA, KATANA, 4);
+      w.stage = STAGE_HAZARDS[stage]; w.rules = { ...w.rules, hazards: on };
+      const edge = side > 0 ? w.bounds.max : w.bounds.min;
+      const [s0, s1] = side > 0 ? [0, 1] : [1, 0];
+      const shover = w.fighters[s0]!, target = w.fighters[s1]!;
+      target.pos.x = edge - side * 0.3; shover.pos.x = edge - side * 1.1;
+      shover.facing = side; target.facing = (-side) as 1 | -1;
+      const ev: string[] = [];
+      for (let t = 0; t < 80; t++) {
+        stepWorld(w, [0, 1].map((i) => (i === s0 && t === 0 ? { ...NO_INTENT, catch: true, moveX: side } : NO_INTENT)));
+        for (const e of w.events) ev.push(e.type === 'hazard' ? e.kind : e.type);
+      }
+      return { w, target, ev };
+    };
+    const r = shoveAtEdge('snow', 1), l = shoveAtEdge('snow', -1);
+    check('snow bridge: shoved off either end is a ring-out kill', r.target.state.t === 'dead' && r.ev.includes('ringout') && l.target.state.t === 'dead' && l.ev.includes('ringout'));
+    {
+      const w = createDuel(KATANA, KATANA, 4, { ...DEFAULT_RULES, hazards: true }); w.stage = STAGE_HAZARDS.snow;
+      for (let t = 0; t < 240; t++) stepWorld(w, [NO_INTENT, { ...NO_INTENT, moveX: 1 }]);
+      check('snow bridge: you can\'t walk off the end', w.fighters[1]!.state.t !== 'dead' && w.fighters[1]!.pos.x === w.bounds.max);
+    }
+    const wall = shoveAtEdge('dojo', 1);
+    check('dojo: knocked into the wall stuns longer, no kill', wall.ev.includes('wall') && wall.target.state.t !== 'dead');
+    const off = shoveAtEdge('snow', 1, false);
+    check('hazards off: no ring-out', off.target.state.t !== 'dead' && !off.ev.includes('ringout'));
+    {
+      const w = createDuel(KATANA, KATANA, 4, { ...DEFAULT_RULES, hazards: true }); w.stage = STAGE_HAZARDS.grass;
+      let blow = -1;
+      for (let t = 0; t < 2000 && blow < 0; t++) if (gustAt(w.stage!, t)?.phase === 'blow') blow = t;
+      for (let t = 0; t < blow; t++) stepWorld(w, [NO_INTENT, NO_INTENT]);
+      const x0 = w.fighters.map((f) => f.pos.x);
+      for (let t = 0; t < 20; t++) stepWorld(w, [NO_INTENT, NO_INTENT]);
+      const d = w.fighters.map((f, i) => f.pos.x - x0[i]!);
+      check('windswept hill: a gust pushes both fighters the same way, the same distance', blow > 0 && Math.abs(d[0]!) > 0.2 && Math.abs(d[0]! - d[1]!) < 1e-9);
+    }
+    {
+      const hz = STAGE_HAZARDS.bamboo!;
+      const run = (dodge: boolean) => {
+        const w = createDuel(KATANA, KATANA, 4, { ...DEFAULT_RULES, hazards: true }); w.stage = hz;
+        let impact = -1;
+        for (let t = 0; t < 3000 && impact < 0; t++) if (fallerAt(hz, t, w.bounds)?.impact) impact = t;
+        const x = fallerAt(hz, impact, w.bounds)!.x;
+        let downed = false;
+        for (let t = 0; t <= impact; t++) {
+          w.fighters[0]!.pos.x = x; w.fighters[1]!.pos.x = x + 3;
+          stepWorld(w, [t === impact - 6 && dodge ? { ...NO_INTENT, dodge: true } : NO_INTENT, NO_INTENT]);
+          downed ||= w.fighters[0]!.state.t === 'stagger' && !!(w.fighters[0]!.state as { down?: boolean }).down;
+        }
+        return downed;
+      };
+      check('bamboo grove: a falling stalk knocks you down; a sidestep avoids it', run(false) && !run(true));
+    }
   }
 
   // Sprint: double-tap forward runs even when close; a single press walks.

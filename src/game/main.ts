@@ -62,7 +62,7 @@ import { Screens } from './screens';
 import { registerMenus } from './menus';
 import type { MenuCtx } from './menus';
 import { PS1 } from '../render/ps1';
-import { SOUND, play, setVolume, unlockAudio } from '../render/audio';
+import { SOUND, play, setMuted, setVolume, unlockAudio } from '../render/audio';
 import type { Side } from './match';
 import { Match, INTRO, INTRO_TICKS, countdownAt } from './match';
 
@@ -143,7 +143,7 @@ function startKillReplay(): void {
   let k = -1;
   for (let i = history.length - 1; i >= 0; i--) if (history[i]!.kill) { k = i; break; }
   const from = Math.max(0, k - KILL_REPLAY.before), to = Math.min(history.length, k + KILL_REPLAY.after);
-  const copy = new Match(live.sides.map((s) => ({ ...s })) as [Side, Side], live.firstTo, 1, live.rules, live.structure);
+  const copy = new Match(live.sides.map((s) => ({ ...s })) as [Side, Side], live.firstTo, 1, live.rules, live.structure, live.stage);
   copy.world = cloneWorld(history[from]!.world);
   copy.phase = 'fight';
   copy.phaseTick = 1e6;   // long past the round start (no BEGIN banner)
@@ -455,11 +455,12 @@ function start(m: Mode, keepMenu = false): void {
     : [bot(settings.levelA, c1, `A · Lv${settings.levelA}`), bot(settings.levelB, c2, `B · Lv${settings.levelB}`)];
   saveReplay();
   const seed = settings.seed ?? (Date.now() % 100000) + 1;
-  match = new Match(sides, m === 'botbot' || m === 'demo' || m === 'training' ? 1e9 : 5, seed, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure);
+  // Demo: every bout is a fresh random pairing on a random stage (the first honours ?stage=).
+  const stageId = m === 'demo' && demoBouts++ > 0 ? nextDemoStage() : settings.stage;
+  match = new Match(sides, m === 'botbot' || m === 'demo' || m === 'training' ? 1e9 : 5, seed, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure, stageId);
   recorder = m === 'bot' || m === 'local' ? new ReplayRecorder(match, seed) : null;
   player = null; savedRounds = 0;
-  // Demo: every bout is a fresh random pairing on a random stage (the first honours ?stage=).
-  setStage(m === 'demo' && demoBouts++ > 0 ? nextDemoStage() : settings.stage);
+  setStage(stageId);
   lastDemoStage = m === 'demo' ? curStageId() : lastDemoStage;
   buildViews(match);
   if (m === 'bot' || m === 'local') startLog(match, m, settings.stage);
@@ -705,7 +706,7 @@ function startOnline(s: StartSettings, slot: 0 | 1): void {
   if (!net) return;
   mode = 'online';
   const side = (i: 0 | 1): Side => ({ name: `${i === 0 ? 'HOST' : 'GUEST'}${i === slot ? ' (you)' : ''}`, look: MUSASHI, costume: s.costumes[i], control: { kind: 'human', slot: i }, wins: 0 });
-  const m = new Match([side(0), side(1)], s.firstTo, s.seed, s.rules, s.structure ?? 'duel');
+  const m = new Match([side(0), side(1)], s.firstTo, s.seed, s.rules, s.structure ?? 'duel', s.stage ?? 'dojo');
   match = m;
   startLog(m, 'online', s.stage ?? settings.stage);
   setStage(s.stage as StageId);
@@ -1151,6 +1152,12 @@ function afterTick(m: Match): void {
       hud.pop(e.caught ? 0.35 : 0.15);
       // The wakizashi bounces away (a thrown katana lands as a drop instead: world.drops).
       if (e.kind === 'side') flingSword(at.clone(), Math.sign((w.fighters[e.owner]?.pos.x ?? 0) - at.x) || 1, e.caught ? 0.3 : 0.6, true);
+    } else if (e.type === 'hazard') {
+      if (e.kind === 'faller') { effects.dust(at); play('block', { volume: 1, rate: 0.5 }); shake = Math.max(shake, 0.12); }
+      else { effects.dust(at); play('block', { volume: 0.9, rate: 0.6 }); shake = Math.max(shake, 0.1); }
+    } else if (e.type === 'ringout') {
+      play('swing', { volume: 0.8, rate: 0.6 });
+      shake = Math.max(shake, 0.1);
     } else if (e.type === 'land') {
       effects.dust(at);
       if (e.kind === 'side') flingSword(new Vector3(at.x, 0.1, at.z), 0, 0.2, true);
@@ -1736,6 +1743,24 @@ Gamepad     stick/d-pad move+stance · □/X horizontal cut · △/Y vertical cu
 Kill replay R or Share/Select after a kill · Training room: 1 dummy behaviour · 2 its stance · 3 its cut
 Menus       ↑↓ choose · ←→ change · Enter/K/✕ confirm · Esc/L/○ back
 Anytime     H hitboxes · P PS1 filter · C CRT · \\ pause · . (while paused) step one frame`;
+// Mute: a speaker in the bottom-left corner of the frame, always there (and M on the keyboard).
+const muteBtn = document.createElement('button');
+muteBtn.className = 'mute-btn';
+const drawMute = () => {
+  const off = SOUND.muted || SOUND.volume === 0;
+  muteBtn.title = off ? 'Sound off (M)' : 'Sound on (M)';
+  muteBtn.setAttribute('aria-label', muteBtn.title);
+  muteBtn.innerHTML = `<svg viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges"><path fill="currentColor" d="M2 6h3l4-3h1v10H9l-4-3H2z"/>${off
+    ? '<path fill="#d0101a" d="M11 6h1v1h1V6h1v1h-1v1h1v1h-1v1h-1V9h-1v1h-1V9h1V8h-1V7h1z"/>'
+    : '<path fill="currentColor" d="M11 6h1v4h-1zM13 4h1v8h-1z"/>'}</svg>`;
+};
+const toggleMute = () => { unlockAudio(); if (SOUND.volume === 0) setVolume(0.7); else setMuted(!SOUND.muted); drawMute(); };
+muteBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleMute(); muteBtn.blur(); });
+muteBtn.addEventListener('keydown', (e) => e.preventDefault());   // Enter/Space belong to the game
+window.addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && !(e.target instanceof HTMLInputElement)) toggleMute(); });
+drawMute();
+document.body.appendChild(muteBtn);
+
 const menuCtx: MenuCtx = {
   settings,
   stages: STAGES,
@@ -1779,7 +1804,7 @@ const menuCtx: MenuCtx = {
     ps1: () => PS1.enabled, crt: () => S.crt.enabled,
     togglePs1: () => S.togglePs1(), toggleCrt: () => S.toggleCrt(), screen: S.crt,
   },
-  sound: { volume: () => SOUND.volume, setVolume },
+  sound: { volume: () => (SOUND.muted ? 0 : SOUND.volume), setVolume: (v: number) => { setVolume(v); drawMute(); } },
   downloadLogs,
   hud: {
     prompts: () => hudOpts.prompts, foeStance: () => hudOpts.foeStance,
