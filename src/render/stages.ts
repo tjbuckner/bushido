@@ -1,6 +1,8 @@
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { InstancedMesh, Mesh, Scene } from '@babylonjs/core';
@@ -60,6 +62,7 @@ export function buildStage(scene: Scene, id: StageId, half: number, opts: { haza
     case 'grass': stage = grassHill(scene, half); break;
     default:
       buildDojo(scene, half);
+      dojoProps(scene, half);
       stage = { id: 'dojo', name: 'Dojo', env: { clear: '#141216', fogStart: 8, fogEnd: 22, hemi: 0.75, sun: 0.8, ground: '#5a4230' }, update() {} };
   }
   adopt();
@@ -115,6 +118,7 @@ function bamboo(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
   }
   for (let i = 0; i < 160; i++) bambooStalk(scene, rnd(-half - 8, half + 8), rnd(1.6, 9), rnd(5, 9), rnd(0.04, 0.07), Math.random() < 0.4);
   for (let i = 0; i < 10; i++) bambooStalk(scene, rnd(-half - 2, half + 2), rnd(-2.6, -1.8), rnd(5, 8), rnd(0.05, 0.08), true); // foreground silhouettes
+  bambooProps(scene, half);
   const stalks: Stalk[] = [];
   for (let x = -half + 0.5; x < half; x += rnd(0.9, 1.6)) {
     const z = rnd(0.25, 0.6), h = rnd(4.5, 7);
@@ -285,6 +289,7 @@ function snowBridge(scene: Scene, half: number, broken = false): Omit<Stage, 'ro
     lm.disableLighting = true;
     lantern.material = lm;
   }
+  snowProps(scene, half, broken);
   for (let i = 0; i < 40; i++) {                                         // snowy pines on the far bank
     const x = rnd(-half - 12, half + 12), z = rnd(7, 16), h = rnd(2.5, 5);
     const tree = MeshBuilder.CreateCylinder('pine', { height: h, diameterTop: 0, diameterBottom: h * 0.45, tessellation: 5 }, scene);
@@ -396,4 +401,125 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
       }
     },
   };
+}
+
+// ---- Detail props (PS1 budget: plain boxes and low cones, flat colours, a few dozen meshes a stage) ----
+// Everything sits behind the fighting line (z > 1.2) or low at the edges, so no prop hides a stance.
+
+/** A box with a flat colour. */
+function prop(scene: Scene, w: number, h: number, d: number, x: number, y: number, z: number, color: string, name = 'prop'): Mesh {
+  const m = MeshBuilder.CreateBox(name, { width: w, height: h, depth: d }, scene);
+  m.position.set(x, y, z); m.material = flat(scene, color);
+  return m;
+}
+
+/** A stone lantern (tōrō): base, post, firebox with a lit window, roof cap. */
+function toro(scene: Scene, x: number, z: number, s = 1, cap = '#6d6f72'): void {
+  const stone = '#7d7f80';
+  prop(scene, 0.5 * s, 0.14 * s, 0.5 * s, x, 0.07 * s, z, stone, 'toro');
+  prop(scene, 0.18 * s, 0.6 * s, 0.18 * s, x, 0.44 * s, z, stone, 'toro');
+  prop(scene, 0.4 * s, 0.08 * s, 0.4 * s, x, 0.78 * s, z, stone, 'toro');
+  prop(scene, 0.3 * s, 0.28 * s, 0.3 * s, x, 0.96 * s, z, stone, 'toro');
+  const win = MeshBuilder.CreateBox('toro-light', { width: 0.14 * s, height: 0.14 * s, depth: 0.32 * s }, scene);
+  win.position.set(x, 0.96 * s, z);
+  const lm = new StandardMaterial('toro-light', scene); lm.emissiveColor = Color3.FromHexString('#ffc070'); lm.disableLighting = true; win.material = lm;
+  const roof = MeshBuilder.CreateCylinder('toro-roof', { height: 0.2 * s, diameterTop: 0.08 * s, diameterBottom: 0.62 * s, tessellation: 4 }, scene);
+  roof.position.set(x, 1.2 * s, z); roof.rotation.y = Math.PI / 4; roof.material = flat(scene, cap);
+}
+
+function dojoProps(scene: Scene, half: number): void {
+  const wood = '#2e2018', paper = '#e8e0c8';
+  // Hanging scroll (kakejiku) between the pillars: paper on a dark mount, a brushed stroke, a weight rod.
+  const sx = -2.3;
+  prop(scene, 0.62, 1.5, 0.02, sx, 2.05, 2.44, '#3a2a20', 'scroll-mount');
+  // The paper: 道 ("the way") brushed at PS1 texture size (16x40, nearest-filtered), with a red seal.
+  const tex = new DynamicTexture('scroll-tex', { width: 16, height: 40 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
+  const g = tex.getContext() as unknown as CanvasRenderingContext2D;
+  g.fillStyle = paper; g.fillRect(0, 0, 16, 40);
+  g.fillStyle = '#141010'; g.font = 'bold 15px "Yu Mincho", "MS Mincho", serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('道', 8, 15);
+  g.fillStyle = '#b0101a'; g.fillRect(10, 30, 3, 3);
+  tex.update(true);
+  const sm = new StandardMaterial('scroll', scene); sm.diffuseTexture = tex; sm.specularColor = Color3.Black();
+  const sheet = MeshBuilder.CreatePlane('scroll', { width: 0.46, height: 1.2 }, scene);
+  sheet.position.set(sx, 2.08, 2.425); sheet.material = sm;
+  prop(scene, 0.72, 0.04, 0.04, sx, 1.3, 2.42, wood, 'scroll-rod');
+  // Name boards (nafudakake): a row of members' wooden tags under a little roof.
+  const nx = 3.2;
+  prop(scene, 2.0, 0.08, 0.14, nx, 2.95, 2.42, wood, 'nafuda-roof');
+  prop(scene, 1.9, 0.5, 0.03, nx, 2.6, 2.45, '#5a4230', 'nafuda-board');
+  for (let i = 0; i < 12; i++) {
+    prop(scene, 0.1, 0.4, 0.015, nx - 0.85 + i * 0.155, 2.6, 2.425, i % 4 === 0 ? '#c8b89a' : '#d8ccb0', 'nafuda');
+    prop(scene, 0.03, 0.22, 0.01, nx - 0.85 + i * 0.155, 2.62, 2.415, '#2a2020', 'nafuda-ink');
+  }
+  // Kamidana shrine shelf on the beam, with a sakaki branch each side.
+  prop(scene, 1.3, 0.06, 0.4, 0.5, 3.18, 2.2, wood, 'kamidana');
+  prop(scene, 0.5, 0.32, 0.28, 0.5, 3.37, 2.2, '#c9b48a', 'kamidana-shrine');
+  const shRoof = MeshBuilder.CreateCylinder('kamidana-roof', { height: 0.14, diameterTop: 0.05, diameterBottom: 0.7, tessellation: 4 }, scene);
+  shRoof.position.set(0.5, 3.6, 2.2); shRoof.rotation.y = Math.PI / 4; shRoof.scaling.z = 0.6; shRoof.material = flat(scene, '#3a2a20');
+  for (const dx of [-0.45, 0.45]) prop(scene, 0.12, 0.2, 0.12, 0.5 + dx, 3.31, 2.2, '#3d5a2c', 'sakaki');
+  // Weapon rack with bokken leaning in it.
+  const rx = -5.6;
+  for (const y of [0.35, 1.5]) prop(scene, 1.6, 0.07, 0.12, rx, y, 2.38, wood, 'rack');
+  for (const dx of [-0.8, 0.8]) prop(scene, 0.08, 1.6, 0.1, rx + dx, 0.8, 2.38, wood, 'rack');
+  for (let i = 0; i < 6; i++) {
+    const b = prop(scene, 0.05, 1.05, 0.05, rx - 0.6 + i * 0.24, 0.85, 2.3, i % 2 ? '#8a6a44' : '#9c7a50', 'bokken');
+    b.rotation.z = -0.12;
+  }
+  // A drum (taiko) on a stand by the far pillar, and a dark border strip along the front of the floor.
+  const drum = MeshBuilder.CreateCylinder('taiko', { height: 0.45, diameter: 0.6, tessellation: 8 }, scene);
+  drum.rotation.x = Math.PI / 2; drum.position.set(5.9, 0.72, 2.1); drum.material = flat(scene, '#6a2a1a');
+  for (const dz of [-0.23, 0.23]) {
+    const head = MeshBuilder.CreateCylinder('taiko-head', { height: 0.02, diameter: 0.56, tessellation: 8 }, scene);
+    head.rotation.x = Math.PI / 2; head.position.set(5.9, 0.72, 2.1 + dz); head.material = flat(scene, '#d8cfb4');
+  }
+  prop(scene, 0.7, 0.42, 0.5, 5.9, 0.21, 2.1, wood, 'taiko-stand');
+  prop(scene, half * 2 + 6, 0.03, 0.12, 0, 0.01, -1.9, '#2a1e16', 'floor-edge');
+}
+
+function snowProps(scene: Scene, half: number, broken: boolean): void {
+  // Far mountains: big pale cones fading into the snow fog.
+  for (let i = 0; i < 9; i++) {
+    const h = rnd(7, 12), x = -half - 18 + i * rnd(4.5, 6);
+    const m = MeshBuilder.CreateCylinder('mountain', { height: h, diameterTop: 0, diameterBottom: h * 1.6, tessellation: 5 }, scene);
+    m.position.set(x, h / 2 - 2, rnd(17, 20)); m.rotation.y = rnd(0, 3); m.material = flat(scene, i % 2 ? '#5a6478' : '#4c556a');
+    const cap = MeshBuilder.CreateCylinder('mountain-snow', { height: h * 0.3, diameterTop: 0, diameterBottom: h * 0.48, tessellation: 5 }, scene);
+    cap.position.set(x, h - 2 - h * 0.15 + 0.02, m.position.z); cap.rotation.y = m.rotation.y; cap.material = flat(scene, '#dfe4ec');
+  }
+  // Stone lanterns and a few snow mounds on the far bank.
+  for (const x of [-half - 3.5, -1.5, half + 4]) toro(scene, x, 5.2, 1.3, '#e4e8ee');
+  for (let i = 0; i < 10; i++) {
+    const m = MeshBuilder.CreateSphere('drift', { diameter: rnd(0.8, 1.8), segments: 3 }, scene);
+    m.scaling.y = 0.35; m.position.set(rnd(-half - 10, half + 10), -0.2, rnd(4.5, 7)); m.material = flat(scene, '#e6eaf0');
+  }
+  // Icicles under the front girder and snow piled against the rail posts.
+  const spans: [number, number][] = broken ? [[-half, half]] : [[-half - 2, half + 2]];
+  for (const [a, b] of spans) for (let x = a + 0.2; x < b; x += rnd(0.25, 0.6)) {
+    const len = rnd(0.08, 0.3);
+    const ic = MeshBuilder.CreateCylinder('icicle', { height: len, diameterTop: 0.05, diameterBottom: 0, tessellation: 3 }, scene);
+    ic.position.set(x, -0.38 - len / 2, -0.86); ic.material = flat(scene, '#cfe0ee');
+  }
+  for (let x = -half; x <= half + 1e-6; x += 1.6) prop(scene, 0.4, 0.1, 0.3, x + 0.08, 0.05, 1.35, '#f2f4f7', 'post-snow');
+}
+
+function bambooProps(scene: Scene, half: number): void {
+  // A mossy stone lantern and boulders behind the line, a small jizō statue with a red bib.
+  toro(scene, -half + 1.4, 1.5, 1.15, '#5d6a4a');
+  for (let i = 0; i < 6; i++) {
+    const r = MeshBuilder.CreateSphere('rock', { diameter: rnd(0.4, 0.9), segments: 3 }, scene);
+    r.scaling.y = 0.6; r.position.set(rnd(-half, half), 0.1, rnd(1.3, 3)); r.rotation.y = rnd(0, 3);
+    r.material = flat(scene, i % 2 ? '#5e6650' : '#6c7058'); r.convertToFlatShadedMesh();
+  }
+  const jx = half - 1.6, jz = 1.4;
+  prop(scene, 0.34, 0.12, 0.3, jx, 0.06, jz, '#6c6e66', 'jizo-base');
+  prop(scene, 0.24, 0.42, 0.2, jx, 0.33, jz, '#80827a', 'jizo');
+  const head = MeshBuilder.CreateSphere('jizo-head', { diameter: 0.2, segments: 3 }, scene);
+  head.position.set(jx, 0.62, jz); head.material = flat(scene, '#80827a');
+  prop(scene, 0.26, 0.14, 0.04, jx, 0.45, jz - 0.11, '#b0201a', 'jizo-bib');
+  // Overhead canopy: dark leaf clumps high up, so the grove closes over the fight.
+  for (let i = 0; i < 26; i++) {
+    const c = MeshBuilder.CreateSphere('canopy', { diameter: rnd(1.5, 3), segments: 3 }, scene);
+    c.scaling.y = 0.45; c.position.set(rnd(-half - 6, half + 6), rnd(5.2, 6.6), rnd(0.5, 8)); c.rotation.y = rnd(0, 3);
+    c.material = flat(scene, i % 3 ? '#3e5a2c' : '#4f6e36'); c.convertToFlatShadedMesh();
+  }
 }
