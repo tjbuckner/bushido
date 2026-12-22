@@ -323,11 +323,26 @@ document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="
 </filter></svg>
 <style>
   /* Pictures and big lettering go through the block filter; small text uses the pixel font instead (.pxfont). */
-  html.ps1 #menu, html.ps1 .killcall, html.ps1 .hud .portrait, html.ps1 .hud .pips, html.ps1 .hud .doll,
+  html.ps1 #menu .title-jp, html.ps1 #menu .title, html.ps1 #menu .logo-jp, html.ps1 #menu .logo, html.ps1 #menu .press,
+  html.ps1 #menu .tile, html.ps1 #menu .ready-bar, html.ps1 #menu .vs-mark,
+  html.ps1 #menu .vs-left, html.ps1 #menu .vs-right, html.ps1 #menu .room-code, html.ps1 #menu .winner,
+  html.ps1 .killcall, html.ps1 .hud .portrait, html.ps1 .hud .pips, html.ps1 .hud .doll,
   html.ps1 .hud .banner, html.ps1 .hud .callouts, html.ps1 .hud .tug { filter: url(#pixelate); }
   /* Lettering drawn as text (the kanji name) sits on the finer 480-line text grid. */
-  html.ps1.uihi .hud .jpname { filter: url(#pixelate-hi); }
+  html.ps1.uihi .hud .jpname, html.ps1.uihi #menu .plate-jp, html.ps1.uihi #menu .plate-en { filter: url(#pixelate-hi); }
 </style>`);
+/** Lock the game to 16:9: the largest 16:9 box that fits the window, centred (black bars around it). */
+function fitFrame(): void {
+  const W = window.innerWidth, H = window.innerHeight;
+  let w = W, h = Math.round((W * 9) / 16);
+  if (h > H) { h = H; w = Math.round((H * 16) / 9); }
+  const st = document.documentElement.style;
+  st.setProperty('--fx', Math.floor((W - w) / 2) + 'px'); st.setProperty('--fy', Math.floor((H - h) / 2) + 'px');
+  st.setProperty('--fw', w + 'px'); st.setProperty('--fh', h + 'px');
+}
+fitFrame();
+// After the PS1 setup's own resize handler (which ran with the old size): re-fit, then re-apply it.
+window.addEventListener('resize', () => { fitFrame(); S.togglePs1(PS1.enabled); });
 let uiPixel = 0;
 /** Keep the UI's pixel size in step with the 3D view's (call every frame; it only touches the DOM on change). */
 let uiZoom = 0;

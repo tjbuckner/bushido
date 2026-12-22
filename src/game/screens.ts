@@ -32,6 +32,8 @@ export interface Screen {
   back?: () => boolean | void;
   /** Up/down replaced (e.g. character select: change colours instead of moving the focus). */
   vertical?: (d: 1 | -1) => void;
+  /** Label for a clickable button doing vertical(1) (e.g. 'COLOURS'), so mouse users can reach it. */
+  verticalLabel?: string;
   /** Any key/button confirms (title screen). */
   anyKey?: () => void;
   /** Transparent: the game shows through (title over the demo, pause over the fight). */
@@ -199,7 +201,18 @@ export class Screens {
       scr.appendChild(el('div', 'help', help ?? ''));
     }
     if (s.anyKey) scr.addEventListener('click', () => s.anyKey!());
-    scr.appendChild(el('div', 'footer', s.footer ?? (s.anyKey ? '' : '↑↓ choose · ←→ change · Enter / ✕ confirm · Esc / ○ back')));
+    // Footer: the key hints, plus buttons for every action a mouse can't otherwise reach (back,
+    // the screen's up/down action). Right-click anywhere also goes back.
+    const foot = el('div', 'footer');
+    foot.appendChild(el('span', 'hints', s.footer ?? (s.anyKey ? '' : '↑↓ choose · ←→ change · Enter / ✕ confirm · Esc / ○ back')));
+    const btn = (label: string, fn: () => void) => { const b = el('button', 'foot-btn', label); b.addEventListener('click', (e) => { e.stopPropagation(); fn(); }); return b; };
+    const acts = el('span', 'foot-acts');
+    if (s.vertical && s.verticalLabel) acts.appendChild(btn(s.verticalLabel, () => { s.vertical!(1); this.render(); }));
+    const canBack = !s.anyKey && (!!s.back || this.stack.length > 1);
+    if (canBack) acts.appendChild(btn('◀ BACK', () => this.back()));
+    if (acts.childNodes.length) foot.appendChild(acts);
+    scr.appendChild(foot);
+    if (canBack) scr.addEventListener('contextmenu', (e) => { e.preventDefault(); this.back(); });
     scr.dataset.id = s.id;
     this.root.appendChild(scr);
     // Long screens scroll: keep the position across re-renders and the focused row in view.

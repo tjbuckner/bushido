@@ -171,6 +171,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         change: (d) => { if (sel.phase === 'ready') return; sel.cursor = (sel.cursor + d + ctx.roster.length) % ctx.roster.length; pickHover(); },
         act: () => selConfirm(),
       }],
+      verticalLabel: '▲ COLOURS',
       vertical: () => { if (sel.phase === 'ready') return; const k = sel.phase === 'p1' ? 'alt1' : 'alt2'; S.picks[k] = !S.picks[k]; },
     },
     {
