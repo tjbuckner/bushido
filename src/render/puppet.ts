@@ -285,8 +285,13 @@ export class Puppet {
         aim(B.head, head, head.add(tilted), face);
       } else aim(B.head, head, head.add(up));
     } else aim(B.head, head, head.add(up));   // origin at the head's centre
-    aim(B.upperArmR, v(j.shoulderR), v(j.elbowR)); aim(B.foreArmR, v(j.elbowR), v(j.handR));
-    aim(B.upperArmL, v(j.shoulderL), v(j.elbowL)); aim(B.foreArmL, v(j.elbowL), v(j.handL));
+    // A hand on the handle rolls its forearm so the handle runs along the forearm's local +z: the
+    // model's fist is closed round that axis (fingers wrap the grip, thumb on the guard side).
+    const dir = v(j.dir), grip = v(j.grip);
+    const onHandle = (h: Vector3) => { const d = h.subtract(grip), t = Vector3.Dot(d, dir); return t > -0.12 && t < 0.3 && d.subtract(dir.scale(t)).lengthSquared() < 0.07 * 0.07; };
+    const handR = v(j.handR), handL = v(j.handL);
+    aim(B.upperArmR, v(j.shoulderR), v(j.elbowR)); aim(B.foreArmR, v(j.elbowR), handR, onHandle(handR) ? dir : undefined);
+    aim(B.upperArmL, v(j.shoulderL), v(j.elbowL)); aim(B.foreArmL, v(j.elbowL), handL, onHandle(handL) ? dir : undefined);
     const hand = v(j.leftGrip ? j.handL : j.handR);
     aim(B.weapon, hand, hand.add(v(j.dir)), new Vector3(1, 0, 0));
     aim(B.thighR, v(j.hipR), v(j.kneeR)); aim(B.shinR, v(j.kneeR), v(j.footR));

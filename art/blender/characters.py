@@ -234,11 +234,26 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
                  ring(0.0, 0.08, 0.103, ec, cz=-0.016), ring(0.06, 0.066, 0.085, ec, cz=-0.014),
                  ring(0.09, 0.02, 0.025, ec, cz=-0.012)], sides=8)
     arm_col = forearm_cloth or skin
-    fo.loft([ring(0.06, 0.036, 0.034, arm_col), ring(0.24, 0.030, 0.030, arm_col)], sides=7)
-    # The fist: big, as in every 90s fighter, so a grip reads at 240p.
-    fo.loft([ring(0.235, 0.034, 0.030, skin), ring(0.26, 0.048, 0.042, skin), ring(0.31, 0.050, 0.044, skin),
-             ring(0.34, 0.032, 0.030, skin)], sides=7)
-    fo.cone((0.04, 0.27, 0.02), (0.045, 0.30, 0.055), 0.016, skin, sides=4)                # thumb
+    fo.loft([ring(0.06, 0.036, 0.034, arm_col), ring(0.225, 0.029, 0.029, arm_col)], sides=7)
+    # The fist, big as in every 90s fighter so a grip reads at 240p, and closed round the handle: the
+    # puppet rolls a gripping forearm so the handle runs along local +z (toward the blade) through the
+    # hand point (0, 0.27, 0). Back of the hand from the wrist, then a roll of four curled fingers
+    # round the handle (grooves between them), and the thumb closing on the guard side.
+    knuckle = shade(skin, 0.7)
+    fo.loft([ring(0.21, 0.029, 0.03, skin), ring(0.245, 0.033, 0.047, skin), ring(0.262, 0.034, 0.05, skin)], sides=8)
+    zs, cols = [], []
+    for k in range(4):                       # each finger 0.022 wide, a 0.004 groove after it
+        z0 = -0.05 + k * 0.026
+        zs += [z0, z0 + 0.022]
+        cols += [skin, knuckle if k < 3 else skin]
+    secs = []
+    for i, z in enumerate(zs):
+        end = i in (0, len(zs) - 1)
+        sec = ring(z, 0.031 if end else 0.036, 0.028 if end else 0.033, cols[i])
+        sec['cy'] = 0.274
+        secs.append(sec)
+    fo.loft(secs, sides=8, axis='z')
+    fo.tube([(0.0, 0.245, 0.05), (0.0, 0.275, 0.06), (0.0, 0.3, 0.052)], [0.015, 0.014, 0.012], skin, sides=5)   # thumb
     return [up, fo]
 
 
