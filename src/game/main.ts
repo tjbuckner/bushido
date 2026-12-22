@@ -606,6 +606,7 @@ let online: OnlineState = { s: 'idle' };
 let net: { link: Link; slot: 0 | 1; session: RollbackSession<MatchSnapshot> | null } | null = null;
 
 function leaveOnline(error?: string): void {
+  if (mode === 'online') { saveReplay(); recorder = null; }
   net?.link.close();
   net = null;
   if (mode === 'online') match = null;
@@ -685,6 +686,13 @@ function startOnline(s: StartSettings, slot: 0 | 1): void {
   };
   net.session = new RollbackSession(game, slot, (msg) => net?.link.send({ k: 'net', m: msg }), 2, 10,
     (_f, resim) => { if (!resim) afterTick(m); });
+  // Online replays record confirmed frames only (never a prediction a rollback later fixed).
+  const rec = new ReplayRecorder(m, s.seed);
+  recorder = rec; player = null; savedRounds = 0;
+  net.session.onConfirmed = (_f, ins) => {
+    rec.recordPacked(ins);
+    if (m.log.length !== savedRounds) { savedRounds = m.log.length; saveReplay(); }
+  };
   netBot = dev.netbot ? new Bot(slot, dev.netbot, s.seed + slot) : null;
   online = { s: 'idle' };
   showMenu(false);

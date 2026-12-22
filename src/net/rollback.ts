@@ -60,6 +60,10 @@ export class RollbackSession<S> {
   private ticks = 0;
   private remoteAdv = 0;
   private nextHash = 60;
+  private nextConfirm = 0;
+  /** Called once per frame, in order, when both players' inputs for it are final (packed, by slot):
+   *  what a replay records. Predicted inputs never reach it. */
+  onConfirmed: ((frame: number, inputs: [number, number]) => void) | null = null;
 
   constructor(
     private game: RollbackGame<S>,
@@ -88,6 +92,15 @@ export class RollbackSession<S> {
     while (this.remote.has(this.confirmedUpTo + 1)) this.confirmedUpTo++;
     if (this.remote.has(this.confirmedUpTo)) this.lastRemote = this.remote.get(this.confirmedUpTo)!;
     if (earliestWrong < this.frame) this.rollbackTo(earliestWrong);
+    this.emitConfirmed();
+  }
+
+  private emitConfirmed(): void {
+    if (!this.onConfirmed) return;
+    for (; this.nextConfirm <= this.confirmedUpTo && this.nextConfirm < this.frame; this.nextConfirm++) {
+      const f = this.nextConfirm, mine = this.local.get(f) ?? 0, theirs = this.remote.get(f) ?? 0;
+      this.onConfirmed(f, this.slot === 0 ? [mine, theirs] : [theirs, mine]);
+    }
   }
 
   /**
@@ -111,6 +124,7 @@ export class RollbackSession<S> {
     this.frame++;
     this.stats.frame = this.frame;
     this.hashConfirmed();
+    this.emitConfirmed();
     this.prune();
     return true;
   }

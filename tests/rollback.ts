@@ -6,6 +6,7 @@ import type { MatchSnapshot, Side } from '../src/game/match';
 import type { NetMsg, RollbackGame } from '../src/net/rollback';
 import { RollbackSession, packIntent, unpackIntent } from '../src/net/rollback';
 import { MUSASHI } from '../src/render/characters';
+import { ReplayPlayer, ReplayRecorder } from '../src/game/replay';
 import { hashWorld } from '../src/sim/snapshot';
 import type { Intent } from '../src/sim/types';
 import { NO_INTENT } from '../src/sim/types';
@@ -43,6 +44,10 @@ function run(latency: number, jitter: number, loss: number, seed: number) {
     inbox.push({ at: now + latency + Math.floor(rng() * (jitter + 1)), to: 1 - from, msg: JSON.parse(JSON.stringify(msg)) });
   };
   const peers = [0, 1].map((s) => new RollbackSession(games[s]!, s as 0 | 1, mkSend(s), 2, 10));
+  // Each peer records a replay from confirmed frames only, as the game does online.
+  const recs = [0, 1].map(() => new ReplayRecorder(newMatch(), 7));
+  const order = [true, true];
+  peers.forEach((p, i) => { let next = 0; p.onConfirmed = (f, ins) => { if (f !== next++) order[i] = false; recs[i]!.recordPacked(ins); }; });
   const mash = (p: number): Intent => {
     const r = seededRng(seed * 31 + p * 7 + Math.floor(now / 7))();   // change input every 7 ticks
     return unpackIntent(Math.floor(r * 256));
@@ -67,11 +72,11 @@ function run(latency: number, jitter: number, loss: number, seed: number) {
   // Offline reference: replay the inputs peer 0 ended up using.
   const ref = newMatch();
   for (let f = 0; f < T; f++) ref.step((games[0]!.used[f] ?? [0, 0]).map(unpackIntent));
-  return { peers, games, ref, T };
+  return { peers, games, ref, T, recs, order };
 }
 
 for (const [name, lat, jit, loss] of [['LAN', 1, 1, 0], ['cross-country', 5, 3, 0.05], ['bad wifi', 8, 6, 0.15]] as const) {
-  const { peers, games, ref, T } = run(lat, jit, loss, 42);
+  const { peers, games, ref, T, recs, order } = run(lat, jit, loss, 42);
   const [a, b] = games as [Game, Game];
   const s = peers[0]!.stats, s1 = peers[1]!.stats;
   console.log(`${name.padEnd(14)} frames ${T}  rollbacks ${s.rollbacks}/${s1.rollbacks}  deepest ${Math.max(s.maxRollbackSeen, s1.maxRollbackSeen)}f  stalls ${s.stalls}/${s1.stalls}  rounds played ${a.m.round}`);
@@ -79,6 +84,11 @@ for (const [name, lat, jit, loss] of [['LAN', 1, 1, 0], ['cross-country', 5, 3, 
   check(`${name}: peers identical`, fullHash(a.m) === fullHash(b.m));
   check(`${name}: identical to an offline replay`, fullHash(a.m) === fullHash(ref));
   check(`${name}: no desync reported`, s.desync === null && s1.desync === null);
+  for (const [i, rec] of recs.entries()) {
+    const p = new ReplayPlayer(rec.data, () => MUSASHI);
+    while (p.tick < T && !p.done) p.step();
+    check(`${name}: peer ${i}'s replay (confirmed frames, in order) matches the live match`, order[i]! && p.tick === T && fullHash(p.match) === fullHash(a.m));
+  }
   check(`${name}: round logs intact after rollbacks`, [a, b].every((g) => g.m.log.every((r) => r && typeof r.winner === 'number')));
 }
 

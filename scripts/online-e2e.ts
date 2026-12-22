@@ -43,6 +43,11 @@ try {
   await host.screenshot({ path: 'logs/online-host.png' });
   await guest.screenshot({ path: 'logs/online-guest.png' });
 
+  // Each side records the replay from confirmed frames: the two recordings must agree input for input.
+  const recOf = (p: Page) => p.evaluate(() => ((globalThis as any).__chanbara?.recorder?.data?.inputs ?? []) as number[]);
+  const rh = await recOf(host), rg = await recOf(guest);
+  const common = Math.min(rh.length, rg.length);
+  const recSame = common > 0 && rh.slice(0, common).every((v, k) => v === rg[k]);
   const frame = (s: string) => Number(/frame (\d+)/.exec(s)?.[1] ?? 0);
   const fh = frame(h.stats), fg = frame(g.stats);
   const checks: [string, boolean][] = [
@@ -50,6 +55,7 @@ try {
     [`both advanced (host ${fh}, guest ${fg} frames)`, fh > SECONDS * 20 && fg > SECONDS * 20],
     ['frames within 15 of each other', Math.abs(fh - fg) <= 15],
     ['no desync reported', !/DESYNC/.test(h.stats + g.stats)],
+    [`online replays recorded on both sides agree (${rh.length / 2} / ${rg.length / 2} frames)`, recSame && common / 2 > SECONDS * 15],
   ];
   for (const [name, ok] of checks) console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`);
   process.exitCode = checks.every(([, ok]) => ok) ? 0 : 1;

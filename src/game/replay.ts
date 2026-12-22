@@ -49,6 +49,12 @@ export class ReplayRecorder {
     this.t++;
     if (this.t % HASH_EVERY === 0) this.data.hashes.push([this.t, hashWorld(m.world)]);
   }
+  /** Online: one confirmed frame's packed inputs (RollbackSession.onConfirmed). No world hashes:
+   *  the live world may be ahead of this frame on a prediction. */
+  recordPacked(packed: readonly number[]): void {
+    for (let s = 0; s < this.data.slots; s++) this.data.inputs.push(packed[s] ?? 0);
+    this.t++;
+  }
   get ticks(): number { return this.t; }
 }
 
