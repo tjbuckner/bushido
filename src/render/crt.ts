@@ -29,9 +29,9 @@ export interface CrtSettings {
 }
 
 export const CRT_PRESETS: Record<string, CrtSettings> = {
-  'Trinitron (PS1 era)': { scanlines: 0.38, lines: 240, grille: 0.32, pitch: 3, blur: 0.45, saturation: 1.18, contrast: 1.08, brightness: 1.12, vignette: 0.38, curve: 0.25, wires: true, flicker: 0.15 },
+  'Trinitron (PS1 era)': { scanlines: 0.24, lines: 240, grille: 0.16, pitch: 3, blur: 0.3, saturation: 1.12, contrast: 1.04, brightness: 1.2, vignette: 0.22, curve: 0.25, wires: true, flicker: 0 },
   'Broadcast monitor (PVM)': { scanlines: 0.6, lines: 240, grille: 0.22, pitch: 2, blur: 0.15, saturation: 1.08, contrast: 1.12, brightness: 1.1, vignette: 0.2, curve: 0.1, wires: true, flicker: 0 },
-  'Old shadow-mask TV': { scanlines: 0.22, lines: 240, grille: 0.4, pitch: 4, blur: 0.9, saturation: 1.3, contrast: 1.02, brightness: 1.15, vignette: 0.55, curve: 0.8, wires: false, flicker: 0.35 },
+  'Old shadow-mask TV': { scanlines: 0.2, lines: 240, grille: 0.3, pitch: 4, blur: 0.8, saturation: 1.25, contrast: 1.02, brightness: 1.2, vignette: 0.45, curve: 0.8, wires: false, flicker: 0.2 },
   'Light (just scanlines)': { scanlines: 0.25, lines: 240, grille: 0, pitch: 3, blur: 0, saturation: 1, contrast: 1, brightness: 1.03, vignette: 0.3, curve: 0.5, wires: false, flicker: 0 },
 };
 export const DEFAULT_PRESET = 'Trinitron (PS1 era)';
@@ -47,7 +47,8 @@ export class CrtScreen {
   constructor(parent: HTMLElement = document.body) {
     const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') as { preset: string; settings: CrtSettings } | null; } catch { return null; } })();
     this.preset = saved?.preset ?? DEFAULT_PRESET;
-    this.settings = { ...CRT_PRESETS[DEFAULT_PRESET]!, ...(saved?.settings ?? {}) };
+    const named = CRT_PRESETS[this.preset];
+    this.settings = named ? { ...named } : { ...CRT_PRESETS[DEFAULT_PRESET]!, ...(saved?.settings ?? {}) };
     const mk = (name: string, z: number) => {
       const el = document.createElement('div');
       el.className = `crt crt-${name}`;
@@ -59,7 +60,7 @@ export class CrtScreen {
     if (!document.getElementById('crt-style')) {
       const st = document.createElement('style');
       st.id = 'crt-style';
-      st.textContent = '@keyframes crtflicker { 0%,100% { opacity: 0 } 50% { opacity: 1 } }';
+      st.textContent = '@keyframes crtflicker { from { opacity: 0.3 } to { opacity: 1 } }';
       document.head.appendChild(st);
     }
     window.addEventListener('resize', () => this.apply());
@@ -90,8 +91,8 @@ export class CrtScreen {
     if (!this.on) return;
 
     L.glass.style.backdropFilter = `blur(${s.blur}px) saturate(${s.saturation}) contrast(${s.contrast}) brightness(${s.brightness})`;
-    L.glass.style.animation = s.flicker > 0 ? `crtflicker ${0.09}s steps(2) infinite` : 'none';
-    L.glass.style.background = s.flicker > 0 ? `rgba(255,255,255,${0.025 * s.flicker})` : 'none';
+    L.glass.style.animation = s.flicker > 0 ? 'crtflicker 0.11s ease-in-out infinite alternate' : 'none';
+    L.glass.style.background = s.flicker > 0 ? `rgba(255,255,255,${0.015 * s.flicker})` : 'none';
 
     // Aperture grille: R, G, B columns; mixed toward white by (1 - strength), multiplied.
     const g = s.grille, c = (on: boolean) => Math.round(255 * (on ? 1 : 1 - 0.55 * g));
@@ -103,9 +104,10 @@ export class CrtScreen {
       rgb(${c(false)},${c(false)},${c(true)}) ${2 * third}px ${s.pitch}px)`;
 
     // Scanlines: the gap is ~40% of each line's height.
-    const period = Math.max(2, window.innerHeight / s.lines);
+    const dpr = window.devicePixelRatio || 1;
+    const period = Math.max(2, Math.round((window.innerHeight * dpr) / s.lines)) / dpr;   // whole device pixels: fractional spacing shimmers
     L.scan.style.background = s.scanlines <= 0 ? 'none'
-      : `repeating-linear-gradient(to bottom, transparent 0 ${period * 0.6}px, rgba(0,0,0,${s.scanlines}) ${period * 0.6}px ${period}px)`;
+      : `repeating-linear-gradient(to bottom, transparent 0 ${period - 1 / dpr}px, rgba(0,0,0,${s.scanlines}) ${period - 1 / dpr}px ${period}px)`;
 
     // Tube shape: cylinder (Trinitron) = darker sides; sphere = round vignette and rounder corners.
     const v = s.vignette, round = s.curve;
