@@ -1,4 +1,5 @@
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Camera } from '@babylonjs/core/Cameras/camera';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
@@ -33,13 +34,19 @@ export class Cameo {
     this.root.setEnabled(false);
     this.root.scaling.setAll(SCALE);
     loadModel(scene, `${base}models/kurosawa.glb`).then((tpl) => {
+      // His own copy of the model material, toned down: the fighters' fill light, rim glow and texture
+      // boost washed the painted face out to white (worst in the black-and-white looks).
+      const mat = tpl.material.clone('cameo-mat');
+      mat.emissiveColor = new Color3(0.18, 0.18, 0.18);
+      mat.emissiveFresnelParameters.isEnabled = false;
+      if (mat.diffuseTexture) mat.diffuseTexture.level = 0.9;
       const take = (name: string) => {
         const src = tpl.parts.get(name);
         if (!src) return null;
         const m = src.clone(`cameo-${name}`, this.root)!;
         m.setEnabled(true);
         m.renderingGroupId = 2;         // over the scene and the fighters
-        m.material = tpl.material;       // not the fighters' brighter face material: it washed him out
+        m.material = mat;
         return m;
       };
       take('bust'); this.head = take('head'); this.hand = take('hand');
@@ -79,7 +86,8 @@ export class Cameo {
       // From below the frame up to in front of the mouth (head space: mouth ~0.12 up, 0.1 forward).
       const from = new Vector3(0.14, -0.45, 0.16), to = new Vector3(0.05, 0.0, 0.13);
       this.hand.position.copyFrom(Vector3.Lerp(from, to, lift));
-      this.hand.rotation.set(-0.15 - 0.35 * flinch, 0, 0.25 + 0.2 * (1 - lift));   // fingers angled in across the corner of the mouth
+      this.hand.position.x *= -this.side;          // the hand on the screen-edge side, so his face stays clear toward the stage
+      this.hand.rotation.set(-0.15 - 0.35 * flinch, 0, (0.25 + 0.2 * (1 - lift)) * -this.side);   // fingers angled in across the corner of the mouth
     }
   }
 }
