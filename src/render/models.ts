@@ -14,7 +14,7 @@ import { LIGHT } from './setup';
  * the glTF root transform and the mesh can be parented to the puppet's bone as-is.
  */
 
-export interface ModelTemplate { parts: Map<string, Mesh>; material: StandardMaterial }
+export interface ModelTemplate { parts: Map<string, Mesh>; material: StandardMaterial; headMaterial: StandardMaterial }
 
 const cache = new Map<string, Promise<ModelTemplate>>();
 
@@ -67,7 +67,7 @@ export function loadModel(scene: Scene, url: string): Promise<ModelTemplate> {
       const headMat = mat.clone(`${mat.name}-head`);
       headMat.emissiveColor = new Color3(LIGHT.face, LIGHT.face, LIGHT.face);
       for (const [name, m] of parts) { m.material?.dispose(); m.material = name === 'head' ? headMat : mat; m.useVertexColors = true; m.hasVertexAlpha = false; }
-      return { parts, material: mat };
+      return { parts, material: mat, headMaterial: headMat };
     })();
     cache.set(url, p);
   }

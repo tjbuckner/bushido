@@ -10,6 +10,7 @@ import type { AbstractMesh, LinesMesh, Mesh, Scene } from '@babylonjs/core';
 import '@babylonjs/core/Rendering/outlineRenderer';   // side effect: renderOverlay (wound flashes)
 import { flat , makeDecal } from './ps1';
 import { loadedModel, preloadModel } from './models';
+import { Face, type Expression, type FaceSpec } from './faces';
 import { Ribbon } from './ribbons';
 import type { RibbonSpec } from './ribbons';
 import type { BodyPart, Joints } from '../sim/skeleton';
@@ -99,6 +100,8 @@ export interface CharacterLook {
   models?: Record<number, string>;
   /** Animated cloth strips (headband tails...) per costume model; see ribbons.ts. */
   ribbons?: Record<number, RibbonSpec[]>;
+  /** Where the painted face's eyes, brows and mouth are, per costume model (faces.ts expressions). */
+  faces?: Record<number, FaceSpec>;
 }
 
 /** Load every Blender model these characters use, so Puppets can be built synchronously. */
@@ -152,6 +155,8 @@ function aim(node: TransformNode, from: Vector3, to: Vector3, hint = new Vector3
 }
 
 export class Puppet {
+  face: Face | null = null;
+  private ownMaterial: StandardMaterial | null = null;
   readonly root: TransformNode;     // place/rotate this in the world
   readonly model: TransformNode;    // scaled per character; tilt this for falls
   readonly bones: Record<Bone, TransformNode>;
@@ -176,13 +181,23 @@ export class Puppet {
       // Blender model: clone each part onto its bone (geometry is shared with the template).
       this.meshes = [];
       const mat = alt ? altMaterial(tpl.material) : tpl.material;
+      // The head has its own, brighter material (models.ts); with a face spec each fighter gets a
+      // private copy whose texture the expressions are painted into.
+      let headMat = alt ? altMaterial(tpl.headMaterial) : tpl.headMaterial;
+      const faceSpec = look.faces?.[ci];
+      if (faceSpec && url) {
+        const own = headMat.clone(`${headMat.name}-face`);
+        headMat = own;
+        this.face = new Face(scene, url.replace(/\.glb$/, '.png'), faceSpec, (t) => { t.level = own.diffuseTexture?.level ?? 1; own.diffuseTexture = t; });
+        this.ownMaterial = own;
+      }
       for (const [name, mesh] of tpl.parts) {
         const bone = bones[name as Bone];
         if (!bone) continue;
         const m = mesh.clone(`${look.id}-${name}`, bone)!;
         m.position.setAll(0); m.rotationQuaternion = null; m.rotation.setAll(0); m.scaling.setAll(1);
         m.setEnabled(true);
-        m.material = mat;
+        m.material = name === 'head' ? headMat : mat;
         this.meshes.push(m);
       }
       for (const spec of look.ribbons?.[ci] ?? []) this.meshes.push(...new Ribbon(scene, bones[spec.bone], spec, bones.head).meshes);
@@ -299,7 +314,10 @@ export class Puppet {
     for (const m of this.meshes) { m.visibility = a; m.isVisible = a > 0.01; }
   }
 
-  dispose(): void { this.root.dispose(); }
+  dispose(): void { this.root.dispose(); this.face?.texture.dispose(); this.ownMaterial?.dispose(); }
+
+  /** Animated face (faces.ts); a no-op for characters without one. */
+  setFace(e: Expression): void { this.face?.set(e); }
 }
 
 // ------------------------------------------------------------------------------------------

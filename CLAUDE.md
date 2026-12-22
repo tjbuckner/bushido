@@ -92,6 +92,9 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   `logs/uv/<model>-guide.png` (UV wireframes over the texture). A hand-painted `art/textures/<model>.png`
   replaces the generated texture as-is: paint over a copy of the built PNG using the guide.
 - Faces: only forward-facing head faces get the face texture; the sides stay vertex-coloured skin.
+- Animated faces (`src/render/faces.ts`): expressions (blink, talk, yell, grimace, shock, dead) are painted at load over the
+  atlas face corner, positions in `CharacterLook.faces` (measure with a luminance map of the built PNG); `expression.ts`
+  picks one per frame from state + events. Viewer: `characters.html?c=musashi&face=yell|cycle`. `erase` rects clean projection leftovers.
 - `npm run poses [-- model [filter]]`: renders the model in every guard/attack/idle/victory pose
   (`logs/poses/`) and prints how many arm vertices end up inside the body (CLIP). Check it after arm,
   sleeve or torso changes. `npm run compare` also writes `-heads.png` (head close-ups vs the target).

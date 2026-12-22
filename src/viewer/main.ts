@@ -1,3 +1,4 @@
+import { EXPRESSIONS, type Expression } from '../render/faces';
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
@@ -45,6 +46,10 @@ function makeSlot(look: CharacterLook, costume: number): Slot {
   const puppet = new Puppet(scene, look, look.costumes[costume]);
   const hitboxes = new HitboxOverlay(scene, puppet.root);
   const sim = look.weapon.id === 'katana' ? createFighter(0, 0, KATANA, 0, 1) : null;
+  // ?face=yell shows one expression (faces.ts); ?face=cycle steps through them all.
+  const fq = new URLSearchParams(location.search).get('face');
+  if (fq === 'cycle') { let k = 0; setInterval(() => puppet.setFace(EXPRESSIONS[k++ % EXPRESSIONS.length]!), 700); }
+  else if (fq) setInterval(() => puppet.setFace(fq as Expression), 200);
   return { look, costume, puppet, hitboxes, sim };
 }
 if (new URLSearchParams(location.search).get('models') === 'v1') MODELS.enabled = false;

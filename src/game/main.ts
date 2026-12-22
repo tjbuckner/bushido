@@ -1,3 +1,5 @@
+import { FaceDriver } from '../render/expression';
+import type { Expression } from '../render/faces';
 import { BEHAVIOUR_HELP, Dummy } from './training';
 import { openTunePanel } from './tune';
 import { chapterReplay, chapters, firstEvent, type Chapter } from './howto';
@@ -283,6 +285,7 @@ interface View {
   look: Vector3 | null;                   // where the head looks (world, smoothed)
   flinch: Flinch | null;                  // procedural hit reaction (flinch.ts)
   bounce: Bounce | null;                  // clash bounce (bounce.ts)
+  face: FaceDriver;                       // which painted expression the face shows (expression.ts)
   glint: Glint;                           // charged-cut glimmer on the blade (glint.ts)
 }
 let views: View[] = [];
@@ -314,7 +317,7 @@ function buildViews(m: Match): void {
       puppet, hitboxes: new HitboxOverlay(scene), glint: new Glint(scene, puppet.bones.weapon, f.weapon.bladeStart, f.weapon.bladeLength),
       ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
-      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null,
+      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null, face: new FaceDriver(),
     };
   });
 }
@@ -948,6 +951,15 @@ function afterTick(m: Match): void {
       else if (e.type === 'hit' && !e.fatal && !e.blunt) hud.callout(e.attacker, ZONE_HIT[e.zone], e.clean ? 'clean' : 'shallow', '#6a2a2a', 0.9);
     }
     if (e.type === 'hit' && !e.blunt) views[w.fighters.findIndex((f) => f.id === e.defender)]?.puppet.flashZone(e.zone);   // the cut limb flashes red
+    // Faces react: pain when cut, shock when your cut is caught, dodged or turned aside, a shout when you win the moment.
+    const face = (id: number | undefined, ex: Expression, secs: number) => { if (id !== undefined) views[id]?.face.react(ex, secs); };
+    if (e.type === 'hit' && !e.fatal) face(e.defender, 'grimace', 0.7);
+    else if (e.type === 'catch') { face(e.attacker, 'shock', 0.6); face(e.catcher, 'yell', 0.4); }
+    else if (e.type === 'evade') face(e.attacker, 'shock', 0.7);
+    else if (e.type === 'clash' && e.perfect && e.by !== undefined) { face(e.by === e.a ? e.b : e.a, 'shock', 0.5); face(e.by, 'yell', 0.35); }
+    else if (e.type === 'clash' && e.block) face(e.b, 'grimace', 0.3);
+    else if (e.type === 'shove') face(e.shover, 'yell', 0.4);
+    else if (e.type === 'disarm') face(e.fighter, 'shock', 0.8);
     if (e.type === 'clash') {
       // Blades meet: bind (same tick), or the clash's loser is flung open and the winner kicks back.
       const sameTick = !e.block && !e.perfect && e.by === undefined && (() => {
@@ -1360,6 +1372,10 @@ engine.runRenderLoop(() => {
       // After the slow-mo, the round's winner does their victory pose (presentation only).
       const won = m.structure === 'tug' ? m.phase === 'over' && m.matchWinner === i
         : m.phase !== 'fight' && m.phase !== 'intro' && m.log.length > 0 && m.log[m.log.length - 1]!.winner === i && f.state.t !== 'dead';
+      // The face: a pre-fight line from one fighter after the bow, a victory shout, otherwise state + reactions.
+      const talking = (m.phase === 'intro' && i === m.round % 2 && m.phaseTick > INTRO.bow + 4 && m.phaseTick < INTRO.bow + 50)
+        || (won && v.winT > 0.35 && v.winT < 1.7);
+      p.setFace(v.face.update(f, dt * ts, talking));
       if (won && m.timeScale === 1) {
         if (v.winT < 2.15 && v.winT + dt >= 2.15 && p.look.weapon.id === 'katana') play('sheathe', { volume: 0.8 });   // noto: the slide begins
         v.winT += dt;
@@ -1692,4 +1708,5 @@ void NO_INTENT;
 /** Read-only handle for browser tests (scripts/*.ts drive headless Chrome). */
 (globalThis as unknown as { __chanbara: object }).__chanbara = {
   get match() { return match; }, get player() { return player; }, get recorder() { return recorder; },
+  get faces() { return views.map((v) => v.puppet.face?.expression ?? null); },
 };
