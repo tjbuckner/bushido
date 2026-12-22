@@ -1256,7 +1256,18 @@ function hudView(m: Match): HudView {
 }
 
 let lastCount = 99;
+// Dev: &fps=1 shows frames per second, frame time and draw calls (top-left).
+const fpsEl = new URLSearchParams(location.search).get('fps') ? Object.assign(document.body.appendChild(document.createElement('div')), {
+  style: 'position:fixed;left:4px;top:4px;z-index:99;font:12px monospace;color:#0f0;background:#000a;padding:2px 5px;pointer-events:none' }) : null;
+let fpsT = 0, fpsN = 0, fpsWorst = 0;
 engine.runRenderLoop(() => {
+  if (fpsEl) {
+    const ms = engine.getDeltaTime(); fpsT += ms; fpsN++; fpsWorst = Math.max(fpsWorst, ms);
+    if (fpsT > 500) {
+      fpsEl.textContent = `${Math.round(fpsN * 1000 / fpsT)} fps · avg ${(fpsT / fpsN).toFixed(1)} ms · worst ${fpsWorst.toFixed(0)} ms · ${scene.getActiveMeshes().length} meshes · ${engine.getRenderWidth()}x${engine.getRenderHeight()}`;
+      fpsT = 0; fpsN = 0; fpsWorst = 0;
+    }
+  }
   syncUiPixels();
   const dt = Math.min(engine.getDeltaTime() / 1000, 0.25);
   renderFrame++;
