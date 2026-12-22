@@ -10,6 +10,8 @@ That means ~1.5–2.5k triangles, smooth (Gouraud) shading, bold readable colour
 head/hands/feet, small nearest-filtered textures (64–128 px) carrying the detail, baked AO in vertex
 colours. One costume per character for now; player 2 in a mirror match gets a tint (`alt`).
 
+Start from `docs/character-template.md`: Musashi is the template every character follows.
+
 ## Files
 - `art/blender/characters.py`: one builder function per character + costume dict. Parts are named after
   bones and authored in bone-local GAME space (x right, y along the bone, z forward); see its header for

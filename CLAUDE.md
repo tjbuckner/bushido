@@ -58,6 +58,7 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   (headless windows have a minimum width; off-camera render-target captures are unreliable).
 
 ## Character models (Blender)
+- New characters follow `docs/character-template.md` (Musashi is the reference build).
 - `art/blender/`: `lib.py` (lofts, tubes, atlas painting, AO bake, export), `characters.py` (one
   builder per character + costume palettes), `build.py`. Run `npm run models [-- musashi]`.
 - Output `public/models/<id>-<costume>.glb` + `.png` atlas. Each mesh is named after a bone and

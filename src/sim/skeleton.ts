@@ -20,6 +20,8 @@ export interface Pose {
   handL: Vec3 | null;        // null = left hand holds the grip (two-handed)
   footL: Vec3;
   footR: Vec3;
+  /** Chest turn toward +x, as a slope (tan of the angle; no trig in the sim). Default: follow the hands. */
+  twist?: number;
 }
 
 export interface Joints {
@@ -29,6 +31,8 @@ export interface Joints {
   hipL: Vec3; kneeL: Vec3; footL: Vec3;
   hipR: Vec3; kneeR: Vec3; footR: Vec3;
   dir: Vec3;                 // normalised weapon direction
+  chest: Vec3;               // which way the chest faces (the torso turns into a swing)
+  pelvisFwd: Vec3;           // which way the hips face (they follow the chest part of the way)
 }
 
 const add = (a: Vec3, b: Vec3) => v3(a.x + b.x, a.y + b.y, a.z + b.z);
@@ -38,6 +42,8 @@ const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
 const len = (a: Vec3) => Math.sqrt(dot(a, a));
 const norm = (a: Vec3, fallback = v3(0, 0, 1)) => { const l = len(a); return l > 1e-9 ? scale(a, 1 / l) : fallback; };
 const lerp = (a: Vec3, b: Vec3, t: number) => v3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
+/** A bump that rises from 0 at c - w to 1 at c and back to 0 at c + w (polynomial). */
+const hump = (t: number, c: number, w: number) => { const d = (t - c) / w; return d * d < 1 ? (1 - d * d) * (1 - d * d) : 0; };
 /** Smoothstep: eases in and out, polynomial (no trig). */
 const ease = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
 
@@ -71,6 +77,17 @@ export function guardPose(weapon: Pick<WeaponDef, 'guard' | 'twoHanded' | 'offGu
   };
 }
 
+/** How far the hips must drop (knees bend) for the right hand to reach its target: low cuts crouch. */
+function reachDrop(p: Pose): number {
+  if (p.handR.y > p.hips.y + 0.1) return 0;          // only cuts aimed below the waist crouch
+  const sh = v3(p.hips.x + LIMB.shoulder, p.hips.y + LIMB.torso - 0.07, p.hips.z + p.lean);
+  const dx = p.handR.x - sh.x, dz = p.handR.z - sh.z;
+  const reach = (LIMB.upperArm + LIMB.foreArm) * 0.94;
+  const h2 = dx * dx + dz * dz;
+  const allowed = h2 < reach * reach ? Math.sqrt(reach * reach - h2) : 0;
+  return Math.min(0.32, Math.max(0, sh.y - p.handR.y - allowed));
+}
+
 /** The fighter's pose this tick, from its state. */
 export function poseOf(f: Fighter): Pose {
   const s = f.state;
@@ -82,18 +99,35 @@ export function poseOf(f: Fighter): Pose {
     const g = { hand: base.handR, dir: norm(base.dir) };
     const from = { hand: m.from.base, dir: norm(sub(m.from.tip, m.from.base)) };
     const to = { hand: m.to.base, dir: norm(sub(m.to.tip, m.to.base)) };
-    let hand: Vec3, dir: Vec3;
+    // Animation, not just interpolation: the wind-up coils a little past the start pose and settles
+    // there before the blade can clash; the cut leans the body in and steps the front foot; after the
+    // blade stops cutting the swing follows through, then eases back to guard. The cutting frames
+    // (and the parry window before them) are unchanged.
+    let hand: Vec3, dir: Vec3, lean: number, step: number;
+    const swing = sub(to.hand, from.hand), swingDir = sub(to.dir, from.dir);
     if (s.frame < m.startup) {
-      const u = ease(s.frame / m.startup);
-      hand = lerp(g.hand, from.hand, u); dir = lerp(g.dir, from.dir, u);
+      const t = s.frame / m.startup;
+      const coil = hump(t, 0.62, 0.28) * 0.14;            // over-rotate into the wind-up, back by ~90%
+      const u = Math.min(1, ease(t / 0.9));
+      hand = sub(lerp(g.hand, from.hand, u), scale(swing, coil)); dir = sub(lerp(g.dir, from.dir, u), scale(swingDir, coil));
+      lean = base.lean - 0.05 * hump(t, 0.6, 0.4);        // draw back...
+      step = 0;
     } else if (s.frame < m.startup + m.active) {
       const u = m.active <= 1 ? 0 : Math.min(1, (s.frame - m.startup) / (m.active - 1));
       hand = lerp(from.hand, to.hand, u); dir = lerp(from.dir, to.dir, u);
+      lean = base.lean + 0.04 + 0.08 * u;                 // ...and throw the body into the cut
+      step = ease(u);
     } else {
-      const u = ease((s.frame - m.startup - m.active) / m.recovery);
-      hand = lerp(to.hand, g.hand, u); dir = lerp(to.dir, g.dir, u);
+      const t = (s.frame - m.startup - m.active) / m.recovery, u = ease(t);
+      const follow = hump(t, 0.16, 0.2) * 0.16;           // carry on past the end of the cut
+      hand = add(lerp(to.hand, g.hand, u), scale(swing, follow)); dir = add(lerp(to.dir, g.dir, u), scale(swingDir, follow));
+      lean = base.lean + 0.12 * (1 - u);
+      step = 1 - ease(t / 0.8);
     }
-    p = { ...base, handR: hand, dir, lean: base.lean + 0.06 };
+    p = { ...base, handR: hand, dir, lean,
+      footR: add(base.footR, v3(0, 0, 0.12 * step)), footL: add(base.footL, v3(0, 0, 0.04 * step)),
+      hips: add(base.hips, v3(0, -0.02 * step, 0.04 * step)) };
+    p = { ...p, hips: add(p.hips, v3(0, -reachDrop(p), 0)) };
   } else if (s.t === 'stagger') {
     const k = 1 - s.frame / s.duration;            // recoil, easing back to guard
     p = { ...base, handR: add(base.handR, v3(0.05 * k, -0.12 * k, -0.15 * k)), lean: base.lean - 0.1 * k };
@@ -105,18 +139,35 @@ export function poseOf(f: Fighter): Pose {
   return p;
 }
 
+/** Rotation about y toward +x by the angle whose tangent is k: forward and right unit vectors. */
+function turn(k: number): { fwd: Vec3; right: Vec3 } {
+  const c = 1 / Math.sqrt(1 + k * k), s = k * c;
+  return { fwd: v3(s, 0, c), right: v3(c, 0, -s) };
+}
+const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+
+/** How far the chest turns toward the hands: real swordsmen cut with the body, not just the arms. */
+export const TWIST = { bias: 0.12, gain: 0.55, max: 0.8, pelvis: 0.4 };
+
 export function solvePose(p: Pose, offHand: number): Joints {
-  const up = norm(v3(0, LIMB.torso, p.lean));
+  const dir = norm(p.dir);
+  // The chest turns to face the grip (the point between the hands), so arms reach forward from the
+  // shoulders instead of crossing through the chest; the hips follow part of the way.
+  const grip = sub(p.handR, scale(dir, offHand * 0.5));
+  const k = p.twist ?? clamp(TWIST.bias + (grip.x / Math.max(grip.z, 0.12)) * TWIST.gain, -TWIST.max, TWIST.max);
+  const chest = turn(k), pelvis = turn(k * TWIST.pelvis);
+  const up = norm(add(scale(chest.fwd, p.lean), v3(0, LIMB.torso, 0)));
   const neck = add(p.hips, scale(up, LIMB.torso));
   const head = add(neck, v3(0, 0.17, p.lean * 0.3));
-  const shoulderR = add(neck, v3(LIMB.shoulder, -0.07, 0));
-  const shoulderL = add(neck, v3(-LIMB.shoulder, -0.07, 0));
-  const armR = solveJoint(shoulderR, p.handR, LIMB.upperArm, LIMB.foreArm, v3(0.8, -1, 0.15));
-  const dir = norm(p.dir);
+  const shoulderR = add(add(neck, scale(chest.right, LIMB.shoulder)), v3(0, -0.07, 0));
+  const shoulderL = add(add(neck, scale(chest.right, -LIMB.shoulder)), v3(0, -0.07, 0));
+  // Elbows bend out and down, in the chest's frame.
+  const pole = (side: number, out: number, fwd: number) => add(add(scale(chest.right, side * out), v3(0, -1, 0)), scale(chest.fwd, fwd));
+  const armR = solveJoint(shoulderR, p.handR, LIMB.upperArm, LIMB.foreArm, pole(1, 0.8, 0.15));
   const targetL = p.handL ?? sub(armR.end, scale(dir, offHand));
-  const armL = solveJoint(shoulderL, targetL, LIMB.upperArm, LIMB.foreArm, v3(-1.3, -1, 0.1));
-  const hipR = add(p.hips, v3(LIMB.hip, -0.04, 0));
-  const hipL = add(p.hips, v3(-LIMB.hip, -0.04, 0));
+  const armL = solveJoint(shoulderL, targetL, LIMB.upperArm, LIMB.foreArm, pole(-1, 1.3, 0.1));
+  const hipR = add(add(p.hips, scale(pelvis.right, LIMB.hip)), v3(0, -0.04, 0));
+  const hipL = add(add(p.hips, scale(pelvis.right, -LIMB.hip)), v3(0, -0.04, 0));
   const legR = solveJoint(hipR, p.footR, LIMB.thigh, LIMB.shin, v3(0.1, 0, 1));
   const legL = solveJoint(hipL, p.footL, LIMB.thigh, LIMB.shin, v3(-0.1, 0, 1));
   return {
@@ -125,7 +176,7 @@ export function solvePose(p: Pose, offHand: number): Joints {
     shoulderR, elbowR: armR.joint, handR: armR.end,
     hipL, kneeL: legL.joint, footL: legL.end,
     hipR, kneeR: legR.joint, footR: legR.end,
-    dir,
+    dir, chest: chest.fwd, pelvisFwd: pelvis.fwd,
   };
 }
 

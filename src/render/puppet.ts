@@ -204,8 +204,8 @@ export class Puppet {
     const B = this.bones;
     const v = toV3;
     const hips = v(j.hips), neck = v(j.neck);
-    aim(B.pelvis, hips, hips.add(new Vector3(0, 1, 0)));
-    aim(B.torso, hips, neck);
+    aim(B.pelvis, hips, hips.add(new Vector3(0, 1, 0)), v(j.pelvisFwd));
+    aim(B.torso, hips, neck, v(j.chest));             // the torso turns into the swing
     aim(B.head, v(j.head), v(j.head).add(v(j.head).subtract(neck)));   // origin at the head's centre
     aim(B.upperArmR, v(j.shoulderR), v(j.elbowR)); aim(B.foreArmR, v(j.elbowR), v(j.handR));
     aim(B.upperArmL, v(j.shoulderL), v(j.elbowL)); aim(B.foreArmL, v(j.elbowL), v(j.handL));

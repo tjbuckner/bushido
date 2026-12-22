@@ -109,9 +109,11 @@ def place(j):
         'thighR': (j['hipR'], j['kneeR']), 'shinR': (j['kneeR'], j['footR']),
         'thighL': (j['hipL'], j['kneeL']), 'shinL': (j['kneeL'], j['footL']),
     }
+    hints = {'torso': j.get('chest'), 'pelvis': j.get('pelvisFwd')}
     for name, (a, b) in spec.items():
         if name in parts:
-            parts[name].matrix_world = aim_matrix(a, b)
+            h = hints.get(name)
+            parts[name].matrix_world = aim_matrix(a, b, (h['x'], h['y'], h['z']) if h else (0, 0, 1))
     if 'weapon' in parts:
         parts['weapon'].matrix_world = aim_matrix(j['handR'], hand_dir, (1, 0, 0))
     for s in 'LR':
@@ -147,9 +149,19 @@ def clipping(tree, arm):
     return inside / max(n, 1), deepest
 
 
+def render_pose():
+    tiles = []
+    for _, pos in VIEWS:
+        cam.location = pos
+        cam.rotation_euler = (Vector((0, 0, 1.05)) - pos).to_track_quat('-Z', 'Y').to_euler()
+        tiles.append(render())
+    return np.concatenate(tiles, axis=1)
+
+
 poses = json.load(open(os.path.join(REPO, 'logs', 'poses', 'joints.json')))
 rows = []
 scores = []
+results = []
 for name, j in poses.items():
     if only and only not in name:
         continue
@@ -158,13 +170,26 @@ for name, j in poses.items():
     tree = body_tree()
     (fr, dr), (fl, dl) = clipping(tree, 'R'), clipping(tree, 'L')
     scores.append((fr + fl) / 2)
+    results.append((max(fr, fl), name))
+    if len(poses) > 40:                       # --all: numbers for every frame, render only the worst later
+        continue
     print(f'CLIP {name:24s} R {fr*100:4.0f}% {dr*100:4.1f}cm   L {fl*100:4.0f}% {dl*100:4.1f}cm')
-    tiles = []
-    for _, pos in VIEWS:
-        cam.location = pos
-        cam.rotation_euler = (Vector((0, 0, 1.05)) - pos).to_track_quat('-Z', 'Y').to_euler()
-        tiles.append(render())
-    rows.append(np.concatenate(tiles, axis=1))
+    rows.append(render_pose())
+
+
+if len(poses) > 40:
+    moves = {}
+    for score, name in results:
+        key = name.rsplit('-', 1)[0]
+        moves[key] = max(moves.get(key, 0), score)
+    for key, score in moves.items():
+        print(f'CLIP worst frame of {key:20s} {score * 100:4.0f}%')
+    worst = sorted(results, reverse=True)[:8]
+    for score, name in worst:
+        print(f'CLIP worst {name:24s} {score * 100:4.0f}%')
+        place(poses[name])
+        bpy.context.view_layer.update()
+        rows.append(render_pose())
 print(f'CLIP average {np.mean(scores) * 100:.1f}% of arm vertices inside the body')
 sheet = np.concatenate(rows, axis=0)
 cols = 4 if len(rows) > 8 else 1                 # long lists wrap into columns of rows

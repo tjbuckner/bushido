@@ -14,10 +14,12 @@ const poses: Record<string, Joints> = {};
 const solve = (p: ReturnType<typeof guardPose>) => solvePose(p, KATANA.offHand);
 for (const st of ['high', 'mid', 'low'] as const) poses[`guard-${st}`] = solve(guardPose(KATANA, st));
 poses['crouch'] = solve(guardPose(KATANA, 'low', true));
+const all = process.argv.includes('--all');      // every frame of every move (numbers; renders the worst)
 const f = createFighter(0, 0, KATANA, 0, 1);
 for (const m of KATANA.moves) {
   f.stance = m.stance;
-  const key = { windup: m.startup, strike: m.startup + Math.floor(m.active / 2), follow: m.startup + m.active - 1, recover: m.startup + m.active + Math.floor(m.recovery / 2) };
+  const total = m.startup + m.active + m.recovery;
+  const key: Record<string, number> = all ? Object.fromEntries(Array.from({ length: total }, (_, i) => [`f${String(i).padStart(2, '0')}`, i])) : { windup: m.startup, strike: m.startup + Math.floor(m.active / 2), follow: m.startup + m.active - 1, recover: m.startup + m.active + Math.floor(m.recovery / 2) };
   for (const [name, frame] of Object.entries(key)) {
     f.state = { t: 'attack', move: m, frame, startTick: 0, hasHit: false };
     poses[`${m.id.replace('katana.', '')}-${name}`] = solve(poseOf(f));
@@ -30,8 +32,9 @@ mkdirSync('logs/poses', { recursive: true });
 writeFileSync('logs/poses/joints.json', JSON.stringify(poses));
 console.log(`POSES ${Object.keys(poses).length} -> logs/poses/joints.json`);
 
-const model = process.argv[2] ?? 'musashi-0';
-const only = process.argv[3] ?? '';
+const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const model = args[0] ?? 'musashi-0';
+const only = args[1] ?? '';
 const blender = process.env.BLENDER ?? 'C:/Program Files/Blender Foundation/Blender 5.3/blender.exe';
 const r = spawnSync(blender, ['--background', '--factory-startup', '--python', 'art/blender/poses.py', '--', model, only], { encoding: 'utf8' });
 for (const line of `${r.stdout}${r.stderr}`.split('\n')) if (/CLIP|SHEET|Error|Traceback|line \d+/.test(line)) console.log(line.trim());
