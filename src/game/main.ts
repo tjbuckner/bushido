@@ -5,6 +5,8 @@ import { Ray } from '@babylonjs/core/Culling/ray';
 import type { AbstractMesh } from '@babylonjs/core';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { KillCallout } from './killcam';
 import { downloadLogs, logTick, startLog } from './playlog';
 import { keyName } from './prompts';
@@ -409,6 +411,17 @@ function ping(i: number, strength: number): void {
   ring.material = flat(scene, '#e8e2d0');
   ring.position.set(f.pos.x, 0.05 + f.pos.y, f.pos.z);
   rings.push({ mesh: ring, t: 0 });
+}
+
+let ghostMatCache: StandardMaterial | null = null;
+function ghostMat(): StandardMaterial {
+  if (ghostMatCache && ghostMatCache.getScene() === scene) return ghostMatCache;
+  const g = new StandardMaterial('ghost', scene);
+  g.disableLighting = true;
+  g.emissiveColor = Color3.FromHexString('#9cc8ff');
+  g.diffuseColor = Color3.Black(); g.specularColor = Color3.Black();
+  g.needDepthPrePass = true;           // the ghost hides its own back parts
+  return (ghostMatCache = g);
 }
 
 /** Weapons lying on the floor (world.drops), rebuilt whenever the list changes (it's replaced, never mutated). */
@@ -840,6 +853,9 @@ engine.runRenderLoop(() => {
         v.ghost.root.position.set(p.root.position.x, p.root.position.y, 0);
         v.ghost.root.rotation.y = p.root.rotation.y;
         v.ghost.setJoints(jointsOf(f));
+        // One flat colour, depth drawn first: a semi-transparent textured copy showed its own torso
+        // through its arms (alpha-blended parts don't hide each other) and read as a broken model.
+        for (const gm of v.ghost.root.getChildMeshes()) if (gm.material !== ghostMat()) gm.material = ghostMat();
         v.ghost.setVisibility(Math.max(dodging ? 0.22 : 0, v.ghostFlash * 0.7));
       } else v.ghost.setVisibility(0);
       // Wounds bleed: drips from cut limbs while alive, a slow pool once dead.
