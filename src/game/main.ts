@@ -1,3 +1,4 @@
+import { BEHAVIOUR_HELP, Dummy } from './training';
 import { openTunePanel } from './tune';
 import { chapterReplay, chapters, firstEvent, type Chapter } from './howto';
 import { ReplayPlayer, ReplayRecorder, type ReplayData } from './replay';
@@ -109,7 +110,7 @@ hud.visible = false;
 // ------------------------------------------------------------------------------------------
 // Settings + menu
 
-type Mode = 'bot' | 'local' | 'botbot' | 'demo' | 'online';
+type Mode = 'bot' | 'local' | 'botbot' | 'demo' | 'online' | 'training';
 const settings = {
   botLevel: 5, levelA: 5, levelB: 7,
   blind: false, speed: 1, hitboxes: false,
@@ -326,6 +327,22 @@ const PLAYABLE = DEMO_POOL;            // character select offers the same fight
 const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]!;
 let demoBouts = 0;
 
+/** Training room (training.ts): the dummy's settings, what just happened and the frame advantage. */
+const dummy = new Dummy();
+let trainingShown = '';
+function trainingPanel(): void {
+  let el = document.querySelector<HTMLElement>('.training');
+  if (mode !== 'training') { if (el) el.style.display = 'none'; trainingShown = ''; return; }
+  const c = dummy.cfg, a = dummy.advantage;
+  const adv = a === null ? '' : `<span class="ta ${a > 0 ? 'plus' : a < 0 ? 'minus' : ''}">${a > 0 ? '+' : ''}${a} frames</span>`;
+  const html = `<div><b>1</b> dummy: <em>${c.behaviour}</em> <b>2</b> stance: <em>${c.stance}</em> <b>3</b> cut: <em>${c.reverse ? 'reverse' : 'normal'}</em></div>`
+    + `<div class="th">${BEHAVIOUR_HELP[c.behaviour]}</div>`
+    + `<div class="tl">${dummy.last || 'cut the dummy, block it, dodge it…'} ${adv}</div>`;
+  if (!el) { el = document.createElement('div'); el.className = 'training'; document.body.appendChild(el); }
+  el.style.display = '';
+  if (html !== trainingShown) { el.innerHTML = html; trainingShown = html; }
+}
+
 /** How to Play (howto.ts): chapters played as scripted replays, captions on the page. */
 let howto: { list: Chapter[]; k: number; slowAt: number; endAt: number } | null = null;
 const GLYPH_HTML: Record<string, [string, string, string]> = {
@@ -404,11 +421,12 @@ function start(m: Mode, keepMenu = false): void {
   const sides: [Side, Side] =
     m === 'bot' ? [human(0, 'P1'), bot(settings.botLevel, c2)]
     : m === 'local' ? [human(0, 'P1'), human(1, 'P2')]
+    : m === 'training' ? [human(0, 'P1'), human(1, 'DUMMY')]
     : m === 'demo' ? demoSides(bot)
     : [bot(settings.levelA, c1, `A · Lv${settings.levelA}`), bot(settings.levelB, c2, `B · Lv${settings.levelB}`)];
   saveReplay();
   const seed = settings.seed ?? (Date.now() % 100000) + 1;
-  match = new Match(sides, m === 'botbot' || m === 'demo' ? 1e9 : 5, seed, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure);
+  match = new Match(sides, m === 'botbot' || m === 'demo' || m === 'training' ? 1e9 : 5, seed, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure);
   recorder = m === 'bot' || m === 'local' ? new ReplayRecorder(match, seed) : null;
   player = null; savedRounds = 0;
   // Demo: every bout is a fresh random pairing on a random stage (the first honours ?stage=).
@@ -422,6 +440,7 @@ function start(m: Mode, keepMenu = false): void {
   paused = false;
   applyBlindLighting(m === 'bot' && settings.blind);
   replayNames(null);
+  trainingPanel();
   // Attract mode alternates bot bouts with real fights from the replay library.
   if (m === 'demo' && demoBouts % 2 === 0) { const lib = replayLibrary(); if (lib.length) startReplayBout(pick(lib)); }
   if (!keepMenu) showMenu(false);
@@ -573,6 +592,7 @@ function humanIntents(): Intent[] {
 function readHumanIntents(): Intent[] {
   if (mode === 'local') return [input.read(P1_KEYS, padOrder[0] ?? null), input.read(P2_KEYS, padOrder[1] ?? null)];
   if (mode === 'bot' || mode === 'online') return [merge(input.read(P1_KEYS, padOrder[0] ?? null), input.read(P2_KEYS, null))];
+  if (mode === 'training' && match) return [merge(input.read(P1_KEYS, padOrder[0] ?? null), input.read(P2_KEYS, null)), dummy.intent(match.world)];
   return [];
 }
 
@@ -905,6 +925,7 @@ const ZONE_HIT: Record<Zone, string> = { head: 'HEAD CUT', torso: 'BODY CUT', ar
 function afterTick(m: Match): void {
   const w = m.world;
   if (!killReplay) logTick(m);
+  if (mode === 'training' && !killReplay) { dummy.observe(w); trainingPanel(); }
   const riposte = w.events.some((e) => e.type === 'catch' && e.critical);
   for (const e of w.events) {
     if (mode !== 'demo') {
@@ -1136,6 +1157,10 @@ window.addEventListener('keydown', (e) => {
   if (mode === 'local') usingPad[Object.values(P2_KEYS).includes(e.code) ? 1 : 0] = false; else usingPad[0] = false;
   if (screens.key(e)) { e.preventDefault(); return; }
   if (howto && !e.repeat) { e.preventDefault(); endHowto(); return; }
+  if (mode === 'training' && !menuOpen && !e.repeat && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3')) {
+    dummy.cycle(e.code === 'Digit1' ? 'behaviour' : e.code === 'Digit2' ? 'stance' : 'cut');
+    trainingPanel(); return;
+  }
   if (menuOpen) return;
   if (e.code === 'Escape') showMenu(true);
   else if (e.code === 'KeyH') { settings.hitboxes = !settings.hitboxes; renderDebug(); }
@@ -1205,7 +1230,7 @@ function hudView(m: Match): HudView {
       nearDrop: fighter.disarmed && m.world.drops.some((d) => Math.abs(d.x - fighter.pos.x) <= PICKUP.reach) });
   };
   if (mode === 'local') { add(0, 0, 'left', P1_KEYS); add(1, 1, 'right', P2_KEYS); }
-  else if (mode === 'bot') add(0, 0, 'right', P1_KEYS);
+  else if (mode === 'bot' || mode === 'training') add(0, 0, 'right', P1_KEYS);
   else if (mode === 'online' && net) add(net.slot, 0, 'right', P1_KEYS);
   return { players, prompts: hudOpts.prompts && !player && !killReplay, foeStance: hudOpts.foeStance };
 }
@@ -1545,6 +1570,7 @@ const menuCtx: MenuCtx = {
   startMatch: (kind) => start(kind === 'cpu' ? 'bot' : 'local'),
   startMode: (m) => start(m),
   howTo: () => startHowto(),
+  training: () => start('training'),
   attract: () => { if (!match || mode !== 'demo') { if (net) leaveOnline(); start('demo', true); } },
   inMatch: () => match !== null && mode !== 'demo',
   isOnline: () => mode === 'online' && !!net?.session,
@@ -1609,7 +1635,7 @@ applyMono();
   const replay = q.get('replay') === 'last' ? localStorage.getItem(REPLAY_KEY) : null;
   if (replay) playReplay(JSON.parse(replay) as ReplayData);
   else if (qm === 'howto') startHowto();
-  else if (qm === 'bot' || qm === 'local' || qm === 'botbot' || qm === 'demo') start(qm);
+  else if (qm === 'bot' || qm === 'local' || qm === 'botbot' || qm === 'demo' || qm === 'training') start(qm);
   else screens.reset('title');
   dev.netbot = Number(q.get('netbot') ?? 0);
   // Dev: ?tune=1 opens the live feel panel (offline only: online peers must agree on every number).

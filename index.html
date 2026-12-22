@@ -31,6 +31,10 @@
       .howto .hs { margin-top: .6em; font: calc(8px * var(--uiz, 1)) "Press Start 2P", monospace; color: #8a8273; }
       .replay-names { position: fixed; z-index: 6; pointer-events: none; left: calc(var(--fx, 0px) + 18px * var(--uiz, 1)); top: calc(var(--fy, 0px) + var(--fh, 100vh) - 70px * var(--uiz, 1)); color: #fbf7ee; font: calc(11px * var(--uiz, 1)) "Press Start 2P", monospace; text-shadow: 0 2px 0 #000; background: rgba(10, 8, 8, .72); border-left: 3px solid #d0101a; padding: 6px 10px; }
       .replay-names small { display: block; color: #d0101a; font-size: .75em; margin-bottom: .5em; letter-spacing: .1em; }
+      .training { position: fixed; z-index: 6; pointer-events: none; left: calc(var(--fx, 0px) + var(--fw, 100vw) / 2); transform: translateX(-50%); white-space: nowrap; text-align: center; top: calc(var(--fy, 0px) + var(--fh, 100vh) * 0.025); color: #e8e2d0; font: calc(11px * var(--uiz, 1))/1.55 "DotGothic16", system-ui, sans-serif; background: rgba(10, 8, 8, .72); border-left: 3px solid #d0101a; padding: .4em .8em; text-shadow: 0 1px 0 #000; }
+      .training b { font: calc(9px * var(--uiz, 1)) "Press Start 2P", monospace; border: 1px solid #8a8273; padding: 0 4px; margin: 0 4px 0 10px; } .training b:first-child { margin-left: 0; }
+      .training em { font-style: normal; color: #d8b56a; } .training .th { color: #8a8273; font-size: .85em; } .training .tl { color: #fbf7ee; }
+      .training .ta { font: calc(10px * var(--uiz, 1)) "Press Start 2P", monospace; margin-left: 8px; } .training .plus { color: #4fc29a; } .training .minus { color: #e2605a; }
       .replay-hint { position: absolute; right: calc(16px * var(--uiz, 1)); bottom: calc(16px * var(--uiz, 1)); pointer-events: auto; cursor: pointer; color: #e8e2d0; font: calc(10px * var(--uiz, 1)) "Press Start 2P", monospace; padding: 4px 8px; background: rgba(10, 8, 8, .7); border-left: 3px solid #d0101a; }
       .replay-hint b { color: #fbf7ee; border: 1px solid #8a8273; padding: 0 4px; margin-right: 6px; }
       /* The HUD is laid out for a ~640 px tall window and grows with the window (like a PS1 HUD drawn at
