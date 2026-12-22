@@ -6,7 +6,6 @@ const FOOT_SPLAY_L = Quaternion.RotationAxis(new Vector3(0, 1, 0), -FOOT_SPLAY);
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
-import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { AbstractMesh, LinesMesh, Mesh, Scene } from '@babylonjs/core';
 import '@babylonjs/core/Rendering/outlineRenderer';   // side effect: renderOverlay (wound flashes)
 import { flat , makeDecal } from './ps1';
@@ -120,55 +119,12 @@ export function modelUrl(look: CharacterLook, costume: number): string | undefin
 
 /** Player 2's colours in a mirror match: the same model under a cool tint. */
 const alts = new WeakMap<StandardMaterial, StandardMaterial>();
-/**
- * Player 2's costume in a mirror match. A tint vanished in the black-and-white looks, so the atlas
- * is recoloured instead: plain (unsaturated) cloth flips light <-> dark with an indigo cast, so the
- * white kimono goes dark and the dark hakama light; skin and strong colours (red accents) stay.
- */
-const altTextures = new Map<string, Promise<string>>();
-function altAtlas(url: string): Promise<string> {
-  let p = altTextures.get(url);
-  if (!p) {
-    p = new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => {
-        const c = document.createElement('canvas');
-        c.width = img.width; c.height = img.height;
-        const g = c.getContext('2d')!;
-        g.drawImage(img, 0, 0);
-        const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
-        for (let i = 0; i < px.length; i += 4) {
-          const r = px[i]! / 255, gr = px[i + 1]! / 255, b = px[i + 2]! / 255;
-          const mx = Math.max(r, gr, b), mn = Math.min(r, gr, b);
-          if (mx > 0 && (mx - mn) / mx > 0.28) continue;          // skin, red, gold: keep
-          const l = 0.3 * r + 0.59 * gr + 0.11 * b;
-          const v = 0.1 + (1 - l) * 0.62;                          // white -> 0.1, black -> 0.72
-          px[i] = Math.round(v * 0.78 * 255); px[i + 1] = Math.round(v * 0.84 * 255); px[i + 2] = Math.round(Math.min(1, v * 1.12) * 255);
-        }
-        g.putImageData(d, 0, 0);
-        resolve(c.toDataURL());
-      };
-      img.onerror = reject;
-      img.src = url;
-    });
-    altTextures.set(url, p);
-  }
-  return p;
-}
 function altMaterial(base: StandardMaterial): StandardMaterial {
   let m = alts.get(base);
   if (!m) {
-    const mat = base.clone(`${base.name}-alt`);
-    const tex = base.diffuseTexture as Texture | null;
-    if (tex?.url && typeof document !== 'undefined') {
-      void altAtlas(tex.url).then((data) => {
-        const t = new Texture(data, mat.getScene(), true, false, Texture.NEAREST_SAMPLINGMODE);
-        t.level = tex.level; t.hasAlpha = tex.hasAlpha;
-        mat.diffuseTexture = t;
-      }).catch(() => { mat.diffuseColor = new Color3(0.62, 0.72, 1.0); });
-    } else mat.diffuseColor = new Color3(0.62, 0.72, 1.0);   // primitive looks: the old tint
-    alts.set(base, mat);
-    m = mat;
+    m = base.clone(`${base.name}-alt`);
+    m.diffuseColor = new Color3(0.62, 0.72, 1.0);
+    alts.set(base, m);
   }
   return m;
 }
@@ -229,7 +185,7 @@ export class Puppet {
       const mat = alt ? altMaterial(tpl.material) : tpl.material;
       // The head has its own, brighter material (models.ts); with a face spec each fighter gets a
       // private copy whose texture the expressions are painted into.
-      let headMat = tpl.headMaterial;   // the face and hair stay as painted (the costume carries the difference)
+      let headMat = alt ? altMaterial(tpl.headMaterial) : tpl.headMaterial;
       const faceSpec = look.faces?.[ci];
       if (faceSpec && url) {
         const own = headMat.clone(`${headMat.name}-face`);
