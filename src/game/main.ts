@@ -1565,8 +1565,10 @@ engine.runRenderLoop(() => {
 const CONTROLS = `Keyboard P1  A/D move (double-tap forward: sprint · double-tap back: back-step) · W/S stance (S at low = crouch)
              IJKL = the pad's buttons:  I vertical cut (△) · J horizontal cut (□) · L sidestep (○) · K jump (✕)
              Space catch (L1) · Space + forward: shove
+             Hold a cut: charge it (the blade glints when full; wins clashes, breaks catches)
 Keyboard P2  ←/→ move · ↑/↓ stance · , horizontal cut · ; vertical cut · . sidestep · / jump · RShift catch
 Gamepad     stick/d-pad move+stance · □/X horizontal cut · △/Y vertical cut · ○/B or R1 sidestep · ✕/A jump · L1 catch (+ forward: shove) · Start: pause
+Kill replay R or Share/Select after a kill · Training room: 1 dummy behaviour · 2 its stance · 3 its cut
 Menus       ↑↓ choose · ←→ change · Enter/K/✕ confirm · Esc/L/○ back
 Anytime     H hitboxes · P PS1 filter · C CRT · \\ pause · . (while paused) step one frame`;
 const menuCtx: MenuCtx = {
