@@ -452,6 +452,48 @@ function drawDrops(m: Match | null): void {
   });
 }
 
+/**
+ * Stance markers over each fighter's head (上 中 下, the current one lit), where you're looking when
+ * you read your opponent. While a stance change is under way the target blinks and an arrow shows
+ * the direction. Hidden for the opponent when Options > Enemy stance is off.
+ */
+const STANCE_COLORS = ['#d8a24a', '#6fa0ff'];
+const stanceEls: HTMLDivElement[] = [];
+function drawStanceMarkers(m: Match | null): void {
+  const show = !!m && mode !== 'demo' && !menuOpen && (m.phase === 'fight' || m.phase === 'intro');
+  const view = m ? hudView(m) : null;
+  const cv = engine.getRenderingCanvas()!;
+  (m?.world.fighters ?? []).forEach((f, i) => {
+    let el = stanceEls[i];
+    if (!el) {
+      el = document.createElement('div');
+      Object.assign(el.style, { position: 'fixed', zIndex: '5', pointerEvents: 'none', transform: 'translate(-50%, -100%)',
+        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', font: 'bold 15px/1 serif' });
+      document.body.appendChild(el); stanceEls[i] = el;
+    }
+    const mine = !view || view.players.some((p) => p.index === i);
+    const v = views[i];
+    if (!show || !v || f.state.t === 'dead' || (!mine && !hudOpts.foeStance && mode !== 'botbot')) { el.style.display = 'none'; return; }
+    const c = STANCE_COLORS[i] ?? '#d8a24a';
+    const changing = f.stanceT > 0 && f.stanceFrom !== f.stance;
+    const blink = Math.floor(performance.now() / 70) % 2 === 0;
+    const order = ['high', 'mid', 'low'] as const, k = { high: '上', mid: '中', low: '下' } as const;
+    const arrow = changing ? (order.indexOf(f.stance) < order.indexOf(f.stanceFrom) ? '▲' : '▼') : '';
+    const html = order.map((s) => {
+      const on = s === f.stance;
+      const bg = on ? (changing && !blink ? 'transparent' : c) : 'rgba(10,8,6,0.55)';
+      const col = on ? (changing && !blink ? c : '#111') : '#8a8273';
+      return `<i style="font-style:normal;width:22px;padding:3px 0;text-align:center;border-radius:3px;background:${bg};color:${col};${on ? `box-shadow:0 0 6px ${c}` : ''}">${k[s]}</i>`;
+    }).join('') + (f.crouching ? `<b style="color:${c};font-size:11px">伏</b>` : '') + (arrow ? `<b style="color:${c};font-size:10px;position:absolute;right:-13px;top:50%;transform:translateY(-50%)">${arrow}</b>` : '');
+    if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; el.style.position = 'fixed'; }
+    const head = v.puppet.bones.head.getAbsolutePosition();
+    const s = Vector3.Project(head.add(new Vector3(0, 0.3, 0)), Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(cv.clientWidth, cv.clientHeight));
+    if (!Number.isFinite(s.x)) return;
+    el.style.display = 'flex'; el.style.left = `${s.x}px`; el.style.top = `${s.y}px`;
+  });
+  for (let k = m?.world.fighters.length ?? 0; k < stanceEls.length; k++) stanceEls[k]!.style.display = 'none';
+}
+
 /** "PICK UP [button]" floating over dropped weapons near a disarmed local player (Metal Slug style). */
 const pickLabels: HTMLDivElement[] = [];
 function drawPickLabels(m: Match | null): void {
@@ -981,6 +1023,7 @@ engine.runRenderLoop(() => {
   }
   drawDrops(m);
   drawPickLabels(m);
+  drawStanceMarkers(m);
   if (m?.phase === 'intro' && flyers.length) clearFlyers();     // new round: tidy the floor
   updateFlyers(dt * (m?.timeScale ?? 1));
   hideOccluders();

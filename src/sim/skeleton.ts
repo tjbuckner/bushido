@@ -92,7 +92,12 @@ function reachDrop(p: Pose): number {
 /** The fighter's pose this tick, from its state. */
 export function poseOf(f: Fighter): Pose {
   const s = f.state;
-  const base = guardPose(f.weapon, f.stance, f.crouching);
+  let base = guardPose(f.weapon, f.stance, f.crouching);
+  if (f.stanceT > 0 && f.stanceFrom !== f.stance) {
+    // Changing stance: the guard moves from the old stance to the new one over rules.stanceFrames.
+    const from = guardPose(f.weapon, f.stanceFrom, f.crouching), u = 1 - f.stanceT / Math.max(1, f.stanceDur);
+    base = blendPose(from, base, ease(Math.max(0, Math.min(1, u))));
+  }
   let p: Pose = base;
 
   if (s.t === 'attack') {
@@ -166,6 +171,16 @@ export function poseOf(f: Fighter): Pose {
     p = { ...p, footL: add(p.footL, v3(0, 0.25, 0.1)), footR: add(p.footR, v3(0, 0.3, 0.05)) };
   }
   return p;
+}
+
+function blendPose(a: Pose, b: Pose, u: number): Pose {
+  const L = (x: Vec3, y: Vec3) => lerp(x, y, u);
+  return {
+    ...b,
+    handR: L(a.handR, b.handR), dir: norm(L(a.dir, b.dir)), hips: L(a.hips, b.hips),
+    footL: L(a.footL, b.footL), footR: L(a.footR, b.footR), lean: a.lean + (b.lean - a.lean) * u,
+    handL: a.handL && b.handL ? L(a.handL, b.handL) : b.handL,
+  };
 }
 
 /** Rotation about y toward +x by the angle whose tangent is k: forward and right unit vectors. */

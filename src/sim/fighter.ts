@@ -31,6 +31,9 @@ export interface Fighter {
   vy: number;                          // vertical velocity, m/s
   facing: 1 | -1;                      // +1 = facing +x (screen right)
   stance: Stance;
+  stanceFrom: Stance;                  // the stance being left while stanceT > 0
+  stanceDur: number;                   // length of the current stance change, frames
+  stanceT: number;                     // frames of stance change left (rules.stanceFrames); can't attack or catch until 0
   crouching: boolean;
   state: FState;
   wounds: Record<Zone, number>;
@@ -49,7 +52,7 @@ export function createFighter(id: number, team: number, weapon: WeaponDef, x: nu
   const wounds = {} as Record<Zone, number>;
   for (const zone of ZONES) wounds[zone] = 0;
   return {
-    id, team, weapon, sword: weapon, pos: v3(x, 0, 0), vy: 0, facing, stance: 'mid', crouching: false,
+    id, team, weapon, sword: weapon, pos: v3(x, 0, 0), vy: 0, facing, stance: 'mid', stanceFrom: 'mid', stanceDur: 0, stanceT: 0, crouching: false,
     state: { t: 'idle' }, wounds, disarmed: false, hitstop: 0, push: 0, sprint: false, lastFwd: -999, buffer: null,
     prev: NO_INTENT, lastBlade: null, lastClashBlade: null,
   };
@@ -86,19 +89,21 @@ const up = (i: Intent) => i.moveY > 0.5;
 const down = (i: Intent) => i.moveY < -0.5;
 
 /** Up raises stance (or stands up from a crouch); down lowers it, and down at low crouches. */
-function changeStance(f: Fighter, dir: 1 | -1): void {
-  const idx = STANCES.indexOf(f.stance);
+function changeStance(f: Fighter, dir: 1 | -1, frames: number): void {
+  const idx = STANCES.indexOf(f.stance), before = f.stance;
   if (dir > 0) {
     if (f.crouching) f.crouching = false;
     else f.stance = STANCES[Math.min(idx + 1, STANCES.length - 1)]!;
   } else if (idx === 0) f.crouching = true;
   else f.stance = STANCES[idx - 1]!;
+  if (f.stance !== before && frames > 0) { f.stanceFrom = before; f.stanceT = frames; f.stanceDur = frames; }
 }
 
 /** Try to perform a buffered action. Returns true if it happened (and the buffer is spent). */
 function tryAction(f: Fighter, a: Action, tick: number): boolean {
   switch (a) {
     case 'normal': case 'reverse':
+      if (f.stanceT > 0) return false;                    // still changing stance (buffered meanwhile)
       return startAttack(f, a, tick);
     case 'dodge':
       if (!grounded(f)) return false;
@@ -106,7 +111,7 @@ function tryAction(f: Fighter, a: Action, tick: number): boolean {
       f.state = { t: 'dodge', frame: 0 };
       return true;
     case 'catch':
-      if (!grounded(f) || f.disarmed) return false;      // bare hands can't catch a blade (pick-ups: world.ts)
+      if (!grounded(f) || f.disarmed || f.stanceT > 0) return false;   // bare hands can't catch a blade (pick-ups: world.ts)
       f.crouching = false;
       f.state = { t: 'catch', frame: 0, stance: f.stance };
       return true;
@@ -148,12 +153,13 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
     if (f.push < 0.002 && f.push > -0.002) f.push = 0;
   }
   const s = f.state;
-  if (s.t !== 'idle') f.sprint = false;
+  if (s.t !== 'idle') { f.sprint = false; f.stanceT = 0; }
 
   switch (s.t) {
     case 'idle': {
-      if (up(intent) && !up(prev)) changeStance(f, 1);
-      if (down(intent) && !down(prev)) changeStance(f, -1);
+      if (f.stanceT > 0) f.stanceT--;
+      if (up(intent) && !up(prev)) changeStance(f, 1, rules?.stanceFrames ?? 0);
+      if (down(intent) && !down(prev)) changeStance(f, -1, rules?.stanceFrames ?? 0);
 
       const dx = foe ? foe.pos.x - f.pos.x : 0;
       const engaged = foe !== null && Math.abs(dx) <= ENGAGE_RANGE;
@@ -216,5 +222,5 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
     if (f.pos.y <= 0) { f.pos.y = 0; f.vy = 0; }
   }
 
-  if (f.buffer && --f.buffer.ttl <= 0) f.buffer = null;
+  if (f.buffer && f.stanceT <= 0 && --f.buffer.ttl <= 0) f.buffer = null;   // a press made mid-change waits for it
 }

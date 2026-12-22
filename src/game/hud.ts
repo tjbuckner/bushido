@@ -1,4 +1,4 @@
-import { PROMPTS_CSS, promptsHtml, stanceHtml, type PromptPlayer } from './prompts';
+import { PROMPTS_CSS, promptsHtml, type PromptPlayer } from './prompts';
 import { HUMAN_BODY } from '../sim/body';
 import type { Fighter } from '../sim/fighter';
 import type { Zone } from '../sim/types';
@@ -155,7 +155,7 @@ export class Hud {
           <div class="pips">${pips}</div>
           ${f.disarmed ? '<div class="status">DISARMED</div>' : ''}
         </div>
-        ${doll(f)}${!view || view.foeStance || view.players.some((p) => p.index === i) ? stanceHtml(f, P_COLORS[i] ?? '#d8a24a') : ''}`;
+        ${doll(f)}`;
       if (this.cards[i]!.dataset.html !== html) { this.cards[i]!.innerHTML = html; this.cards[i]!.dataset.html = html; }
     });
 
