@@ -376,7 +376,9 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
       blades.push({ m, x, phase: Math.random() * 6 });
     }
   };
-  band(0.45, 4, 900, 0.5, 1.1);           // behind the fighters
+  band(0.45, 4, 1500, 0.5, 1.1);          // behind the fighters
+  band(4, 12, 1300, 0.8, 1.6);            // the far slope: taller, into the haze
+  band(-0.45, 0.45, 260, 0.08, 0.22);     // short tufts on the fighting line (never hide feet)
   band(-1.3, -0.45, 380, 0.45, 0.75);     // in front: tall enough to hide a crouch or a low stance
   let t = 0, windNow = 0;
   return {
