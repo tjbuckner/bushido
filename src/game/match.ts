@@ -77,6 +77,7 @@ export interface MatchSnapshot {
   world: World; phase: Phase; phaseTick: number; round: number; roundSeq: number; roundTicks: number; lastResult: string;
   wins: number[]; log: RoundLog[]; fatalZone: string;
   tug: { screen: number; seq: number; respawnIn: number[]; slow: number; hold: number; winner: number };
+  up: number[];
   tally: { hits: Partial<Record<Zone, number>>; clashes: number; perfects: number; blocks: number; evades: number; catches: number; shoves: number; throws: number; throwKills: number; deflects: number; flicks: number; disarms: number };
 }
 
@@ -98,11 +99,24 @@ export class Match {
   /** Tug of war state. screen: 0 = middle, + toward side 0's end. seq counts screen changes (the
    *  renderer wipes on change). respawnIn: ticks until a downed fighter returns, -1 = up. */
   tug = { screen: 0, seq: 0, respawnIn: [-1, -1], slow: 0, hold: 0, winner: -1 };
+  /** Relay (teamSize > 1): which member of each team is fighting (0-based). Teammates share the
+   *  side's controller and pass it on: in tug of war the next member takes over each time the
+   *  side is cut down; in a duel the team that lost the round sends in its next member. */
+  up = [0, 0];
 
   constructor(readonly sides: [Side, Side], readonly firstTo = 5, private seed = 1, readonly rules: Ruleset = DEFAULT_RULES,
-    readonly structure: Structure = 'duel', readonly stage = 'dojo') {
+    readonly structure: Structure = 'duel', readonly stage = 'dojo', readonly teamSize = 1) {
     this.nextRound();
   }
+
+  /** Who is fighting for side i right now: the side's name, plus the member number in a relay. */
+  memberName(i: number, member = this.up[i] ?? 0): string {
+    const n = this.sides[i]?.name ?? '?';
+    return this.teamSize > 1 ? `${n}·${member + 1}` : n;
+  }
+  /** The next member up for side i (relay only). */
+  nextUp(i: number): number { return ((this.up[i] ?? 0) + 1) % this.teamSize; }
+  private passOn(i: number): void { if (this.teamSize > 1) this.up[i] = this.nextUp(i); }
 
   /** Side index that has right of way in tug of war, -1 if nobody. */
   get runner(): number { return this.world.tug?.runner ?? -1; }
@@ -196,9 +210,9 @@ export class Match {
       const dead = w.fighters.map((f) => f.state.t === 'dead');
       let killer = -1;
       if (dead[0] && !dead[1]) killer = 1; else if (dead[1] && !dead[0]) killer = 0;
-      fresh.forEach((d, i) => { if (d) t.respawnIn[i] = TUG.respawn; });
+      fresh.forEach((d, i) => { if (d) { t.respawnIn[i] = TUG.respawn; this.passOn(i); } });
       if (killer >= 0) { this.sides[killer]!.wins++; w.tug = { runner: killer }; }
-      this.lastResult = killer < 0 ? 'DOUBLE KILL' : `${this.sides[killer]!.name} cuts down ${this.sides[1 - killer]!.name}`;
+      this.lastResult = killer < 0 ? 'DOUBLE KILL' : `${this.memberName(killer)} cuts down ${this.memberName(1 - killer, (this.up[1 - killer]! + this.teamSize - 1) % this.teamSize)}`;
       this.tally.disarms = w.fighters.filter((f) => f.disarmed).length;
       this.log.push({ round: this.log.length + 1, winner: killer, ticks: this.roundTicks, how: killer < 0 ? 'trade' : this.fatalZone || '?', ...this.tally });
       this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, throws: 0, throwKills: 0, deflects: 0, flicks: 0, disarms: 0 };
@@ -256,7 +270,10 @@ export class Match {
     if (winner >= 0) this.sides[winner]!.wins++;
     const zone = this.fatalZone || '?';
     this.fatalZone = '';
-    this.lastResult = winner < 0 ? 'DOUBLE KILL' : zone === 'ringout' ? `${this.sides[winner]!.name} throws ${this.sides[1 - winner]!.name} off the bridge` : `${this.sides[winner]!.name} cuts down ${this.sides[1 - winner]!.name}`;
+    const wn = winner >= 0 ? this.memberName(winner) : '', ln = winner >= 0 ? this.memberName(1 - winner) : '';
+    this.lastResult = winner < 0 ? 'DOUBLE KILL' : zone === 'ringout' ? `${wn} throws ${ln} off the bridge` : `${wn} cuts down ${ln}`;
+    // Relay: the beaten team sends in its next member (a double kill rotates both).
+    dead.forEach((d, i) => { if (d) this.passOn(i); });
     this.tally.disarms = w.fighters.filter((f) => f.disarmed).length;
     this.log.push({ round: this.round, winner, ticks: this.roundTicks, how: winner < 0 ? 'trade' : zone, ...this.tally });
     this.phase = 'outcome';
@@ -278,6 +295,7 @@ export class Match {
       log: [...this.log], fatalZone: this.fatalZone,   // entries are never mutated, so sharing them is safe
       tally: { ...this.tally, hits: { ...this.tally.hits } },
       tug: { ...this.tug, respawnIn: [...this.tug.respawnIn] },
+      up: [...this.up],
     };
   }
 
@@ -290,10 +308,12 @@ export class Match {
     this.fatalZone = s.fatalZone;
     this.tally = { ...s.tally, hits: { ...s.tally.hits } };
     this.tug = { ...s.tug, respawnIn: [...s.tug.respawnIn] };
+    this.up = [...s.up];
   }
 
   rematch(): void {
     for (const s of this.sides) s.wins = 0;
+    this.up = [0, 0];
     this.round = 0;
     this.seed++;
     this.nextRound();

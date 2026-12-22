@@ -17,7 +17,7 @@ export const newRoomCode = () => Array.from({ length: 4 }, () => ALPHABET[Math.f
 export const normalizeCode = (s: string) => s.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 const peerId = (code: string) => `chanbara-clash-room-${code}`;
 
-export interface StartSettings { seed: number; stage: string; rules: Ruleset; costumes: [number, number]; firstTo: number; structure?: Structure }
+export interface StartSettings { seed: number; stage: string; rules: Ruleset; costumes: [number, number]; firstTo: number; structure?: Structure; teamSize?: number }
 
 export type Wire =
   | { k: 'net'; m: NetMsg }

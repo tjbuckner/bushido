@@ -21,6 +21,8 @@ export type OnlineView =
 
 export interface MenuSettings {
   botLevel: number; blind: boolean; stage: string; structure: Structure; rules: Ruleset;
+  /** Relay: players per team, sharing the side's controller (1 = normal 1v1). */
+  teamSize: number;
   picks: { p1: number; p2: number; alt1: boolean; alt2: boolean };   // indices into ctx.playable
 }
 
@@ -98,6 +100,11 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
     sub: S.structure === 'tug' ? 'A kill gives you right of way: run for your end of the map.' : 'Bushido Blade rules: one clean cut ends the round.',
     change: () => { S.structure = S.structure === 'tug' ? 'duel' : 'tug'; },
   });
+  const teamItem = (): Item => ({
+    label: 'Players per side', value: () => (S.teamSize > 1 ? `${S.teamSize} · relay` : '1'),
+    sub: 'Relay for bigger groups: teammates share the controller and pass it on. Tug: each time your side is cut down. Duel: when your side loses a round.',
+    change: (d: number) => { S.teamSize = Math.max(1, Math.min(4, S.teamSize + (d < 0 ? -1 : 1))); },
+  });
   const stageItem = (): Item => ({
     label: 'Stage', value: () => ctx.stages.find((s) => s.id === S.stage)?.name ?? S.stage,
     change: (d) => { S.stage = cycle(ctx.stages.map((s) => s.id), S.stage, d); },
@@ -136,7 +143,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
     {
       id: 'setup', jp: '仕度', title: 'MATCH SETUP', overlay: true,
       items: () => [
-        matchItem(), stageItem(),
+        matchItem(), teamItem(), stageItem(),
         ...(pending === 'cpu' ? [
           { label: 'CPU level', value: () => String(S.botLevel), change: (d: 1 | -1) => { S.botLevel = Math.max(1, Math.min(9, S.botLevel + d)); } },
           { label: 'Blind prototype', value: () => (S.blind ? 'On' : 'Off'), sub: 'You only see your opponent when they make a sound.', change: () => { S.blind = !S.blind; } },
@@ -249,7 +256,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       items: () => {
         const v = ctx.online.view(), host = ctx.online.slot() === 0;
         const its: Item[] = [];
-        if ((v.s === 'hosting' || v.s === 'lobby') && host) its.push(matchItem(), stageItem());
+        if ((v.s === 'hosting' || v.s === 'lobby') && host) its.push(matchItem(), teamItem(), stageItem());
         if (v.s === 'lobby' && host) its.push({ label: 'START MATCH', act: () => ctx.online.start() });
         if (v.s === 'hosting' || v.s === 'lobby') its.push({ label: 'Copy invite link', sub: ctx.online.invite(), act: () => { void navigator.clipboard?.writeText(ctx.online.invite()); } });
         its.push({ label: 'LEAVE', act: () => { ctx.online.leave(); screens.reset('title', 'main', 'online'); } });

@@ -151,7 +151,7 @@ export class Hud {
       const html = `
         <div class="frame" style="--pc:${pc}">
           <div class="portrait" style="background-image:url(${import.meta.env.BASE_URL}mockups/portraits/${s.look.id}.png)"></div>
-          <div class="seal pxfont">${s.name}</div>
+          <div class="seal pxfont">${m.memberName(i)}</div>
         </div>
         <div class="meta">
           ${jp ? `<div class="jpname">${jp}</div>` : ''}
@@ -159,6 +159,7 @@ export class Hud {
           <div class="pips">${pips}</div>
           ${m.world.rules.hpMode ? `<div class="hpbar"><i style="width:${Math.max(0, f.hp)}%"></i><b>${Math.max(0, Math.ceil(f.hp))}</b></div>` : ''}
           ${f.disarmed ? '<div class="status pxfont">DISARMED</div>' : ''}
+          ${m.teamSize > 1 ? (f.state.t === 'dead' ? `<div class="relay pass pxfont">PASS THE PAD ▸ ${m.memberName(i)}</div>` : `<div class="relay pxfont">${Array.from({ length: m.teamSize }, (_, k) => `<i class="${k === m.up[i] ? 'on' : ''}">${k + 1}</i>`).join('')} NEXT ▸ ${m.memberName(i, m.nextUp(i))}</div>`) : ''}
         </div>
         ${doll(f)}`;
       if (this.cards[i]!.dataset.html !== html) { this.cards[i]!.innerHTML = html; this.cards[i]!.dataset.html = html; }

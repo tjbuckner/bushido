@@ -52,4 +52,36 @@ check('rematch resets the score', m.sides.every((s) => s.wins === 0) && m.round 
   check('tug: snapshot/restore keeps the tug state', a.t.phase === 'over' && a.t.tug.winner === b.t.tug.winner);
 }
 
+// Relay (teamSize > 1): teammates take turns.
+{
+  // Duel: the side that loses a round sends in its next member; the winner stays.
+  const d = new Match([side('A', 9, 0), side('B', 3, 1)], 3, 7, undefined, 'duel', 'dojo', 3);
+  let rotations = 0, wrongRotation = 0, prevUp = [...d.up], prevLog = 0;
+  for (let t = 0; t < 60 * 60 * 5 && d.phase !== 'over'; t++) {
+    d.step([]);
+    if (d.log.length > prevLog) {
+      const r = d.log[d.log.length - 1]!;
+      [0, 1].forEach((i) => {
+        const moved = d.up[i] !== prevUp[i];
+        if (moved) rotations++;
+        if (moved !== (r.winner !== i)) wrongRotation++;      // losers (and both, in a trade) pass it on
+      });
+      prevUp = [...d.up]; prevLog = d.log.length;
+    }
+  }
+  check('relay duel: losers pass the pad, winners stay on', rotations > 0 && wrongRotation === 0);
+  check('relay duel: the member number cycles 1..3', d.up.every((u) => u >= 0 && u < 3) && d.memberName(0).startsWith('A·'));
+  // Tug: each death passes it on; snapshot/restore keeps who's up.
+  const t2 = new Match([side('A', 7, 0), side('B', 7, 1)], 99, 5, undefined, 'tug', 'dojo', 2);
+  let deaths = 0;
+  for (let k = 0; k < 60 * 60 * 3 && t2.phase !== 'over'; k++) { const before = t2.log.length; t2.step([]); deaths += t2.log.length - before; }
+  const kills = t2.log.filter((r) => r.winner >= 0);
+  const expected = [0, 1].map((i) => t2.log.reduce((n, r) => n + (r.winner !== i ? 1 : 0), 0) % 2);
+  check('relay tug: every death hands over to the next member', deaths > 0 && kills.length > 0 && t2.up.every((u, i) => u === expected[i]));
+  const snap = t2.snapshot(); const up = [...t2.up];
+  t2.up = [1 - up[0]!, 1 - up[1]!];
+  t2.restore(snap);
+  check('relay: snapshot/restore keeps who is up', t2.up[0] === up[0] && t2.up[1] === up[1]);
+}
+
 if (failures) { console.error(`\n${failures} check(s) failed`); process.exit(1); }

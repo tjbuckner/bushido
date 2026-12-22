@@ -88,6 +88,11 @@
         text-shadow: 2px 2px 0 #000, -1px -1px 0 #000; animation: dmgpop .95s steps(12) forwards; }
       .dmg-pop.big { font-size: 34px; color: #ffe14a; }
       @keyframes dmgpop { 0% { opacity: 1; translate: -50% -50%; scale: 1.5; } 20% { scale: 1; } 100% { opacity: 0; translate: -50% -230%; } }
+      /* Relay: who's fighting, who's next, and the hand-over prompt. */
+      .relay { margin-top: 4px; font: 11px 'DotGothic16', monospace; color: #f4efe4; letter-spacing: .05em; text-shadow: 1px 1px 0 #000; }
+      .relay i { font-style: normal; display: inline-block; width: 13px; text-align: center; margin-right: 2px; background: rgba(10,8,8,.6); color: #8a8273; }
+      .relay i.on { background: #d0101a; color: #fff; }
+      .relay.pass { color: #ffe14a; animation: replayblink .5s steps(2) infinite; }
       .status { color: #d0101a; font: 13px 'Dela Gothic One', sans-serif; letter-spacing: 0.1em; margin-top: 3px; }
       .doll { width: 26px; height: 39px; }
       .banner { position: absolute; left: 0; right: 0; top: 30%; text-align: center; transition: opacity 120ms; }
