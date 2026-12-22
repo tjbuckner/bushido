@@ -1,5 +1,5 @@
 // Open a page in headless Chrome and print its console output (dev helper).
-//   npx tsx scripts/console.ts <url> [seconds] [screenshot.png]
+//   npx tsx scripts/console.ts <url> [seconds] [screenshot.png] [width] [height]
 import puppeteer from 'puppeteer-core';
 
 const url = process.argv[2]!;
@@ -10,7 +10,7 @@ const b = await puppeteer.launch({
   headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 const p = await b.newPage();
-await p.setViewport({ width: 1100, height: 620 });
+await p.setViewport({ width: Number(process.argv[5] ?? 1100), height: Number(process.argv[6] ?? 620) });
 p.on('console', (m) => console.log(m.text()));
 p.on('pageerror', (e) => console.log('PAGE ERROR', (e as Error).message, process.env.STACK ? '\n' + (e as Error).stack : ''));
 await p.goto(url);

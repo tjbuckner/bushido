@@ -1,8 +1,5 @@
 import { CRT_PRESETS, DEFAULT_PRESET, type CrtScreen } from '../render/crt';
-/** Japanese names for the select-screen plates. */
-const JP_NAMES: Record<string, string> = {
-  musashi: '宮本武蔵', exile: 'ジ・エグザイル', snow: 'スノー・アヴェンジャー', warlord: 'フォグ・ウォーロード', outlaw: 'アウトロー',
-};
+import { JP_NAMES } from './names';
 import { LOOKS, type LookId } from '../render/ps1';
 import type { CharacterLook } from '../render/puppet';
 import type { Ruleset } from '../sim/rules';

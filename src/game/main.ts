@@ -294,6 +294,65 @@ document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="
   <feMerge><feMergeNode in="grey"/><feMergeNode in="red"/></feMerge>
 </filter></svg>
 <style>html.mono #menu, html.mono .hud, html.mono .killcall, html.mono .ui-float, html.mono #debug { filter: url(#keep-red); }</style>`);
+
+/**
+ * With the PS1 filter on, the UI is pixelated at the same pixel size as the 3D view (screen height /
+ * PS1.lines), so text and menus don't look sharper than the game: average each block (thin strokes
+ * become grey blocks instead of vanishing), keep one sample per block, then grow it to fill the block.
+ * The debug bar stays crisp (a dev tool).
+ */
+document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="pixelate" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+  <feConvolveMatrix id="pixelate-avg" order="3" kernelMatrix="1 1 1 1 1 1 1 1 1" divisor="9" edgeMode="none" preserveAlpha="false" result="avg"/>
+  <feFlood id="pixelate-dot" x="1" y="1" width="1" height="1" flood-color="#fff"/>
+  <feComposite id="pixelate-tile" width="3" height="3"/>
+  <feTile result="grid"/>
+  <feComposite in="avg" in2="grid" operator="in"/>
+  <feMorphology id="pixelate-grow" operator="dilate" radius="1"/>
+</filter>
+<filter id="pixelate-hi" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+  <feConvolveMatrix id="pixelate-hi-avg" order="3" kernelMatrix="1 1 1 1 1 1 1 1 1" divisor="9" edgeMode="none" preserveAlpha="false" result="avg"/>
+  <feFlood id="pixelate-hi-dot" x="1" y="1" width="1" height="1" flood-color="#fff"/>
+  <feComposite id="pixelate-hi-tile" width="3" height="3"/>
+  <feTile result="grid"/>
+  <feComposite in="avg" in2="grid" operator="in"/>
+  <feMorphology id="pixelate-hi-grow" operator="dilate" radius="1"/>
+</filter></svg>
+<style>
+  /* Pictures and big lettering go through the block filter; small text uses the pixel font instead (.pxfont). */
+  html.ps1 #menu, html.ps1 .killcall, html.ps1 .hud .portrait, html.ps1 .hud .pips, html.ps1 .hud .doll,
+  html.ps1 .hud .banner, html.ps1 .hud .callouts, html.ps1 .hud .tug { filter: url(#pixelate); }
+  /* Lettering drawn as text (the kanji name) sits on the finer 480-line text grid. */
+  html.ps1.uihi .hud .jpname { filter: url(#pixelate-hi); }
+</style>`);
+let uiPixel = 0;
+/** Keep the UI's pixel size in step with the 3D view's (call every frame; it only touches the DOM on change). */
+let uiZoom = 0;
+function syncUiPixels(): void {
+  const z = Math.min(2.2, Math.max(0.8, Math.round(((engine.getRenderingCanvas()?.clientHeight ?? 640) / 640) * 20) / 20));
+  if (z !== uiZoom) { uiZoom = z; document.documentElement.style.setProperty('--uiz', String(z)); }
+  const on = PS1.enabled;
+  document.documentElement.classList.toggle('ps1', on);
+  if (!on) return;
+  const n = Math.max(2, Math.round((engine.getRenderingCanvas()?.clientHeight ?? 720) / PS1.lines));
+  // Text grid: the PS1's 480-line hi-res mode (what many games used for text and menus), half the 3D's block.
+  const h = engine.getRenderingCanvas()?.clientHeight ?? 720;
+  document.documentElement.style.setProperty('--px', Math.max(1, Math.round((h / (PS1.lines * 2)) * 4) / 4) + 'px');
+  if (n === uiPixel) return;
+  uiPixel = n;
+  const hi = Math.round(h / (PS1.lines * 2));
+  document.documentElement.classList.toggle('uihi', hi >= 2);
+  setBlock('pixelate', n);
+  if (hi >= 2) setBlock('pixelate-hi', hi);
+}
+/** Sets an SVG pixelate filter's block size to n screen pixels. */
+function setBlock(id: string, n: number): void {
+  const r = Math.ceil((n - 1) / 2);
+  const set = (part: string, attrs: Record<string, string | number>) => { const el = document.getElementById(`${id}-${part}`); for (const [k, v] of Object.entries(attrs)) el?.setAttribute(k, String(v)); };
+  set('avg', { order: n, kernelMatrix: Array(n * n).fill(1).join(' '), divisor: n * n });
+  set('dot', { x: r, y: r });
+  set('tile', { width: n, height: n });
+  set('grow', { radius: r });
+}
 function applyMono(): void {
   const cv = engine.getRenderingCanvas();
   Object.assign(LOOK, LOOKS[hudOpts.look]);
@@ -904,6 +963,7 @@ function hudView(m: Match): HudView {
 
 let lastCount = 99;
 engine.runRenderLoop(() => {
+  syncUiPixels();
   const dt = Math.min(engine.getDeltaTime() / 1000, 0.25);
   renderFrame++;
   const pads = scanPads();

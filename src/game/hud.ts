@@ -1,5 +1,6 @@
 import { PROMPTS_CSS, promptsHtml, type PromptPlayer } from './prompts';
 import { playerColors } from '../render/ps1';
+import { JP_NAMES } from './names';
 import { HUMAN_BODY } from '../sim/body';
 import type { Fighter } from '../sim/fighter';
 import type { Zone } from '../sim/types';
@@ -142,16 +143,21 @@ export class Hud {
       const pips = m.structure === 'tug' ? `<span>${s.wins} kills</span>`
         : m.firstTo > 9
         ? `<span>${s.wins} wins</span>`                       // endless (bot vs bot) matches
-        : Array.from({ length: m.firstTo }, (_, k) => `<span class="pip${k < s.wins ? ' on' : ''}"></span>`).join('');
+        : Array.from({ length: m.firstTo }, (_, k) => `<span class="pip${k < s.wins ? ' on' : ''}">${k < s.wins ? '勝' : ''}</span>`).join('');
       const costume = s.look.costumes[0]!;
       const accent = s.costume > 0 ? '#4a5a7a' : Object.values(costume.colors)[0] ?? '#888';
+      const pc = playerColors()[i] ?? accent;
+      const jp = JP_NAMES[s.look.id] ?? '';
       const html = `
-        <div class="portrait" style="background-color:#120f0e;background-image:url(${import.meta.env.BASE_URL}mockups/portraits/${s.look.id}.png);border-color:${playerColors()[i] ?? accent}"></div>
+        <div class="frame" style="--pc:${pc}">
+          <div class="portrait" style="background-image:url(${import.meta.env.BASE_URL}mockups/portraits/${s.look.id}.png)"></div>
+          <div class="seal pxfont">${s.name}</div>
+        </div>
         <div class="meta">
-          <div class="pname">${s.name}</div>
-          <div class="cname">${s.look.name.replace(/^The /, '')} · ${costume.name}${s.costume > 0 ? ' (alt)' : ''}</div>
+          ${jp ? `<div class="jpname">${jp}</div>` : ''}
+          <div class="enname pxfont">${s.look.name.replace(/^The /, '').toUpperCase()}${s.costume > 0 ? ' <i>ALT</i>' : ''}</div>
           <div class="pips">${pips}</div>
-          ${f.disarmed ? '<div class="status">DISARMED</div>' : ''}
+          ${f.disarmed ? '<div class="status pxfont">DISARMED</div>' : ''}
         </div>
         ${doll(f)}`;
       if (this.cards[i]!.dataset.html !== html) { this.cards[i]!.innerHTML = html; this.cards[i]!.dataset.html = html; }
