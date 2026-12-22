@@ -15,6 +15,7 @@ import { downloadLogs, logTick, startLog } from './playlog';
 import { keyName } from './prompts';
 import { Ragdoll } from '../render/ragdoll';
 import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
+import { lockFeet, newFootLock, type FootLock } from '../render/footlock';
 import { PICKUP } from '../sim/rules';
 import type { Zone } from '../sim/types';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
@@ -173,6 +174,7 @@ interface View {
   deathKind: DeathKind;                   // how this fighter dies (deaths.ts)
   wound: (() => Vector3) | null;          // world position of the killing wound (follows the body)
   holdT: number; holdPose: ReturnType<typeof jointsOf> | null;   // killer frozen in the follow-through ('still' deaths)
+  feet: FootLock;                         // planted feet stay put (footlock.ts)
 }
 let views: View[] = [];
 
@@ -202,7 +204,7 @@ function buildViews(m: Match): void {
       puppet: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), hitboxes: new HitboxOverlay(scene),
       ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
-      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null,
+      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(),
     };
   });
 }
@@ -1081,9 +1083,14 @@ engine.runRenderLoop(() => {
         // Delayed death: the killer holds the end of the swing, frozen, until the loser falls.
         if (v.holdT > 0 && !v.holdPose && !(f.state.t === 'attack' && f.state.frame < f.state.move.startup + f.state.move.active + 4)) v.holdPose = jointsOf(f);
         if (v.holdPose) { v.holdT -= dt * ts; if (v.holdT <= 0) v.holdPose = null; }
-        p.setJoints(v.holdPose ?? (intro
+        const pose = v.holdPose ?? (intro
           ? solvePose(m.phaseTick < INTRO.bow ? bowPose(p.look.weapon, f.stance, m.phaseTick / INTRO.bow) : idlePose(p.look.weapon, f.stance, performance.now() / 1000 + i), p.look.weapon.offHand)
-          : walkJoints(v, f, dt)));
+          : walkJoints(v, f, dt));
+        // Planted feet stay on their spot through lunges, stance changes and shoves (not while walking,
+        // which has its own footwork, or in the air).
+        const planted = !intro && !v.holdPose && f.pos.y <= 0 && v.walkAmt < 0.1 && v.runAmt < 0.1;
+        p.setJoints(lockFeet(v.feet, { ...pose, footL: { ...pose.footL }, footR: { ...pose.footR }, kneeL: { ...pose.kneeL }, kneeR: { ...pose.kneeR } },
+          p.root.position.x, f.facing, dt * ts, planted));
       }
       // Dodge afterimage: a faint copy stays on the fighting line, so a side view can tell a dodge
       // from a step; it flashes on a perfect dodge.
