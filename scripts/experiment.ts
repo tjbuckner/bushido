@@ -22,6 +22,7 @@ const VARIANTS: Record<string, Ruleset> = {
   'current + parry window 10':     { ...DEFAULT_RULES, parryWindow: 10 },
   'no catch / shove':              { ...DEFAULT_RULES, catches: false },
   'no knockback':                  { ...DEFAULT_RULES, knockback: false },
+  'dead arms still block':         { ...DEFAULT_RULES, disabledLimbsPassThrough: false },
 };
 const MATCHUPS: [number, number][] = [[5, 5], [8, 8], [9, 5], [7, 3]];
 

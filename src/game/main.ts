@@ -6,9 +6,11 @@ import type { AbstractMesh } from '@babylonjs/core';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { KillCallout } from './killcam';
+import { downloadLogs, logTick, startLog } from './playlog';
 import { Ragdoll } from '../render/ragdoll';
+import { PICKUP } from '../sim/rules';
 import type { Zone } from '../sim/types';
-import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Mesh } from '@babylonjs/core';
 import { InputManager, P1_KEYS, P2_KEYS } from '../input/input';
 import { bowPose, idlePose, victoryPose, walkPose, STRIDE } from '../render/anim';
@@ -198,6 +200,7 @@ function start(m: Mode, keepMenu = false): void {
   // Demo: every bout is a fresh random pairing on a random stage (the first honours ?stage=).
   setStage(m === 'demo' && demoBouts++ > 0 ? pick(STAGES).id : settings.stage);
   buildViews(match);
+  if (m === 'bot' || m === 'local') startLog(match, m, settings.stage);
   effects.clear();
   lastRound = match.round;
   lastScreen = match.tug.seq;
@@ -335,6 +338,7 @@ function startOnline(s: StartSettings, slot: 0 | 1): void {
   const side = (i: 0 | 1): Side => ({ name: `${i === 0 ? 'HOST' : 'GUEST'}${i === slot ? ' (you)' : ''}`, look: MUSASHI, costume: s.costumes[i], control: { kind: 'human', slot: i }, wins: 0 });
   const m = new Match([side(0), side(1)], s.firstTo, s.seed, s.rules, s.structure ?? 'duel');
   match = m;
+  startLog(m, 'online', s.stage ?? settings.stage);
   setStage(s.stage as StageId);
   buildViews(m);
   effects.clear();
@@ -403,16 +407,53 @@ function ping(i: number, strength: number): void {
   rings.push({ mesh: ring, t: 0 });
 }
 
+/** Weapons lying on the floor (world.drops), rebuilt whenever the list changes (it's replaced, never mutated). */
+let dropNodes: TransformNode[] = [];
+let shownDrops: unknown = null;
+function drawDrops(m: Match | null): void {
+  const drops = m?.world.drops ?? [];
+  if (drops === shownDrops) return;
+  shownDrops = drops;
+  for (const n of dropNodes) n.dispose();
+  dropNodes = drops.map((d) => {
+    const n = new TransformNode('drop', scene);
+    const part = (w: number, h: number, dd: number, x: number, color: string) => {
+      const b = MeshBuilder.CreateBox('drop-part', { width: w, height: h, depth: dd }, scene);
+      b.material = flat(scene, color); b.parent = n; b.position.x = x;
+    };
+    part(0.72, 0.012, 0.03, 0.12, '#cfd4d8');        // blade
+    part(0.025, 0.03, 0.07, -0.25, '#3a2f22');       // tsuba
+    part(0.24, 0.028, 0.032, -0.38, '#2a2320');      // wrapped handle
+    n.position.set(d.x, 0.02, d.z + 0.15);
+    n.rotation.y = (Math.random() - 0.5) * 0.8;
+    return n;
+  });
+}
+
 /** Kill cam: the killing blow's world point, and the callout pointing at it. */
 const killCall = new KillCallout(document.body);
 let killShot: { at: Vector3; fade: number; bone: TransformNode | null; local: Vector3 | null } | null = null;
 let camLookY = 1.0;
 
+const ZONE_HIT: Record<Zone, string> = { head: 'HEAD CUT', torso: 'BODY CUT', armL: 'ARM CUT', armR: 'SWORD ARM CUT', legL: 'LEG CUT', legR: 'LEG CUT' };
+
 /** Called after every sim tick: turn sim events and state changes into effects. */
 function afterTick(m: Match): void {
   const w = m.world;
+  logTick(m);
   const riposte = w.events.some((e) => e.type === 'catch' && e.critical);
   for (const e of w.events) {
+    if (mode !== 'demo') {
+      // Side callouts for the big moments (on the side of the player who did it).
+      if (e.type === 'evade') hud.callout(e.defender, 'PERFECT DODGE', '見切り · the attacker is frozen', '#2a6fb0');
+      else if (e.type === 'clash' && e.perfect && e.by !== undefined) hud.callout(e.by, 'PERFECT DEFENSE', 'opposite cut, same stance', '#c8902a');
+      else if (e.type === 'clash' && e.block) hud.callout(e.b, 'GUARD', '', '#5a5a5a', 0.8);
+      else if (e.type === 'catch') hud.callout(e.catcher, e.critical ? 'RIPOSTE' : 'DEFLECT', e.critical ? 'caught at the last instant' : 'too early to counter', e.critical ? '#b8202a' : '#2a8a6a');
+      else if (e.type === 'shove') hud.callout(e.shover, 'KNOCKDOWN', 'shove beats catch', '#7a4a20');
+      else if (e.type === 'disarm') { const by = w.events.find((x) => x.type === 'hit' && x.defender === e.fighter); if (by && by.type === 'hit') hud.callout(by.attacker, 'DISARM', 'their sword is on the floor', '#8a2a8a'); }
+      else if (e.type === 'pickup') hud.callout(e.fighter, 'RE-ARMED', '', '#5a5a5a', 0.8);
+      else if (e.type === 'hit' && !e.fatal && !e.blunt) hud.callout(e.attacker, ZONE_HIT[e.zone], e.clean ? 'clean' : 'shallow', '#6a2a2a', 0.9);
+    }
     if (e.type === 'hit' && e.fatal) {
       // The ragdoll is thrown away from the killer, hardest at the part that was hit.
       const vd = views[e.defender], att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
@@ -431,6 +472,7 @@ function afterTick(m: Match): void {
     if (e.type === 'hit') {
       const att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
       const dir = new Vector3(Math.sign(def.pos.x - att.pos.x) || 1, 0.3, 0);
+      if (e.blunt) { play('block', { volume: 0.8, rate: 0.6 }); shake = Math.max(shake, 0.06); punch = Math.max(punch, 0.2); continue; }   // a punch: thud, no blood
       effects.blood(at, dir, e.fatal ? 70 : 18);
       play(e.fatal ? 'kill' : 'cut', { volume: e.fatal ? 1 : 0.8 });
       shake = Math.max(shake, e.fatal ? 0.22 : 0.08);
@@ -460,6 +502,12 @@ function afterTick(m: Match): void {
       effects.dust(new Vector3(w.fighters[e.target]!.pos.x, 0.05, w.fighters[e.target]!.pos.z));
       shake = Math.max(shake, 0.1);
       punch = Math.max(punch, 0.3);
+    } else if (e.type === 'disarm') {
+      effects.sparks(at, 16);
+      play('clash', { volume: 0.7, rate: 1.3 });           // the sword rings as it leaves the hand
+      shake = Math.max(shake, 0.08);
+    } else if (e.type === 'pickup') {
+      play('sheathe', { volume: 0.6, rate: 1.3 });
     } else if (e.block) {
       effects.sparks(at, 10);
       play('block', { volume: 0.8 });
@@ -624,7 +672,8 @@ function hudView(m: Match): HudView {
     // On the side of the screen your fighter is on (which flips only when you cross the opponent).
     const foe = m.world.fighters.find((o) => o.team !== fighter?.team);
     const side = fighter && foe && fighter.pos.x > foe.pos.x ? 'right' : 'left';
-    if (fighter) players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: shownIntents[slot] ?? NO_INTENT, catches: m.world.rules.catches });
+    if (fighter) players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: shownIntents[slot] ?? NO_INTENT, catches: m.world.rules.catches,
+      nearDrop: fighter.disarmed && m.world.drops.some((d) => Math.abs(d.x - fighter.pos.x) <= PICKUP.reach) });
   };
   if (mode === 'local') { add(0, 0, 'left', P1_KEYS); add(1, 1, 'right', P2_KEYS); }
   else if (mode === 'bot') add(0, 0, 'right', P1_KEYS);
@@ -695,6 +744,7 @@ engine.runRenderLoop(() => {
       if (f.hitstop > 0 && (f.state.t === 'stagger' || f.state.t === 'dead')) p.root.position.x += renderFrame % 2 ? 0.025 : -0.025;
       p.root.rotation.y = (f.facing * Math.PI) / 2;
       p.updateShadow();
+      p.bones.weapon.setEnabled(!f.disarmed);              // the sword is on the floor (see drawDrops)
       // After the slow-mo, the round's winner does their victory pose (presentation only).
       const won = m.structure === 'tug' ? m.phase === 'over' && m.matchWinner === i
         : m.phase !== 'fight' && m.phase !== 'intro' && m.log.length > 0 && m.log[m.log.length - 1]!.winner === i && f.state.t !== 'dead';
@@ -827,6 +877,7 @@ engine.runRenderLoop(() => {
       lastCount = c;
     }
   }
+  drawDrops(m);
   hideOccluders();
   if (m && !menuOpen && mode !== 'demo') hud.update(m, blindOn() ? 'blind: you see your opponent only when they make a sound' : '', hudView(m));
   scene.render();
@@ -885,6 +936,7 @@ const menuCtx: MenuCtx = {
     togglePs1: () => S.togglePs1(), toggleCrt: () => S.toggleCrt(), screen: S.crt,
   },
   sound: { volume: () => SOUND.volume, setVolume },
+  downloadLogs,
   hud: {
     prompts: () => hudOpts.prompts, foeStance: () => hudOpts.foeStance,
     togglePrompts: () => { hudOpts.prompts = !hudOpts.prompts; saveHud(); },

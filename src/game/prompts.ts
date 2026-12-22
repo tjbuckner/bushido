@@ -37,6 +37,7 @@ export interface PromptPlayer {
   keys: KeyMap;
   pad: boolean;          // last input came from a gamepad: hide the key overlays
   catches: boolean;      // rules.catches
+  nearDrop: boolean;     // disarmed and standing over a dropped weapon
 }
 
 function verbs(p: PromptPlayer): Record<Btn, Label> {
@@ -44,7 +45,6 @@ function verbs(p: PromptPlayer): Record<Btn, Label> {
   const fwd = p.intent.moveX * f.facing > 0.5;
   // The cut you'd throw from this stance, named by the weapon's data.
   const cut = (kind: 'normal' | 'reverse'): Label => {
-    if (f.disarmed) return null;
     const m = f.weapon.moves.find((mv) => mv.stance === f.stance && mv.kind === kind);
     return m ? { text: m.name ?? (kind === 'normal' ? 'Cut' : 'Reverse'), kanji: m.kanji } : null;
   };
@@ -53,7 +53,7 @@ function verbs(p: PromptPlayer): Record<Btn, Label> {
     tri: cut('reverse'),
     ci: { text: 'Sidestep' },
     x: { text: 'Jump' },
-    l1: !p.catches ? null : fwd ? { text: 'Shove' } : { text: `Catch ${f.stance}` },
+    l1: p.nearDrop ? { text: 'Pick up' } : !p.catches ? null : fwd ? { text: 'Shove' } : f.disarmed ? null : { text: `Catch ${f.stance}` },
   };
 }
 

@@ -1,5 +1,5 @@
 import type { FState, Fighter } from '../sim/fighter';
-import { SHOVE } from '../sim/rules';
+import { PICKUP, SHOVE } from '../sim/rules';
 import { createFighter, grounded, isAlive } from '../sim/fighter';
 import { jointsOf } from '../sim/combat';
 import type { AttackKind, Intent, MoveDef, Stance, WeaponDef } from '../sim/types';
@@ -184,6 +184,17 @@ export class Bot {
     if (goal && me.state.t === 'idle' && (!target || (target.x - me.pos.x) * goal < -0.3)) {
       out.moveX = goal;
       return this.finish(out);
+    }
+    // Disarmed with a weapon on the floor: go and get it (unless the enemy is right on top of it).
+    if (me.disarmed && w.drops.length && me.state.t === 'idle') {
+      const d = w.drops.reduce((a, b) => (Math.abs(b.x - me.pos.x) < Math.abs(a.x - me.pos.x) ? b : a));
+      const gap = d.x - me.pos.x;
+      const contested = target && Math.abs(target.x - d.x) < 0.6 && this.rng() < 0.5;
+      if (!contested) {
+        if (Math.abs(gap) <= PICKUP.reach * 0.8) { out.catch = !this.last.catch; return this.finish(out); }
+        out.moveX = gap > 0 ? 1 : -1;
+        return this.finish(out);
+      }
     }
     if (!target) return this.finish(out);
 

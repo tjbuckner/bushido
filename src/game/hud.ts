@@ -89,7 +89,18 @@ export class Hud {
       <div class="banner"><div class="big"></div><div class="small"></div></div>
       <div class="flash"></div><div class="tug"></div>
       <div class="prompt-wrap left"></div><div class="prompt-wrap right"></div>
-      <style>@keyframes tugblink { 50% { opacity: 0.25 } }${PROMPTS_CSS}</style>`;
+      <div class="callouts left"></div><div class="callouts right"></div>
+      <style>@keyframes tugblink { 50% { opacity: 0.25 } }${PROMPTS_CSS}
+      .hud .callouts { position: absolute; top: 112px; display: flex; flex-direction: column; gap: 6px; }
+      .hud .callouts.left { left: 18px; align-items: flex-start; } .hud .callouts.right { right: 18px; align-items: flex-end; }
+      .hud .callout { font: italic 900 26px/1 'Trebuchet MS', sans-serif; letter-spacing: 2px; color: #fff4d8; padding: 4px 14px 6px;
+        background: linear-gradient(90deg, var(--c), transparent); text-shadow: 2px 2px 0 #000; transform-origin: left center;
+        animation: callin 160ms cubic-bezier(.2,1.5,.4,1), callout 400ms ease-in forwards; animation-delay: 0s, var(--life); }
+      .hud .callouts.right .callout { background: linear-gradient(270deg, var(--c), transparent); transform-origin: right center; }
+      .hud .callout small { display: block; font: bold 11px/1.3 sans-serif; letter-spacing: 1px; color: #e8dcc0; font-style: normal; }
+      @keyframes callin { from { transform: scaleX(0.2) translateY(-6px); opacity: 0 } to { transform: none; opacity: 1 } }
+      @keyframes callout { to { opacity: 0; transform: translateY(-10px) } }
+      </style>`;
     parent.appendChild(this.root);
     this.cards = [...this.root.querySelectorAll<HTMLElement>('.card')];
     this.banner = this.root.querySelector('.banner .big')!;
@@ -100,6 +111,23 @@ export class Hud {
   }
   private tug: HTMLElement;
   private promptEls: Record<'left' | 'right', HTMLElement>;
+
+  /**
+   * Fighting-game style callout on one player's side ("PERFECT DODGE", "RIPOSTE"...), so the cool
+   * thing that just happened is obvious. side 0 = left card, 1 = right card.
+   */
+  callout(side: number, text: string, sub = '', color = '#b8202a', life = 1.3): void {
+    const box = this.root.querySelector<HTMLElement>(side === 0 ? '.callouts.left' : '.callouts.right');
+    if (!box) return;
+    const el = document.createElement('div');
+    el.className = 'callout';
+    el.style.setProperty('--c', color);
+    el.style.setProperty('--life', `${life}s`);
+    el.innerHTML = `${text}${sub ? `<small>${sub}</small>` : ''}`;
+    box.appendChild(el);
+    while (box.children.length > 3) box.firstElementChild!.remove();
+    setTimeout(() => el.remove(), (life + 0.5) * 1000);
+  }
 
   set visible(on: boolean) { this.root.style.display = on ? '' : 'none'; }
 

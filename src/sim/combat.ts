@@ -115,18 +115,22 @@ function sweepAt(sw: Sweep, k: number, n: number): Seg {
 
 /** Things that happened this tick, for the renderer (sparks, blood, sound) and the game rules. */
 export type SimEvent =
-  | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3 }
-  | { type: 'clash'; a: number; b: number; perfect: boolean; at: Vec3; block?: boolean }  // block: a = attacker, b = guard
+  | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3; blunt?: boolean }
+  | { type: 'clash'; a: number; b: number; perfect: boolean; by?: number; at: Vec3; block?: boolean }  // block: a = attacker, b = guard
   | { type: 'evade'; attacker: number; defender: number; at: Vec3 }                       // a perfect dodge
   | { type: 'catch'; catcher: number; attacker: number; critical: boolean; at: Vec3 }     // a caught cut
-  | { type: 'shove'; shover: number; target: number; at: Vec3 };                          // a knockdown
+  | { type: 'shove'; shover: number; target: number; at: Vec3 }                           // a knockdown
+  | { type: 'disarm'; fighter: number; at: Vec3 }                                         // weapon knocked out of the hand
+  | { type: 'pickup'; fighter: number; at: Vec3 };                                        // weapon picked back up
 
 interface Hit { attacker: Fighter; defender: Fighter; zone: Zone; clean: boolean; k: number; d2: number; at: Vec3 }
 
 /** Earliest sub-step at which att's blade touches def's body. */
-function findHit(att: Fighter, def: Fighter, sw: Sweep, n: number): Hit | null {
+function findHit(att: Fighter, def: Fighter, sw: Sweep, n: number, rules: Ruleset): Hit | null {
   const cut = att.state.t === 'attack' ? att.state.cut ?? [] : [];
-  const parts = bodyParts(def).filter((p) => !cut.includes(`${def.id}:${p.zone}`));
+  // A limb that's already out of action (and can't kill) no longer shields what's behind it.
+  const gone = (z: Zone) => rules.disabledLimbsPassThrough && !HUMAN_BODY[z].fatal && def.wounds[z] >= HUMAN_BODY[z].limit;
+  const parts = bodyParts(def).filter((p) => !cut.includes(`${def.id}:${p.zone}`) && !gone(p.zone));
   for (let k = 1; k <= n; k++) {
     const blade = sweepAt(sw, k, n);
     let best: Hit | null = null;
@@ -153,11 +157,20 @@ function applyHit(h: Hit, events: SimEvent[], rules: Ruleset): void {
     else att.state.hasHit = true;
   }
   if (def.state.t === 'dead') return;
+  if (att.weapon.lethal === false) {
+    // Bare hands: a stagger and a shove back, no wound.
+    def.state = { t: 'stagger', frame: 0, duration: att.weapon.staggerFrames };
+    knock(def, att, KNOCK.punch, rules);
+    att.hitstop = Math.max(att.hitstop, HITSTOP.clash);
+    def.hitstop = Math.max(def.hitstop, HITSTOP.clash);
+    events.push({ type: 'hit', attacker: att.id, defender: def.id, zone, clean: false, fatal: false, at: h.at, blunt: true });
+    return;
+  }
   def.wounds[zone] += att.weapon.zoneDamage[zone] * (clean ? att.weapon.cleanMultiplier : 1);
   const rule = HUMAN_BODY[zone];
   const disabled = def.wounds[zone] >= rule.limit;
   const fatal = disabled && rule.fatal;
-  if (disabled && rule.effect === 'dropWeapon') def.disarmed = true;
+  if (disabled && rule.effect === 'dropWeapon' && !def.disarmed) { def.disarmed = true; events.push({ type: 'disarm', fighter: def.id, at: h.at }); }
   def.state = fatal ? { t: 'dead' } : { t: 'stagger', frame: 0, duration: def.weapon.staggerFrames };
   if (!fatal) knock(def, att, KNOCK.wound, rules);
   const stop = fatal ? HITSTOP.kill : HITSTOP.hit;
@@ -202,7 +215,8 @@ function resolveClash(a: Fighter, b: Fighter, at: Vec3, events: SimEvent[], rule
   const stop = perfect ? HITSTOP.perfect : HITSTOP.clash;
   a.hitstop = Math.max(a.hitstop, stop);
   b.hitstop = Math.max(b.hitstop, stop);
-  events.push({ type: 'clash', a: a.id, b: b.id, perfect, at });
+  const by = perfect ? (sa.startTick < sb.startTick ? b.id : a.id) : undefined;   // the interceptor wins a perfect defense
+  events.push({ type: 'clash', a: a.id, b: b.id, perfect, by, at });
 }
 
 const enemies = (a: Fighter, b: Fighter) => a.team !== b.team;
@@ -226,6 +240,7 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
     for (let j = i + 1; j < fighters.length; j++) {
       const si = clashSweeps[i], sj = clashSweeps[j];
       if (!si || !sj || !enemies(fighters[i]!, fighters[j]!)) continue;
+      if (fighters[i]!.weapon.lethal === false || fighters[j]!.weapon.lethal === false) continue;   // fists never clash
       if (!sweeps[i] && !sweeps[j]) continue;          // two parries-in-waiting don't clash
       const reach = fighters[i]!.weapon.bladeRadius + fighters[j]!.weapon.bladeRadius;
       for (let k = 1; k <= n; k++) {
@@ -274,7 +289,7 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
       const ds = def.state;
       if (!enemies(att, def) || ds.t !== 'catch' || ds.stance !== att.state.move.stance) continue;
       if (ds.frame < CATCH.startup || ds.frame >= CATCH.startup + CATCH.active) continue;
-      const h = findHit(att, def, sw, n);
+      const h = findHit(att, def, sw, n, rules);
       if (h && h.k < kClash[i]! && h.k < kBlock[i]!) { caught.push({ att, def, h }); break; }
     }
   });
@@ -288,7 +303,7 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
     let best: Hit | null = null; // one target per swing: the earliest, then the closest
     for (const def of fighters) {
       if (def === att || !enemies(att, def) || def.state.t === 'dead') continue;
-      const h = findHit(att, def, sw, n);
+      const h = findHit(att, def, sw, n, rules);
       if (h && (!best || h.k < best.k || (h.k === best.k && h.d2 < best.d2))) best = h;
     }
     if (best && best.k < kClash[i]! && best.k < kBlock[i]!) hits.push(best);
@@ -321,7 +336,7 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
       const ds = def.state;
       if (!enemies(att, def) || ds.t !== 'dodge' || ds.evaded || ds.frame > PERFECT_DODGE_FRAMES) continue;
       const onLine: Fighter = { ...def, pos: { ...def.pos, z: 0 } };
-      const h = findHit(att, onLine, sw, n);
+      const h = findHit(att, onLine, sw, n, rules);
       if (!h) continue;
       ds.evaded = true;
       att.hitstop = Math.max(att.hitstop, EVADE_FREEZE);

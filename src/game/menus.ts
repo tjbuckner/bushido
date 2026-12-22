@@ -52,6 +52,7 @@ export interface MenuCtx {
   };
   video: { ps1(): boolean; crt(): boolean; togglePs1(): void; toggleCrt(): void; screen: CrtScreen };
   sound: { volume(): number; setVolume(v: number): void };
+  downloadLogs(): void;
   hud: { prompts(): boolean; foeStance(): boolean; togglePrompts(): void; toggleFoeStance(): void };
   controlsText: string;
 }
@@ -260,6 +261,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
           { label: 'Parry window', value: () => `${r.parryWindow} frames`, sub: 'How early a counter-swing can meet a cut.', change: (d) => { r.parryWindow = Math.max(0, Math.min(14, r.parryWindow + d * 2)); } },
           { label: 'Dodge recovery', value: () => `${r.dodgeRecovery} frames`, change: (d) => { r.dodgeRecovery = Math.max(0, Math.min(24, r.dodgeRecovery + d * 2)); } },
           { label: 'Catch / shove', value: () => (r.catches ? 'On' : 'Off'), change: () => { r.catches = !r.catches; } },
+          { label: 'Dead arms', value: () => (r.disabledLimbsPassThrough ? 'Cuts pass through' : 'Still block'), sub: 'Once an arm is out of action, does it still stop a cut?', change: () => { r.disabledLimbsPassThrough = !r.disabledLimbsPassThrough; } },
           { label: 'Knockback', value: () => (r.knockback ? 'On' : 'Off'), sub: 'Clashes, blocks and wounds push fighters apart a little.', change: () => { r.knockback = !r.knockback; } },
           { label: 'Perfect dodge', value: () => (r.perfectDodge ? 'On' : 'Off'), sub: 'Dodge through a cut at the last moment to freeze the attacker.', change: () => { r.perfectDodge = !r.perfectDodge; } },
         ];
@@ -277,6 +279,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'Attract demo', sub: 'CPUs spar while the camera roams. Esc for the menu.', act: () => ctx.startMode('demo') },
         { label: 'Character viewer', act: () => { location.href = 'characters.html'; } },
         { label: 'Screen mockups', act: () => { location.href = 'mockups.html'; } },
+        { label: 'Download game logs', sub: 'Every human-played match (last 30): rounds, hits by zone, clashes, catches.', act: () => ctx.downloadLogs() },
       ],
     },
     {

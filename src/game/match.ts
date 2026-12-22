@@ -34,7 +34,7 @@ export const INTRO = { bow: 80, count: 30 } as const;
 export const INTRO_TICKS = INTRO.bow + 3 * INTRO.count;
 /** The count showing at an intro tick: 3, 2, 1, or 0 while still bowing. */
 export const countdownAt = (tick: number): number => (tick < INTRO.bow ? 0 : 3 - Math.floor((tick - INTRO.bow) / INTRO.count));
-export const OUTCOME_TICKS = 170;
+export const OUTCOME_TICKS = 250;   // slow motion, then long enough for the winner's victory emote (chiburi + noto) to finish
 const SLOWMO_TICKS = 80;          // first part of the outcome plays in slow motion
 
 /**
@@ -145,8 +145,10 @@ export class Match {
       } else if (e.type === 'evade') this.tally.evades++;
       else if (e.type === 'catch') this.tally.catches++;
       else if (e.type === 'shove') this.tally.shoves++;
-      else if (e.block) this.tally.blocks++;
-      else { this.tally.clashes++; if (e.perfect) this.tally.perfects++; }
+      else if (e.type === 'clash') {
+        if (e.block) this.tally.blocks++;
+        else { this.tally.clashes++; if (e.perfect) this.tally.perfects++; }
+      }
     }
     this.phaseTick++;
 
@@ -223,7 +225,8 @@ export class Match {
   private respawn(i: number, x: number, facing?: 1 | -1): void {
     const w = this.world, old = w.fighters[i]!, other = w.fighters[1 - i]!;
     const face = facing ?? (other.pos.x >= x ? 1 : -1);
-    w.fighters[i] = createFighter(i, old.team, old.weapon, x, face);
+    w.fighters[i] = createFighter(i, old.team, old.sword, x, face);
+    w.drops = w.drops.filter((d) => d.owner !== i);       // a fresh fighter has their sword again
     this.tug.respawnIn[i] = -1;
   }
 

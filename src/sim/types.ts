@@ -58,6 +58,8 @@ export interface BodyRule { limit: number; fatal: boolean; effect: BodyEffect }
 export interface WeaponDef {
   id: string;
   name: string;
+  /** false = bare hands: hits stagger and push but never wound; can't block or clash with blades. */
+  lethal?: boolean;
   twoHanded: boolean;
   offHand: number;                      // two-handed: left hand sits this far down the grip
   /** Guard pose per stance: right-hand position and weapon direction, fighter-local. */

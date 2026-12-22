@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import {
-  CATCH, KNOCK, SHOVE, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
+  CATCH, KNOCK, PICKUP, SHOVE, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
 import type { Ruleset } from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, Vec3, WeaponDef, Zone } from './types';
@@ -17,6 +17,7 @@ export type FState =
   | { t: 'stagger'; frame: number; duration: number; down?: boolean }   // down: knocked down by a shove
   | { t: 'catch'; frame: number; stance: Stance }    // a hold, live at that stance's height
   | { t: 'shove'; frame: number }
+  | { t: 'pickup'; frame: number }                  // bending to grab a dropped weapon
   | { t: 'dead' };
 
 type Action = 'normal' | 'reverse' | 'jump' | 'dodge' | 'catch' | 'shove';
@@ -24,7 +25,8 @@ type Action = 'normal' | 'reverse' | 'jump' | 'dodge' | 'catch' | 'shove';
 export interface Fighter {
   id: number;
   team: number;
-  weapon: WeaponDef;
+  weapon: WeaponDef;                   // what's in hand now (FISTS once disarmed)
+  sword: WeaponDef;                    // your own weapon (respawns and pick-ups give it back)
   pos: Vec3;
   vy: number;                          // vertical velocity, m/s
   facing: 1 | -1;                      // +1 = facing +x (screen right)
@@ -45,7 +47,7 @@ export function createFighter(id: number, team: number, weapon: WeaponDef, x: nu
   const wounds = {} as Record<Zone, number>;
   for (const zone of ZONES) wounds[zone] = 0;
   return {
-    id, team, weapon, pos: v3(x, 0, 0), vy: 0, facing, stance: 'mid', crouching: false,
+    id, team, weapon, sword: weapon, pos: v3(x, 0, 0), vy: 0, facing, stance: 'mid', crouching: false,
     state: { t: 'idle' }, wounds, disarmed: false, hitstop: 0, push: 0, buffer: null,
     prev: NO_INTENT, lastBlade: null, lastClashBlade: null,
   };
@@ -95,14 +97,14 @@ function changeStance(f: Fighter, dir: 1 | -1): void {
 function tryAction(f: Fighter, a: Action, tick: number): boolean {
   switch (a) {
     case 'normal': case 'reverse':
-      return !f.disarmed && startAttack(f, a, tick);
+      return startAttack(f, a, tick);
     case 'dodge':
       if (!grounded(f)) return false;
       f.crouching = false;
       f.state = { t: 'dodge', frame: 0 };
       return true;
     case 'catch':
-      if (!grounded(f)) return false;
+      if (!grounded(f) || f.disarmed) return false;      // bare hands can't catch a blade (pick-ups: world.ts)
       f.crouching = false;
       f.state = { t: 'catch', frame: 0, stance: f.stance };
       return true;
@@ -181,6 +183,10 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
     case 'catch':
       s.frame += 1;
       if (s.frame >= CATCH.startup + CATCH.active + CATCH.recovery) f.state = { t: 'idle' };
+      break;
+    case 'pickup':
+      s.frame += 1;
+      if (s.frame >= PICKUP.total) f.state = { t: 'idle' };
       break;
     case 'shove':
       s.frame += 1;

@@ -1,5 +1,5 @@
 import type { Fighter } from './fighter';
-import { CATCH, SHOVE } from './rules';
+import { CATCH, PICKUP, SHOVE } from './rules';
 import { grounded } from './fighter';
 import type { Capsule, Stance, Vec3, WeaponDef, Zone } from './types';
 import { v3 } from './types';
@@ -147,6 +147,12 @@ export function poseOf(f: Fighter): Pose {
       handL: lerp(v3(-0.2, 1.1, 0.25), v3(-0.02, 1.3, 0.5 + 0.08 * push), u),
       lean: base.lean + 0.12 * u * push,
       footR: add(base.footR, v3(0, 0, 0.14 * u)), hips: add(base.hips, v3(0, -0.03 * u, 0.06 * u)) };
+  } else if (s.t === 'pickup') {
+    // Bend down, reach to the floor in front, come back up.
+    const t = s.frame / PICKUP.total, d = t < 0.5 ? ease(t / 0.5) : 1 - ease((t - 0.5) / 0.5);
+    p = { ...base, hips: add(base.hips, v3(0, -0.4 * d, 0)), lean: base.lean + 0.3 * d,
+      handR: lerp(base.handR, v3(0.15, 0.18, 0.4), d), dir: lerp(norm(base.dir), v3(0, -0.3, 1), d),
+      footR: add(base.footR, v3(0, 0, 0.15 * d)) };
   } else if (s.t === 'stagger' && s.down) {
     // Knocked down: sit back hard, then get up over the last third.
     const t = s.frame / s.duration, d = t < 0.65 ? Math.min(1, t / 0.12) : 1 - ease((t - 0.65) / 0.35);
@@ -159,7 +165,6 @@ export function poseOf(f: Fighter): Pose {
   if (!grounded(f)) {                                // tuck the legs in the air
     p = { ...p, footL: add(p.footL, v3(0, 0.25, 0.1)), footR: add(p.footR, v3(0, 0.3, 0.05)) };
   }
-  if (f.disarmed) p = { ...p, handR: v3(0.24, p.hips.y + 0.08, 0.05), dir: v3(0, -1, 0), handL: v3(-0.24, p.hips.y + 0.1, 0.08) };
   return p;
 }
 

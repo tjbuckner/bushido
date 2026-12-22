@@ -1,4 +1,5 @@
 import { KATANA } from '../src/sim/data/katana';
+import { FISTS } from '../src/sim/data/fists';
 import { CATCH } from '../src/sim/rules';
 import { createDuel, createWorld, stepWorld } from '../src/sim/world';
 import type { World } from '../src/sim/world';
@@ -128,6 +129,21 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
     const on = gap(true), off = gap(false);
     console.log(`knockback: gap after clash ${on.gap.toFixed(3)} m vs ${off.gap.toFixed(3)} m without; centre ${on.mid} vs ${off.mid}; clashed ${on.clashed}`);
     check('trading wounds pushes both fighters apart, symmetrically', on.gap > off.gap + 0.2 && Math.abs(on.mid - off.mid) < 1e-9);
+  }
+
+  // Disarmed: fists don't wound; standing over your sword and pressing catch picks it up.
+  {
+    const w = createDuel(KATANA, KATANA, 0.9);
+    const f = w.fighters[0]!;
+    f.disarmed = true; f.weapon = FISTS;
+    w.drops = [{ weapon: KATANA, owner: 0, x: f.pos.x + 0.2, z: 0 }];
+    const ev: string[] = [];
+    for (let t = 0; t < 40; t++) { stepWorld(w, [t === 0 ? { ...NO_INTENT, attackNormal: true } : NO_INTENT, NO_INTENT]); for (const e of w.events) ev.push(e.type === 'hit' ? (e.blunt ? 'punch' : 'cut') : e.type); }
+    const foe = w.fighters[1]!;
+    check('a disarmed jab lands as a punch: no wound, no kill', ev.includes('punch') && !ev.includes('cut') && foe.state.t !== 'dead' && Object.values(foe.wounds).every((v) => v === 0));
+    f.pos.x = w.drops[0]!.x; f.state = { t: 'idle' };
+    for (let t = 0; t < 40; t++) stepWorld(w, [t === 0 ? { ...NO_INTENT, catch: true } : NO_INTENT, NO_INTENT]);
+    check('pressing catch over your dropped sword picks it up', !f.disarmed && f.weapon === KATANA && w.drops.length === 0);
   }
 
   // Catch / shove triangle (cut > shove > catch > cut).
