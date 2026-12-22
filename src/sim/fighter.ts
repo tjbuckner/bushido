@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import {
-  BACKSTEP, CATCH, CHARGE, KNOCK, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
+  BACKSTEP, CATCH, CHARGE, KICK, KNOCK, SLIDE, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
 import type { Ruleset } from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, ThrowDef, Vec3, WeaponDef, Zone } from './types';
@@ -20,9 +20,11 @@ export type FState =
   | { t: 'pickup'; frame: number }                  // bending to grab a dropped weapon
   | { t: 'backstep'; frame: number }                // double-tap back: a quick hop away
   | { t: 'throw'; frame: number; kind: 'side' | 'main'; stance: Stance }   // Catch + Back (throws.ts releases it)
+  | { t: 'kick'; frame: number; hit?: boolean; land?: number }   // dive kick; land: frames since touching down
+  | { t: 'slide'; frame: number }                   // sprint + Down: under high cuts, ends crouched
   | { t: 'dead' };
 
-type Action = 'normal' | 'reverse' | 'jump' | 'dodge' | 'catch' | 'shove' | 'throw';
+type Action = 'normal' | 'reverse' | 'jump' | 'dodge' | 'catch' | 'shove' | 'throw' | 'kick';
 
 export interface Fighter {
   id: number;
@@ -152,6 +154,11 @@ function tryAction(f: Fighter, a: Action, tick: number): boolean {
       f.state = { t: 'throw', frame: 0, kind, stance: f.stance };
       return true;
     }
+    case 'kick':
+      if (grounded(f)) return startAttack(f, 'normal', tick);   // landed before it came out: a plain cut
+      f.crouching = false;
+      f.state = { t: 'kick', frame: 0 };
+      return true;
     case 'jump':
       if (!grounded(f) || legsOut(f) > 0) return false;
       f.crouching = false;
@@ -169,8 +176,10 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
   f.prev = intent;
 
   // Remember fresh presses. Attacks win over dodge, dodge over jump, if pressed together.
+  const cutPress = (intent.attackNormal && !prev.attackNormal) || (intent.attackReverse && !prev.attackReverse);
   const pressed: Action | null =
-    intent.attackNormal && !prev.attackNormal ? 'normal'
+    cutPress && rules?.diveKick && down(intent) && !grounded(f) && f.state.t === 'idle' ? 'kick'
+    : intent.attackNormal && !prev.attackNormal ? 'normal'
     : intent.attackReverse && !prev.attackReverse ? 'reverse'
     : intent.catch && !prev.catch && rules?.throws && intent.moveX * f.facing < -0.5 ? 'throw'
     : intent.catch && !prev.catch && rules?.catches ? (intent.moveX * f.facing > 0.5 ? 'shove' : 'catch')
@@ -192,7 +201,10 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
     case 'idle': {
       if (f.stanceT > 0) f.stanceT--;
       if (up(intent) && !up(prev)) changeStance(f, 1, rules?.stanceFrames ?? 0);
-      if (down(intent) && !down(prev)) changeStance(f, -1, rules?.stanceFrames ?? 0);
+      if (down(intent) && !down(prev)) {
+        if (rules?.slide && f.sprint && grounded(f) && legsOut(f) === 0) { f.sprint = false; f.state = { t: 'slide', frame: 0 }; break; }
+        changeStance(f, -1, rules?.stanceFrames ?? 0);
+      }
 
       const dx = foe ? foe.pos.x - f.pos.x : 0;
       const engaged = foe !== null && Math.abs(dx) <= ENGAGE_RANGE;
@@ -265,6 +277,21 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
       const td = throwDef(f, s.kind);
       s.frame += 1;
       if (!td || s.frame >= td.startup + td.recovery) f.state = { t: 'idle' };
+      break;
+    }
+    case 'kick': {
+      s.frame += 1;
+      if (s.land === undefined) {
+        if (!s.hit) { f.pos.x += f.facing * KICK.speed / TICK_RATE; f.vy = -KICK.drop + GRAVITY / TICK_RATE; }   // a straight diagonal (gravity below takes its tick back off)
+        if (f.pos.y <= 0 && f.vy <= 0) s.land = 0;
+      } else if (++s.land >= (s.hit ? KICK.hitRecovery : KICK.whiffRecovery)) f.state = { t: 'idle' };
+      break;
+    }
+    case 'slide': {
+      // Fastest at the start, easing out (like the back-step), then get up into a low crouch.
+      if (s.frame < SLIDE.move) f.pos.x += f.facing * SLIDE.dist * (SLIDE.move - s.frame) * 2 / (SLIDE.move * (SLIDE.move + 1));
+      s.frame += 1;
+      if (s.frame >= SLIDE.move + SLIDE.recovery) { f.state = { t: 'idle' }; f.stance = 'low'; f.crouching = true; }
       break;
     }
     case 'stagger': {

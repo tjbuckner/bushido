@@ -327,6 +327,8 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
           { label: 'Catch / shove', value: () => (r.catches ? 'On' : 'Off'), change: () => { r.catches = !r.catches; } },
           { label: 'Stance flick', value: () => (r.stanceFlick ? 'On' : 'Off'), sub: 'Blades crossed: change stance to knock their sword away.', change: () => { r.stanceFlick = !r.stanceFlick; } },
           { label: 'Throws', value: () => (r.throws ? 'On' : 'Off'), sub: 'Catch + back throws your wakizashi, then your katana.', change: () => { r.throws = !r.throws; } },
+          { label: 'Dive kick', value: () => (r.diveKick ? 'On' : 'Off'), sub: 'In a jump, Down + a cut: a diagonal kick that knocks down. A catch or a live cut beats it.', change: () => { r.diveKick = !r.diveKick; } },
+          { label: 'Slide', value: () => (r.slide ? 'On' : 'Off'), sub: 'Sprinting, press Down: slide under high and mid cuts, end crouched. Low cuts still hit.', change: () => { r.slide = !r.slide; } },
           { label: 'Stage hazards', value: () => (r.hazards ? 'On' : 'Off'), sub: 'Dojo walls stun, bamboo falls, wind on the hill, a broken snow bridge to knock them off.', change: () => { r.hazards = !r.hazards; } },
           { label: 'Dead arms', value: () => (r.disabledLimbsPassThrough ? 'Cuts pass through' : 'Still block'), sub: 'Once an arm is out of action, does it still stop a cut?', change: () => { r.disabledLimbsPassThrough = !r.disabledLimbsPassThrough; } },
           { label: 'Knockback', value: () => (r.knockback ? 'On' : 'Off'), sub: 'Clashes, blocks and wounds push fighters apart a little.', change: () => { r.knockback = !r.knockback; } },

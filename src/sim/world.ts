@@ -1,5 +1,5 @@
 import type { SimEvent } from './combat';
-import { bladeSegment, closestSegSeg, guardSegment, resolveCombat, resolveShoves } from './combat';
+import { bladeSegment, closestSegSeg, guardSegment, resolveCombat, resolveKicks, resolveShoves } from './combat';
 import type { Fighter } from './fighter';
 import { createFighter, isAlive, stepFighter, zoneDisabled } from './fighter';
 import { DEFAULT_RULES, FLICK, MIN_SEPARATION, PICKUP } from './rules';
@@ -122,6 +122,7 @@ export function stepWorld(w: World, intents: readonly Intent[]): void {
 
   resolveCombat(fs, w.events, w.rules);
   resolveShoves(fs, w.events);
+  resolveKicks(fs, w.events);
   for (const { by, on } of flicks) {
     if (on.disarmed || on.state.t === 'dead') continue;
     on.disarmed = true;

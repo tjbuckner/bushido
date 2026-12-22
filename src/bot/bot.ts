@@ -176,6 +176,11 @@ export class Bot {
   static throwRate = 0.15;
   /** Experiments: chance per decision (x aggression) to flick when blades are crossed (Ruleset.stanceFlick). */
   static flickRate = 1;   // npx tsx logs/throwtune.ts sweep, 2026-12-22: keeps round length and skill gaps near throws-off
+  /** Chance per neutral decision (x aggression) to jump in with a dive kick / run in with a slide. */
+  static kickRate = 0.3;    // logs/kickstats.ts, 100 rounds x 4 matchups: round length and skill gaps as with them off
+  static slideRate = 0.3;
+  private kickSeq = -1;        // >= 0: jumped, waiting for the top of the jump to kick
+  private slideSeq = -1;       // >= 0: tapping forward twice to sprint, then Down
   private charging: { kind: AttackKind; left: number; fresh: boolean } | null = null;   // holding an attack button to charge it
   private retreatUntil = -1;
   private stepSeq = -1;        // >= 0: tapping back twice for a back-step (tick of the sequence)
@@ -223,6 +228,28 @@ export class Bot {
     const inRange = (k: AttackKind) => { const m = myMove(k); return !!m && dist <= moveReach(me.weapon, m); };
     const canAct = me.state.t === 'idle' && grounded(me);
     const swingId = `${target.startTick}:${target.x.toFixed(2)}`;
+
+    // Dive kick in progress: jump, then Down + cut near the top of the jump.
+    if (this.kickSeq >= 0) {
+      this.kickSeq++;
+      if (this.kickSeq === 1) { if (canAct && !this.last.jump) out.jump = true; else this.kickSeq = -1; return this.finish(out); }
+      if (!grounded(me) && me.state.t === 'idle' && me.vy < 1) { out.moveY = -1; out.attackNormal = true; this.kickSeq = -1; this.last = out; return out; }
+      if (this.kickSeq > 30 || grounded(me)) this.kickSeq = -1;
+      return this.finish(out);
+    }
+    // Slide in progress: forward, release, forward (sprint), then Down while running.
+    if (this.slideSeq >= 0) {
+      const s = this.slideSeq++;
+      if (me.state.t !== 'idle' || s > 12) { this.slideSeq = -1; return this.finish(out); }
+      out.moveX = s === 1 ? 0 : toward;
+      if (s >= 4 && me.sprint) { out.moveY = -1; this.slideSeq = -1; this.last = out; return out; }
+      return this.finish(out);
+    }
+    // A dive kick is coming: catch the leg or cut it out of the air (if we read it).
+    if (target.state === 'kick' && canAct && dist < 3.2 && !this.judged.has(`k${swingId}`)) {
+      this.judged.add(`k${swingId}`);
+      if (this.rng() < T.read) this.queued = this.rng() < T.parry ? 'catch' : 'dodge';
+    }
 
     // 0) A thrown blade is flying at us (seen `reaction` ticks after it left the hand): guard at its
     //    height if there's time to get there, else dodge.
@@ -286,6 +313,8 @@ export class Bot {
           this.queued = 'throw';
         }
         else if (shoveable && this.rng() < T.aggression * 1.5) this.queued = 'shove';
+        else if (w.rules.diveKick && dist > 1.9 && dist < 2.6 && target.state === 'idle' && legsOut(me) === 0 && this.rng() < T.aggression * Bot.kickRate) this.kickSeq = 0;
+        else if (w.rules.slide && dist > 2.8 && dist < 4 && target.stance !== 'low' && target.state === 'idle' && legsOut(me) === 0 && this.rng() < T.aggression * Bot.slideRate) this.slideSeq = 0;
         else if (inRange(k) && target.state !== 'attack' && this.rng() < T.aggression) this.queued = k;
         else if (this.rng() < T.mistake) this.queued = k;
         // Crowded: hop back out to our spacing instead of walking.

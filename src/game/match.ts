@@ -157,7 +157,7 @@ export class Match {
         if (e.fatal && e.thrown) this.tally.throwKills++;
       } else if (e.type === 'evade') this.tally.evades++;
       else if (e.type === 'catch') this.tally.catches++;
-      else if (e.type === 'shove') this.tally.shoves++;
+      else if (e.type === 'shove' || e.type === 'kick') this.tally.shoves++;
       else if (e.type === 'throw') this.tally.throws++;
       else if (e.type === 'ringout') this.fatalZone = 'ringout';
       else if (e.type === 'deflect') this.tally.deflects++;

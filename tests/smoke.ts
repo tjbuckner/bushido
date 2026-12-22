@@ -6,6 +6,7 @@ import type { World } from '../src/sim/world';
 import { NO_INTENT } from '../src/sim/types';
 import type { Intent, MoveDef } from '../src/sim/types';
 import { DEFAULT_RULES, DODGE_FRAMES } from '../src/sim/rules';
+import { bodyParts } from '../src/sim/combat';
 import { STAGE_HAZARDS } from '../src/sim/data/stages';
 import { fallerAt, gustAt } from '../src/sim/hazards';
 
@@ -205,6 +206,51 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
     check('flick: same from the other side', b.flicks === 1 && b.w.fighters[0]!.disarmed && b.w.drops[0]!.x < b.w.fighters[0]!.pos.x);
     check('flick: both at once cancel; uncrossed stances or the rule off do nothing',
       flick([0, 1]).flicks === 0 && flick([0], ['high', 'mid']).flicks === 0 && flick([0], ['mid', 'mid'], false).flicks === 0);
+  }
+
+  // Dive kick and slide (Ruleset.diveKick / slide).
+  {
+    // Fighter 0 jumps at t=0 and presses Down + cut at t=8; fighter 1 does def(t).
+    const kick = (gap: number, def: (t: number) => Intent = () => NO_INTENT, rules = DEFAULT_RULES) => {
+      const w = createDuel(KATANA, KATANA, gap, rules);
+      const ev: string[] = []; let land = -1, idleAt = -1;
+      for (let t = 0; t < 110; t++) {
+        stepWorld(w, [t === 0 ? { ...NO_INTENT, jump: true } : t >= 8 && t < 11 ? { ...NO_INTENT, moveY: -1, attackNormal: t === 8 } : NO_INTENT, def(t)]);
+        for (const e of w.events) ev.push(e.type === 'kick' && e.caught ? 'caught' : e.type);
+        const s = w.fighters[0]!.state;
+        if (land < 0 && s.t === 'kick' && s.land === 0) land = t;
+        if (land >= 0 && idleAt < 0 && s.t === 'idle') idleAt = t;
+      }
+      return { w, ev, recovery: idleAt - land };
+    };
+    const hit = kick(2);
+    check('dive kick: knocks down, never kills', hit.ev.includes('kick') && hit.w.fighters.every((f) => f.state.t !== 'dead') && !hit.ev.includes('hit'));
+    const miss = kick(4);
+    check('dive kick: a whiff lands with a long recovery', !miss.ev.includes('kick') && miss.recovery >= 30);
+    const caught = kick(2, (t) => (t === 12 ? { ...NO_INTENT, catch: true } : NO_INTENT));
+    check('dive kick: a live catch takes the leg (kicker goes down)', caught.ev.includes('caught') && !caught.ev.includes('kick'));
+    const cut = kick(2, (t) => (t === 2 ? { ...NO_INTENT, attackNormal: true } : NO_INTENT));
+    check('dive kick: a cut in its live frames beats it', !cut.ev.includes('kick') && cut.ev.includes('hit'));
+    const off = kick(2, () => NO_INTENT, { ...DEFAULT_RULES, diveKick: false });
+    check('dive kick: rule off = a jumping cut, no kick', !off.ev.includes('kick'));
+
+    // Slide: sprint (double tap) and Down at t=12 toward a fighter who cuts at the given stance.
+    const slide = (st: 'high' | 'mid' | 'low', on = true) => {
+      const w = createDuel(KATANA, KATANA, 3, { ...DEFAULT_RULES, slide: on }); w.fighters[1]!.stance = st;
+      const ev: string[] = []; let low = 9;
+      for (let t = 0; t < 90; t++) {
+        const a = t === 0 || (t >= 3 && t < 12) ? { ...NO_INTENT, moveX: 1 } : t === 12 ? { ...NO_INTENT, moveX: 1, moveY: -1 } : NO_INTENT;
+        stepWorld(w, [a, t === 18 ? { ...NO_INTENT, attackNormal: true } : NO_INTENT]);
+        for (const e of w.events) ev.push(e.type);
+        const f = w.fighters[0]!;
+        if (f.state.t === 'slide' && f.state.frame === 12) low = Math.max(...bodyParts(f).map((p) => Math.max(p.cap.a.y, p.cap.b.y) + p.cap.r));
+      }
+      return { w, ev, low };
+    };
+    const sh = slide('high'), sm = slide('mid'), sl = slide('low');
+    check('slide: under high and mid cuts, ends crouched at low', !sh.ev.includes('hit') && !sm.ev.includes('hit') && sh.low < 1 && sh.w.fighters[0]!.crouching && sh.w.fighters[0]!.stance === 'low');
+    check('slide: a low cut still hits it', sl.ev.includes('hit'));
+    check('slide: rule off = just a stance change', slide('high', false).w.fighters[0]!.pos.x < sh.w.fighters[0]!.pos.x - 1);
   }
 
   // Stage hazards (Ruleset.hazards).

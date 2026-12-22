@@ -1035,6 +1035,7 @@ function afterTick(m: Match): void {
       else if (e.type === 'clash' && e.block) hud.callout(e.b, 'GUARD', '', '#5a5a5a', 0.8);
       else if (e.type === 'catch') hud.callout(e.catcher, e.critical ? 'RIPOSTE' : 'DEFLECT', e.critical ? 'caught at the last instant' : 'too early to counter', e.critical ? '#b8202a' : '#2a8a6a');
       else if (e.type === 'shove') hud.callout(e.shover, 'KNOCKDOWN', 'shove beats catch', '#7a4a20');
+      else if (e.type === 'kick') hud.callout(e.caught ? e.target : e.kicker, e.caught ? 'LEG CATCH' : 'DIVE KICK', e.caught ? 'caught and thrown down' : 'knocked down', '#7a4a20');
       else if (e.type === 'disarm' && e.flick !== undefined) hud.callout(e.flick, 'FLICK', 'blades crossed: their sword is gone', '#8a2a8a');
       else if (e.type === 'disarm') { const by = w.events.find((x) => x.type === 'hit' && x.defender === e.fighter); if (by && by.type === 'hit') hud.callout(by.attacker, 'DISARM', 'their sword is on the floor', '#8a2a8a'); }
       else if (e.type === 'pickup') hud.callout(e.fighter, 'RE-ARMED', '', '#5a5a5a', 0.8);
@@ -1049,6 +1050,7 @@ function afterTick(m: Match): void {
     else if (e.type === 'clash' && e.perfect && e.by !== undefined) { face(e.by === e.a ? e.b : e.a, 'shock', 0.5); face(e.by, 'yell', 0.35); }
     else if (e.type === 'clash' && e.block) face(e.b, 'grimace', 0.3);
     else if (e.type === 'shove') face(e.shover, 'yell', 0.4);
+    else if (e.type === 'kick') face(e.caught ? e.target : e.kicker, 'yell', 0.4);
     else if (e.type === 'disarm') face(e.fighter, 'shock', 0.8);
     if (e.type === 'clash') {
       // Blades meet: bind (same tick), or the clash's loser is flung open and the winner kicks back.
@@ -1147,6 +1149,12 @@ function afterTick(m: Match): void {
       shake = Math.max(shake, e.critical ? 0.2 : 0.12);
       hud.pop(e.critical ? 0.6 : 0.35);
       punch = Math.max(punch, e.critical ? 1 : 0.7);
+    } else if (e.type === 'kick') {
+      play('block', { volume: 0.8, rate: 0.5 });
+      const down = w.fighters[e.caught ? e.kicker : e.target]!;
+      effects.dust(new Vector3(down.pos.x, 0.05, down.pos.z));
+      shake = Math.max(shake, 0.12);
+      punch = Math.max(punch, 0.4);
     } else if (e.type === 'shove') {
       play('block', { volume: 0.7, rate: 0.55 });          // a dull thud
       effects.dust(new Vector3(w.fighters[e.target]!.pos.x, 0.05, w.fighters[e.target]!.pos.z));
@@ -1774,6 +1782,7 @@ const CONTROLS = `Keyboard P1  A/D move (double-tap forward: sprint · double-ta
              Space catch (L1) · Space + forward: shove · Space + back: throw (wakizashi first, then the katana)
              Hold a cut: charge it (the blade glints when full; wins clashes, breaks catches)
              Blades crossed (same stance, close): change stance to flick their sword away
+             In a jump, S + a cut: dive kick (knocks down; a catch or a live cut beats it) · Sprinting, S: slide under high cuts
 Keyboard P2  ←/→ move · ↑/↓ stance · , horizontal cut · ; vertical cut · . sidestep · / jump · RShift catch
 Gamepad     stick/d-pad move+stance · □/X horizontal cut · △/Y vertical cut · ○/B or R1 sidestep · ✕/A jump · L1 catch (+ forward: shove, + back: throw) · Start: pause
 Kill replay R or Share/Select after a kill · Training room: 1 dummy behaviour · 2 its stance · 3 its cut

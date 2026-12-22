@@ -1,7 +1,7 @@
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
 import { isCharged, legsOut, zoneDisabled } from './fighter';
-import { BLOCKED_FRAMES, CATCH, CHARGE, EVADE_FREEZE, HITSTOP, KNOCK, PERFECT_DODGE_FRAMES, SHOVE } from './rules';
+import { BLOCKED_FRAMES, CATCH, CHARGE, EVADE_FREEZE, HITSTOP, KICK, KNOCK, PERFECT_DODGE_FRAMES, SHOVE } from './rules';
 import type { Ruleset } from './rules';
 import type { Capsule, Seg, Vec3, Zone } from './types';
 import { v3 } from './types';
@@ -121,6 +121,7 @@ export type SimEvent =
   | { type: 'evade'; attacker: number; defender: number; at: Vec3 }                       // a perfect dodge
   | { type: 'catch'; catcher: number; attacker: number; critical: boolean; at: Vec3 }     // a caught cut
   | { type: 'shove'; shover: number; target: number; at: Vec3 }                           // a knockdown
+  | { type: 'kick'; kicker: number; target: number; at: Vec3; caught?: boolean }          // dive kick: knockdown, or caught (the kicker goes down)
   | { type: 'disarm'; fighter: number; at: Vec3; flick?: number }                         // weapon knocked out of the hand (flick: by that fighter's stance flick)
   | { type: 'pickup'; fighter: number; at: Vec3 }
   | { type: 'throw'; fighter: number; kind: 'side' | 'main'; at: Vec3 }                    // a blade leaves the hand (throws.ts)
@@ -418,5 +419,54 @@ export function resolveShoves(fighters: readonly Fighter[], events: SimEvent[]):
     t.hitstop = Math.max(t.hitstop, HITSTOP.hit);
     s.hitstop = Math.max(s.hitstop, HITSTOP.hit);
     events.push({ type: 'shove', shover: s.id, target: t.id, at: v3((s.pos.x + t.pos.x) / 2, 1.1, s.pos.z) });
+  }
+}
+
+/** The kicking foot (right) in world space. */
+function kickFoot(f: Fighter): Vec3 { const j = jointsOf(f); return toWorld(f, j.footR); }
+
+/** Distance from point p to segment a-b. */
+function pointSeg(p: Vec3, a: Vec3, b: Vec3): number {
+  const ab = sub(b, a), t = clamp01(dot(sub(p, a), ab) / Math.max(1e-9, dot(ab, ab)));
+  return dist(p, lerp(a, b, t));
+}
+
+/**
+ * Dive kicks (Ruleset.diveKick). The foot meets a body: a knockdown that never kills. A catch that's
+ * live beats it (the kicker is pulled down instead); a cut in its live frames wins outright (the
+ * blade already had its chance in resolveCombat). Decided from start-of-resolution state, so
+ * two kickers meeting each other resolve the same either way round.
+ */
+export function resolveKicks(fighters: readonly Fighter[], events: SimEvent[]): void {
+  const landed: { k: Fighter; t: Fighter; at: Vec3; caught: boolean }[] = [];
+  for (const k of fighters) {
+    const ks = k.state;
+    if (ks.t !== 'kick' || ks.hit || ks.land !== undefined || k.hitstop > 0) continue;
+    const foot = kickFoot(k);
+    for (const t of fighters) {
+      if (!enemies(k, t) || t.state.t === 'dead' || t.state.t === 'dodge') continue;
+      if (Math.abs(t.pos.z - k.pos.z) > 0.3) continue;
+      if (!bodyParts(t).some((p) => pointSeg(foot, p.cap.a, p.cap.b) < p.cap.r + KICK.reach)) continue;
+      const ts = t.state;
+      if (ts.t === 'attack' && ts.frame >= ts.move.startup && ts.frame < ts.move.startup + ts.move.active) continue;
+      const caught = ts.t === 'catch' && ts.frame >= CATCH.startup && ts.frame < CATCH.startup + CATCH.active;
+      landed.push({ k, t, at: foot, caught });
+      break;
+    }
+  }
+  for (const { k, t, at, caught } of landed) {
+    if (k.state.t === 'kick') k.state.hit = true;
+    if (caught) {
+      // Caught by the leg and thrown down: the kicker lands on their back.
+      k.state = { t: 'stagger', frame: 0, duration: KICK.knockdown, down: true };
+      k.push -= k.facing * KICK.push;
+    } else {
+      t.state = legsOut(t) === 2 ? { t: 'stagger', frame: 0, duration: t.weapon.recoilFrames } : { t: 'stagger', frame: 0, duration: KICK.knockdown, down: true };
+      t.push += k.facing * KICK.push;
+      k.vy = KICK.bounce;                        // springs off them
+    }
+    t.hitstop = Math.max(t.hitstop, HITSTOP.hit);
+    k.hitstop = Math.max(k.hitstop, HITSTOP.hit);
+    events.push({ type: 'kick', kicker: k.id, target: t.id, at, caught: caught || undefined });
   }
 }

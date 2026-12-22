@@ -1,5 +1,5 @@
 import type { Fighter } from './fighter';
-import { BACKSTEP, CATCH, PICKUP, SHOVE, THROW_HEIGHT } from './rules';
+import { BACKSTEP, CATCH, KICK, PICKUP, SHOVE, SLIDE, THROW_HEIGHT } from './rules';
 import { gripsLeft, grounded, legsOut, throwDef, zoneDisabled } from './fighter';
 import type { Capsule, Stance, Vec3, WeaponDef, Zone } from './types';
 import { v3 } from './types';
@@ -186,6 +186,26 @@ export function poseOf(f: Fighter): Pose {
     p = { ...base, hips: add(base.hips, v3(0, -0.4 * d, 0)), lean: base.lean + 0.3 * d,
       handR: lerp(base.handR, v3(0.15, 0.18, 0.4), d), dir: lerp(norm(base.dir), v3(0, -0.3, 1), d),
       footR: add(base.footR, v3(0, 0, 0.15 * d)) };
+  } else if (s.t === 'kick') {
+    // Flying kick: the right leg shoots out forward and down, the left tucked, body leaning back,
+    // sword held back out of the way. After landing: crouched on the landing, slowly rising.
+    const out = Math.min(1, s.frame / 5);
+    if (s.land === undefined) {
+      p = { ...base, lean: -0.2 * out, hips: add(base.hips, v3(0, 0.02, -0.05 * out)),
+        footR: lerp(base.footR, v3(0.08, base.hips.y - 0.66, 0.66), out), footL: lerp(base.footL, v3(-0.12, base.hips.y - 0.35, -0.05), out),
+        handR: add(base.handR, v3(0.06 * out, 0.12 * out, -0.2 * out)) };
+    } else {
+      const total = s.hit ? KICK.hitRecovery : KICK.whiffRecovery, d = 1 - ease(s.land / total);
+      p = { ...base, hips: add(base.hips, v3(0, -0.3 * d, 0)), lean: base.lean + 0.12 * d,
+        footR: add(base.footR, v3(0, 0, 0.2 * d)), handR: add(base.handR, v3(0, -0.2 * d, -0.05 * d)) };
+    }
+  } else if (s.t === 'slide') {
+    // Baseball slide: lying back on one hip, the lead leg out ahead, sword held low along the body.
+    const t = s.frame / SLIDE.move, d = s.frame < SLIDE.move ? Math.min(1, t / 0.15) : 1 - ease((s.frame - SLIDE.move) / SLIDE.recovery);
+    const low = guardPose(f.weapon, 'low', true);
+    p = { ...low, hips: lerp(low.hips, v3(0, 0.3, -0.1), d), lean: low.lean - 1.1 * d,
+      footR: lerp(low.footR, v3(0.1, 0.08, 0.75), d), footL: lerp(low.footL, v3(-0.12, 0.08, 0.35), d),
+      handR: lerp(low.handR, v3(0.3, 0.45, 0.15), d), dir: lerp(norm(low.dir), v3(0.1, 0.15, 1), d) };
   } else if (s.t === 'stagger' && s.down) {
     // Knocked down: sit back hard, then get up over the last third.
     const t = s.frame / s.duration, d = t < 0.65 ? Math.min(1, t / 0.12) : 1 - ease((t - 0.65) / 0.35);
@@ -211,7 +231,7 @@ export function poseOf(f: Fighter): Pose {
       handL: p.handL ? add(p.handL, v3(0, -drop * 0.85, 0)) : null,
       footR: v3(0.14, 0.06, -0.3), footL: v3(-0.14, 0.06, -0.42), lean: p.lean + 0.04 };
   }
-  if (!grounded(f)) {                                // tuck the legs in the air
+  if (!grounded(f) && s.t !== 'kick') {             // tuck the legs in the air
     p = { ...p, footL: add(p.footL, v3(0, 0.25, 0.1)), footR: add(p.footR, v3(0, 0.3, 0.05)) };
   }
   return p;
