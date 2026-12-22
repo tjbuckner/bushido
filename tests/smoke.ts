@@ -186,6 +186,15 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
     check('without the wakizashi the katana is thrown: disarmed, and it lands as a drop', second.a.disarmed && second.a.weapon === FISTS && second.w.drops.length === 1 && second.ev.includes('deflect'));
     const off = throwAt(0, 'high', {}, 4, (w) => { w.rules = { ...w.rules, throws: false }; });
     check('throws off: Catch + Back does nothing', !off.dead && off.a.sidearm && !off.ev.includes('throw'));
+    const both = (sa: 'high' | 'mid' | 'low', sb: 'high' | 'mid' | 'low', clash = true) => {
+      const w = createDuel(KATANA, KATANA, 4);
+      w.rules = { ...w.rules, throwClash: clash };
+      w.fighters[0]!.stance = sa; w.fighters[1]!.stance = sb;
+      for (let t = 0; t < 120; t++) stepWorld(w, t === 0 ? w.fighters.map((f) => ({ ...NO_INTENT, catch: true, moveX: -f.facing })) : [NO_INTENT, NO_INTENT]);
+      return w.fighters.filter((f) => f.state.t === 'dead').length;
+    };
+    check('blade meets blade: same-height throws clash in the air, nobody dies', both('mid', 'mid') === 0 && both('high', 'high') === 0);
+    check('blade meets blade: different heights pass, both throwers die; off = same height passes too', both('high', 'low') === 2 && both('mid', 'mid', false) === 2);
   }
 
   // Stance flick (Nidhogg): blades crossed, change stance, their sword flies.

@@ -178,8 +178,11 @@ export class Match {
     const w = this.world;
     const intents = this.sides.map((s, i) => {
       const bot = this.bots[i];
+      // Bots only think once the fight is on: thinking through the intro, they queued a throw that
+      // fired on the first tick (both at once: 13% of level-8 rounds were throw-for-throw draws).
+      if (this.phase !== 'fight') return NO_INTENT;
       const live = bot ? bot.think(w) : human[(s.control as { slot: number }).slot] ?? NO_INTENT;
-      return this.phase === 'fight' && this.tug.hold <= 0 ? live : NO_INTENT;
+      return this.tug.hold <= 0 ? live : NO_INTENT;
     });
     stepWorld(w, intents);
     this.lastIntents = intents;

@@ -355,6 +355,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
           { label: 'Catch / shove', value: () => (r.catches ? 'On' : 'Off'), change: () => { r.catches = !r.catches; } },
           { label: 'Stance flick', value: () => (r.stanceFlick ? 'On' : 'Off'), sub: 'Blades crossed: change stance to knock their sword away.', change: () => { r.stanceFlick = !r.stanceFlick; } },
           { label: 'Throws', value: () => (r.throws ? 'On' : 'Off'), sub: 'Catch + back throws your wakizashi, then your katana.', change: () => { r.throws = !r.throws; } },
+          { label: 'Blade meets blade', value: () => ((r.throwClash ?? true) ? 'On' : 'Off'), sub: 'Two blades thrown at each other at the same height clash in the air and fall. Off: they pass and both throwers die.', change: () => { r.throwClash = !(r.throwClash ?? true); } },
           { label: 'Dive kick', value: () => (r.diveKick ? 'On' : 'Off'), sub: 'In a jump, Down + a cut: a diagonal kick that knocks down. A catch or a live cut beats it.', change: () => { r.diveKick = !r.diveKick; } },
           { label: 'Slide', value: () => (r.slide ? 'On' : 'Off'), sub: 'Sprinting, press Down: slide under high and mid cuts, end crouched. Low cuts still hit.', change: () => { r.slide = !r.slide; } },
           { label: 'HP bars', value: () => (r.hpMode ? 'On' : 'Off'), sub: 'Off: one good cut kills (Bushido Blade). On: hits cost HP and you die at 0; limb wounds still cripple.', change: () => { r.hpMode = !r.hpMode; } },

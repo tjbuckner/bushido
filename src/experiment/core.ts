@@ -23,6 +23,7 @@ export const VARIANTS: Record<string, Ruleset> = {
   'sword arm disarms (BB)':        { ...DEFAULT_RULES, swordArmSwitch: false },
   'no charged cuts':               { ...DEFAULT_RULES, chargedCuts: false },
   'no throws':                     { ...DEFAULT_RULES, throws: false },
+  'throws pass through each other': { ...DEFAULT_RULES, throwClash: false },
   'no stance flick':               { ...DEFAULT_RULES, stanceFlick: false },
   'no dive kick or slide':         { ...DEFAULT_RULES, diveKick: false, slide: false },
   'HP-bar mode':                   { ...DEFAULT_RULES, hpMode: true },

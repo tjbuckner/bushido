@@ -61,8 +61,29 @@ export function resolveThrows(w: World, events: SimEvent[]): void {
   // Flight and contacts: collected first, then applied, so fighter order never matters.
   const next: Projectile[] = [];
   const drops: Drop[] = [];
+  // Blade meets blade (Ruleset.throwClash): enemy throws at the same height, flying at each other,
+  // whose paths overlap this tick both stop where they meet. Tested on every pair, so symmetric.
+  const clashed = new Set<number>();
+  if (w.rules.throwClash ?? true) {
+    for (let i = 0; i < proj.length; i++) for (let j = i + 1; j < proj.length; j++) {
+      const a = proj[i]!, b = proj[j]!;
+      if (a.team === b.team || a.stance !== b.stance || a.dir === b.dir) continue;
+      const r = a.def.radius + b.def.radius;
+      if ((a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z) > r * r * 4) continue;
+      const gap = (b.x - a.x) * a.dir;                                     // distance between them along a's flight
+      const close = (a.def.speed + b.def.speed) / TICK_RATE + r;           // how far they close this tick
+      if (gap < -r || gap > close) continue;
+      const mid = (a.x + b.x) / 2;
+      for (const [p, o] of [[a, b], [b, a]] as const) {
+        clashed.add(p.id);
+        events.push({ type: 'deflect', owner: p.owner, by: o.owner, kind: p.kind, caught: false, at: v3(mid, p.y, p.z) });
+        if (p.weapon) drops.push(landAt(w, p, mid));
+      }
+    }
+  }
   const hits: { p: Projectile; f: Fighter; zone: Zone; at: Vec3 }[] = [];
   for (const p of proj) {
+    if (clashed.has(p.id)) continue;
     const step = p.def.speed / TICK_RATE;
     const from = v3(p.x, p.y, p.z), to = v3(p.x + p.dir * step, p.y, p.z);
     // Earliest contact along this tick's path (s = 0..1), over every enemy and every way to stop it.

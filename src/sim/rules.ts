@@ -92,6 +92,9 @@ export interface Ruleset {
    *  (you're disarmed). Thrown blades fly straight at your stance's height; guards and blades deflect
    *  them, a catch at that height snatches them, a dodge lets them pass. See ThrowDef. */
   throws: boolean;
+  /** Two blades thrown at each other at the same height meet in the air and both fall (a clash),
+   *  instead of passing through and killing both throwers. Different heights still pass. */
+  throwClash?: boolean;
   /** Nidhogg's flick: while two guards' blades touch, changing stance knocks the other sword out of
    *  its owner's hand (it lands FLICK.fly metres behind them). Both changing on the same tick cancel. */
   stanceFlick: boolean;
@@ -108,7 +111,7 @@ export interface Ruleset {
    *  is HP reaching 0. Limb wounds still cripple. Off = Bushido Blade (one good cut kills). */
   hpMode: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short
