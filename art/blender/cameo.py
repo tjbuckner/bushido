@@ -51,25 +51,25 @@ def build():
 
     # Head: a long face with a strong jaw, big tinted glasses, a white bucket hat.
     h = lib.Part('head')
-    h.loft([ring(0.0, 0.048, 0.05, shade(SKIN, 0.85)), ring(0.07, 0.05, 0.055, SKIN),
-            ring(0.10, 0.07, 0.082, SKIN, cz=0.006), ring(0.15, 0.08, 0.092, SKIN, cz=0.004),
-            ring(0.21, 0.084, 0.096, SKIN), ring(0.26, 0.08, 0.09, SKIN), ring(0.30, 0.055, 0.065, SKIN)], sides=10)
+    h.loft([ring(0.0, 0.05, 0.05, shade(SKIN, 0.85)), ring(0.065, 0.056, 0.056, SKIN),
+            ring(0.095, 0.082, 0.084, SKIN, cz=0.006), ring(0.14, 0.092, 0.094, SKIN, cz=0.005),
+            ring(0.2, 0.094, 0.097, SKIN), ring(0.25, 0.088, 0.092, SKIN), ring(0.29, 0.06, 0.068, SKIN)], sides=10)
     h.cone((0, 0.185, 0.09), (0, 0.16, 0.125), 0.017, shade(SKIN, 0.95), sides=5)              # nose
     h.box((0, 0.122, 0.09), (0.034, 0.03, 0.014), MOUTH)                                        # "ooh"
     h.box((0, 0.141, 0.093), (0.042, 0.007, 0.012), shade(SKIN, 0.7))                           # upper lip
     h.box((0, 0.104, 0.092), (0.04, 0.007, 0.012), shade(SKIN, 0.75))                           # lower lip
     for s in (-1, 1):
-        h.box((s * 0.04, 0.205, 0.1), (0.058, 0.04, 0.012), GLASS)                              # lenses
-        h.box((s * 0.04, 0.227, 0.103), (0.064, 0.008, 0.012), FRAME)                           # heavy top rims
-        h.box((s * 0.086, 0.215, 0.05), (0.008, 0.008, 0.1), FRAME)                             # arms to the ears
-        h.box((s * 0.088, 0.19, 0.0), (0.016, 0.045, 0.03), shade(SKIN, 0.9))                   # ears
-        h.box((s * 0.08, 0.235, -0.01), (0.022, 0.05, 0.11), HAIR)                              # grey temples
-        h.box((s * 0.035, 0.248, 0.097), (0.04, 0.008, 0.01), HAIR, rot=(0, 0, -s * 0.35))      # brows, raised inside (wince)
-    h.box((0, 0.21, 0.106), (0.022, 0.008, 0.008), FRAME)                                       # bridge
-    h.loft([ring(0.25, 0.098, 0.108, HAT), ring(0.27, 0.1, 0.11, BAND), ring(0.29, 0.098, 0.108, HAT),
-            ring(0.34, 0.088, 0.098, HAT), ring(0.355, 0.07, 0.078, shade(HAT, 0.95))], sides=12)  # crown
-    h.loft([ring(0.258, 0.1, 0.11, shade(HAT, 0.9)), ring(0.236, 0.155, 0.165, HAT), ring(0.226, 0.165, 0.175, shade(HAT, 0.8))],
-           sides=12, cap_start=False, cap_end=False)                                            # floppy brim
+        h.box((s * 0.043, 0.2, 0.1), (0.066, 0.05, 0.012), GLASS)                              # lenses
+        h.box((s * 0.043, 0.226, 0.103), (0.072, 0.012, 0.014), FRAME)                           # heavy top rims
+        h.box((s * 0.093, 0.218, 0.05), (0.008, 0.008, 0.1), FRAME)                             # arms to the ears
+        h.box((s * 0.096, 0.18, 0.0), (0.016, 0.048, 0.03), shade(SKIN, 0.9))                   # ears
+        h.box((s * 0.088, 0.215, -0.02), (0.02, 0.04, 0.1), HAIR)                              # grey temples
+        h.box((s * 0.04, 0.238, 0.097), (0.042, 0.008, 0.01), HAIR, rot=(0, 0, -s * 0.35))      # brows, raised inside (wince)
+    h.box((0, 0.214, 0.106), (0.02, 0.008, 0.008), FRAME)                                       # bridge
+    h.loft([ring(0.24, 0.104, 0.11, HAT), ring(0.26, 0.106, 0.112, BAND), ring(0.28, 0.104, 0.11, HAT),
+            ring(0.33, 0.1, 0.106, HAT), ring(0.365, 0.088, 0.094, HAT), ring(0.375, 0.06, 0.066, shade(HAT, 0.95))], sides=12)  # deep crown
+    h.loft([ring(0.25, 0.106, 0.112, shade(HAT, 0.9)), ring(0.215, 0.14, 0.148, HAT), ring(0.2, 0.15, 0.158, shade(HAT, 0.8))],
+           sides=12, cap_start=False, cap_end=False)                                            # short brim, turned down
     h.build(mat)
 
     # Hand: comes up to cover the mouth. Palm faces -z (toward the face when raised in front of it).
