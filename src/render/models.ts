@@ -5,6 +5,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { BaseTexture, Mesh, Scene } from '@babylonjs/core';
 import { ps1Material } from './ps1';
+import { LIGHT } from './setup';
 
 /**
  * Character models built in Blender (art/blender) and exported as .glb. Each mesh is named after
@@ -45,6 +46,7 @@ export function loadModel(scene: Scene, url: string): Promise<ModelTemplate> {
       for (const n of c.transformNodes) n.dispose();
       const mat = ps1Material(scene, `model-${url}`);
       mat.diffuseColor = Color3.White();
+      mat.emissiveColor = new Color3(LIGHT.model, LIGHT.model, LIGHT.model);   // multiplied by the texture: a soft fill
       // The atlas PNG sits beside the .glb. Loading it directly keeps it in plain sRGB (the copy
       // embedded in the glTF comes through the PBR pipeline's colour conversion and looks too dark).
       atlas?.dispose();

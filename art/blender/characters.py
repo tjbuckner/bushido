@@ -506,7 +506,8 @@ def build(cid, out_dir):
         img = atlas.save(os.path.join(out_dir, f'{cid}-{ci}.png'))
         mat = lib.make_material(f'{cid}_{ci}', img)
         objs = [p.build(mat) for p in parts]
-        lib.bake_ao(objs)
+        # A projected painting already has its shading painted in: only a hint of AO on top.
+        lib.bake_ao(objs, strength=0.1 if costume.get('painted') else 0.3)
         path = os.path.join(out_dir, f'{cid}-{ci}.glb')
         lib.export_glb(path)
         tris = sum(len(o.data.polygons) for o in objs)

@@ -8,7 +8,9 @@ import type { Camera } from '@babylonjs/core';
 import { PS1, crtOverlay, setupPs1 } from './ps1';
 
 /** Contrast: fill (ambient) down, key (sun) up. Every stage's light levels are multiplied by these. */
-export const LIGHT = { fill: 0.55, key: 1.7 };
+// `model` is extra unlit fill on character models (their textures carry painted shading, so
+// shadowed sides would otherwise go near black), like a fighting game's character light rig.
+export const LIGHT = { fill: 0.55, key: 1.7, model: 0.32 };
 
 /** Engine, scene, lights and fog shared by every page. Call `attach(camera)` once a camera exists. */
 export function createScene(canvas: HTMLCanvasElement, bg = '#17151a') {

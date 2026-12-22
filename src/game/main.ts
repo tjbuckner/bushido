@@ -1,5 +1,7 @@
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
 import { ShowcaseCamera } from './showcase';
+import { Ray } from '@babylonjs/core/Culling/ray';
+import type { AbstractMesh } from '@babylonjs/core';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core';
@@ -16,7 +18,8 @@ import type { StartSettings } from '../net/link';
 import { RollbackSession } from '../net/rollback';
 import type { RollbackGame } from '../net/rollback';
 import type { MatchSnapshot } from './match';
-import { MUSASHI } from '../render/characters';
+import { MUSASHI, ROSTER } from '../render/characters';
+import type { CharacterLook } from '../render/puppet';
 import { Effects } from '../render/effects';
 import { HitboxOverlay, MODELS, Puppet, preloadLooks } from '../render/puppet';
 import { flat } from '../render/ps1';
@@ -54,7 +57,7 @@ function setStage(id: StageId): void {
 }
 const effects = new Effects(scene);
 if (new URLSearchParams(location.search).get('models') === 'v1') MODELS.enabled = false;
-await preloadLooks(scene, [MUSASHI]);
+await preloadLooks(scene, ROSTER);
 const input = new InputManager();
 const hud = new Hud(document.body);
 hud.visible = false;
@@ -166,6 +169,12 @@ function buildViews(m: Match): void {
   });
 }
 
+/** Demo mode draws its fighters from everyone whose weapon the sim can fight with (only the katana
+ *  so far); new characters join automatically once their weapon exists. */
+const DEMO_POOL: CharacterLook[] = ROSTER.filter((l) => l.weapon.id === 'katana');
+const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]!;
+let demoBouts = 0;
+
 function start(m: Mode): void {
   if (m === 'online') return;                       // online matches start from the lobby
   if (net) leaveOnline();
@@ -177,16 +186,24 @@ function start(m: Mode): void {
   const sides: [Side, Side] =
     m === 'bot' ? [human(0, 'P1'), bot(settings.botLevel, c2)]
     : m === 'local' ? [human(0, 'P1'), human(1, 'P2')]
-    : m === 'demo' ? [bot(7 + Math.floor(Math.random() * 3), c1), bot(7 + Math.floor(Math.random() * 3), c2)]
+    : m === 'demo' ? demoSides(bot)
     : [bot(settings.levelA, c1, `A · Lv${settings.levelA}`), bot(settings.levelB, c2, `B · Lv${settings.levelB}`)];
   match = new Match(sides, m === 'botbot' || m === 'demo' ? 1e9 : 5, settings.seed ?? (Date.now() % 100000) + 1, { ...settings.rules });
-  setStage(settings.stage);
+  // Demo: every bout is a fresh random pairing on a random stage (the first honours ?stage=).
+  setStage(m === 'demo' && demoBouts++ > 0 ? pick(STAGES).id : settings.stage);
   buildViews(match);
   effects.clear();
   lastRound = match.round;
   paused = false;
   applyBlindLighting(m === 'bot' && settings.blind);
   showMenu(false);
+}
+
+function demoSides(bot: (level: number, costume: number, name?: string) => Side): [Side, Side] {
+  const a = pick(DEMO_POOL), b = pick(DEMO_POOL);
+  const level = () => 6 + Math.floor(Math.random() * 4);
+  const sa = bot(level(), 0), sb = bot(level(), a === b ? 1 : 0);   // a mirror match tints player 2
+  return [{ ...sa, look: a }, { ...sb, look: b }];
 }
 
 // ------------------------------------------------------------------------------------------
@@ -484,6 +501,35 @@ const camPos = new Vector3(0, 1.4, -5);
 const camTarget = new Vector3(0, 1, 0);
 const showcase = new ShowcaseCamera();
 
+// Demo camera cheat: scenery between the camera and a fighter (a bamboo stalk, a post) is hidden
+// while it's in the way, the way film crews pull set pieces out of a shot. Floors and anything big
+// enough to stand on stay.
+let occluders = new Set<AbstractMesh>();
+function hideOccluders(): void {
+  const want = new Set<AbstractMesh>();
+  if (mode === 'demo' && match) {
+    const cam = camera.position;
+    const meshes = stage.root.getChildMeshes(true).filter((m) => {
+      const b = m.getBoundingInfo().boundingBox, ext = b.extendSizeWorld;
+      return m.name !== 'ground' && b.maximumWorld.y > 0.3 && Math.max(ext.x, ext.z) < 4;
+    });
+    for (const f of match.world.fighters) for (const y of [0.4, 1.1, 1.7]) {
+      const to = new Vector3(f.pos.x, y, f.pos.z).subtract(cam);
+      const len = to.length();
+      const ray = new Ray(cam, to.scale(1 / len), len);
+      for (const m of meshes) {
+        if (want.has(m)) continue;
+        const b = m.getBoundingInfo().boundingBox;
+        const along = Vector3.Dot(b.centerWorld.subtract(cam), ray.direction);
+        if (along > -0.3 && along < len - 0.35 && ray.intersectsBoxMinMax(b.minimumWorld, b.maximumWorld, 0.3)) want.add(m);
+      }
+    }
+  }
+  for (const m of occluders) if (!want.has(m) && !m.isDisposed()) m.setEnabled(true);
+  for (const m of want) m.setEnabled(false);
+  occluders = want;
+}
+
 engine.runRenderLoop(() => {
   const dt = Math.min(engine.getDeltaTime() / 1000, 0.25);
   renderFrame++;
@@ -514,6 +560,7 @@ engine.runRenderLoop(() => {
       if (m.round !== lastRound) {                     // new round or rematch: clean the floor, reset views
         lastRound = m.round;
         effects.clear();
+        if (mode === 'demo') { start('demo'); break; }    // demo: new fighters and stage after every kill
         buildViews(m);
       }
       if (stepOnce) { stepOnce = false; acc = 0; break; }
@@ -612,6 +659,7 @@ engine.runRenderLoop(() => {
   if (mode === 'demo') camera.setTarget(new Vector3(camTarget.x + sx * 0.5, camTarget.y + sy * 0.5, camTarget.z));
   else camera.setTarget(new Vector3(camTarget.x + sx * 0.5, 1.0 + sy * 0.5, 0));
 
+  hideOccluders();
   if (m && !menuOpen && mode !== 'demo') hud.update(m, blindOn() ? 'blind: you see your opponent only when they make a sound' : '');
   scene.render();
 });

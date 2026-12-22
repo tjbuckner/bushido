@@ -67,9 +67,10 @@ export function applyEnv(scene: Scene, env: Env, lights: { hemi: { intensity: nu
   lights.sun.intensity = env.sun * LIGHT.key;
 }
 
-function ground(scene: Scene, half: number, color: string, depth = 14): Mesh {
-  const g = MeshBuilder.CreateBox('ground', { width: half * 2 + 30, height: 0.1, depth }, scene);
-  g.position.set(0, -0.05, depth / 2 - 3);
+// Big enough that the demo camera, which roams in front of and behind the fighters, never sees an edge.
+function ground(scene: Scene, half: number, color: string, depth = 40): Mesh {
+  const g = MeshBuilder.CreateBox('ground', { width: half * 2 + 60, height: 0.1, depth }, scene);
+  g.position.set(0, -0.05, depth / 2 - 18);
   g.material = flat(scene, color);
   return g;
 }
