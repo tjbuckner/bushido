@@ -9,7 +9,9 @@ export class FilmGrain {
   private on = false;
   private timer = 0;
 
-  constructor(parent: HTMLElement = document.body, private strength = 0.16) {
+  strength: number;
+  constructor(parent: HTMLElement = document.body, strength = 0.16) {
+    this.strength = strength;
     this.el = document.createElement('div');
     Object.assign(this.el.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '3', mixBlendMode: 'overlay',
       backgroundSize: '192px 192px', imageRendering: 'pixelated', display: 'none' });

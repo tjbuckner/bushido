@@ -87,16 +87,37 @@ export function ps1Material(scene: Scene, name: string): StandardMaterial {
   return mat;
 }
 
+/**
+ * Colour grading for the whole scene (applied before the PS1 dither): black-and-white, keeping only
+ * strong reds (blood) when keepRed is on, plus contrast and saturation. Presets live in LOOKS.
+ */
+export interface LookSettings { mono: number; keepRed: number; contrast: number; saturation: number; grain: number }
+export const LOOKS = {
+  film:   { name: 'Kurosawa film', sub: 'Black & white, only the blood in colour, film grain.', mono: 1, keepRed: 1, contrast: 1.28, saturation: 1, grain: 0.16 },
+  noir:   { name: 'Noir', sub: 'Hard black & white, no colour at all.', mono: 1, keepRed: 0, contrast: 1.45, saturation: 1, grain: 0.2 },
+  game:   { name: 'Video game', sub: 'Full colour, clean.', mono: 0, keepRed: 0, contrast: 1.06, saturation: 1.05, grain: 0 },
+  colour: { name: 'Colour film', sub: 'Rich colour with grain, like a 60s print.', mono: 0, keepRed: 0, contrast: 1.12, saturation: 1.25, grain: 0.13 },
+} as const;
+export type LookId = keyof typeof LOOKS;
+export const LOOK: LookSettings = { ...LOOKS.film };
+
 ShaderStore.ShadersStore['ps1DitherFragmentShader'] = `
   precision highp float;
   varying vec2 vUV;
   uniform sampler2D textureSampler;
   uniform vec2 screenSize;
   uniform float levels;
+  uniform vec4 look;   // mono, keepRed, contrast, saturation
   float bayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
   float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
   void main() {
     vec3 c = texture2D(textureSampler, vUV).rgb;
+    float l = dot(c, vec3(0.299, 0.587, 0.114));
+    // Blood: strongly red pixels (red well above green and blue) keep their colour in the mono look.
+    float red = look.y * smoothstep(0.22, 0.38, c.r - max(c.g, c.b)) * (1.0 - smoothstep(0.07, 0.16, abs(c.g - c.b)));   // deep red, not orange/skin
+    vec3 g = mix(vec3(l), c, look.w);
+    g = mix(g, vec3(l), look.x * (1.0 - red));
+    c = clamp((g - 0.5) * look.z + 0.5, 0.0, 1.0);
     float d = bayer4(vUV * screenSize) - 0.5;
     c = floor(c * levels + d + 0.5) / levels;
     gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
@@ -105,9 +126,10 @@ ShaderStore.ShadersStore['ps1DitherFragmentShader'] = `
 /** Sets up low-res rendering + dithering for a camera. Returns a function to re-apply settings. */
 export function setupPs1(engine: AbstractEngine, camera: Camera): () => void {
   const canvas = engine.getRenderingCanvas()!;
-  const dither = new PostProcess('ps1Dither', 'ps1Dither', ['screenSize', 'levels'], null, 1.0, camera,
+  const dither = new PostProcess('ps1Dither', 'ps1Dither', ['screenSize', 'levels', 'look'], null, 1.0, camera,
     Texture.NEAREST_SAMPLINGMODE, engine);
   dither.onApply = (e) => {
+    e.setFloat4('look', LOOK.mono, LOOK.keepRed, LOOK.contrast, LOOK.saturation);
     e.setFloat2('screenSize', dither.width, dither.height);
     e.setFloat('levels', PS1.enabled ? 31 : 255);
   };

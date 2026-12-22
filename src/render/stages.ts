@@ -42,8 +42,11 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 export function buildStage(scene: Scene, id: StageId, half: number): Stage {
   const root = new TransformNode(`stage-${id}`, scene);
-  const before = new Set(scene.meshes);
-  const adopt = () => { for (const m of scene.meshes) if (!before.has(m) && !m.parent) m.parent = root; };
+  const before = new Set<unknown>([...scene.meshes, ...scene.transformNodes]);
+  // Everything the stage builds hangs off root (meshes and nodes), so dispose() takes it all.
+  const adopt = () => {
+    for (const m of [...scene.meshes, ...scene.transformNodes]) if (m !== root && !before.has(m) && !m.parent) m.parent = root;
+  };
   let stage: Omit<Stage, 'root' | 'dispose'>;
   switch (id) {
     case 'bamboo': stage = bamboo(scene, half); break;
@@ -110,6 +113,7 @@ function bamboo(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
     stalks.push({ x, z, h, mesh: bambooStalk(scene, x, z, h, 0.045), cut: false });
   }
   const leafMat = flat(scene, '#8fae58');
+  const debris = new TransformNode('bamboo-debris', scene);   // cut stalks and leaves: adopted, so they go with the stage
   const falling: { m: Mesh; v: Vector3; life: number }[] = [];
 
   return {
@@ -127,8 +131,10 @@ function bamboo(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
               s.mesh.dispose();
               const stump = bambooStalk(scene, s.x, s.z, cutY, 0.045);
               stump.rotation.z = 0;
+              stump.parent = debris;
               const top = bambooStalk(scene, 0, 0, s.h - cutY, 0.045);
               const pivot = new TransformNode('pivot', scene);
+              pivot.parent = debris;
               pivot.position.set(s.x, cutY, s.z);
               top.parent = pivot;
               top.position.set(0, (s.h - cutY) / 2, 0);
@@ -137,6 +143,7 @@ function bamboo(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
               for (let i = 0; i < 14; i++) {
                 const m = MeshBuilder.CreateBox('leaf', { width: 0.08, height: 0.01, depth: 0.03 }, scene);
                 m.material = leafMat;
+                m.parent = debris;
                 m.position.set(s.x + rnd(-0.6, 0.6), rnd(3, s.h), s.z + rnd(-0.4, 0.4));
                 falling.push({ m, v: new Vector3(rnd(-0.3, 0.3), rnd(-0.6, -0.3), rnd(-0.2, 0.2)), life: 6 });
               }
@@ -216,7 +223,7 @@ function snowBridge(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'>
   proto.material = flakeMat;
   proto.isVisible = false;
   const flakes: InstancedMesh[] = [];
-  for (let i = 0; i < 320; i++) {
+  for (let i = 0; i < 560; i++) {
     const f = proto.createInstance('f');
     f.position.set(rnd(-half - 4, half + 4), rnd(0, 6), rnd(-2.5, 6));
     flakes.push(f);
@@ -249,13 +256,29 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
   sm.disableLighting = true;
   sm.fogEnabled = false;
   sun.material = sm;
-  const tree = MeshBuilder.CreateCylinder('trunk', { height: 3, diameterTop: 0.12, diameterBottom: 0.3, tessellation: 5 }, scene);
-  tree.position.set(6, 1.5, 9);
-  tree.rotation.z = 0.15;
-  tree.material = flat(scene, '#241c16');
-  const crown = MeshBuilder.CreateSphere('crown', { diameterX: 3, diameterY: 1.2, diameterZ: 2, segments: 2 }, scene);
-  crown.position.set(6.3, 3.2, 9);
-  crown.material = flat(scene, '#2c2a1c');
+  // A lone sakura on the hill: a leaning dark trunk with a few low-poly blossom clouds, and petals on the wind.
+  const barkMat = flat(scene, '#2a1d18');
+  const trunk = MeshBuilder.CreateCylinder('trunk', { height: 3.4, diameterTop: 0.16, diameterBottom: 0.4, tessellation: 6 }, scene);
+  trunk.position.set(5.2, 1.6, 7); trunk.rotation.z = 0.22; trunk.material = barkMat;
+  for (const [x, y, r, len] of [[4.6, 2.6, 0.9, 1.6], [5.6, 2.9, -0.8, 1.8], [5.0, 3.1, 0.3, 1.3]] as const) {
+    const br = MeshBuilder.CreateCylinder('branch', { height: len, diameterTop: 0.05, diameterBottom: 0.13, tessellation: 5 }, scene);
+    br.position.set(x, y, 7); br.rotation.z = r; br.material = barkMat;
+  }
+  const pinks = ['#e7a9bd', '#f2c6d3', '#d98aa5'].map((c) => flat(scene, c));
+  for (const [x, y, z, s] of [[5.0, 3.6, 7, 2.4], [3.8, 3.1, 7.3, 1.7], [6.4, 3.4, 6.8, 1.9], [4.4, 4.2, 6.9, 1.6], [5.9, 4.1, 7.2, 1.5], [3.3, 2.6, 7, 1.0], [7.0, 2.8, 7.1, 1.1]] as const) {
+    const c = MeshBuilder.CreateIcoSphere('blossom', { radius: s / 2, subdivisions: 1, flat: true }, scene);
+    c.position.set(x, y, z); c.scaling.y = 0.7; c.rotation.y = Math.random() * 3;
+    c.material = pinks[Math.floor(Math.random() * pinks.length)]!;
+  }
+  const petalProto = MeshBuilder.CreateBox('petal', { width: 0.045, height: 0.008, depth: 0.03 }, scene);
+  petalProto.material = flat(scene, '#f4c8d6'); petalProto.isVisible = false;
+  const petals: { m: InstancedMesh; s: number }[] = [];
+  for (let i = 0; i < 260; i++) {
+    const m = petalProto.createInstance('p');
+    m.position.set(rnd(-half - 4, half + 6), rnd(0, 5.5), rnd(-2, 7));
+    m.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6));
+    petals.push({ m, s: rnd(0.6, 1.4) });
+  }
   const colors = ['#a79a5c', '#b8aa66', '#8f8550', '#c2b574'].map((c) => flat(scene, c));
   const protos = colors.map((m) => {
     const p = MeshBuilder.CreateBox('blade', { width: 0.035, height: 1, depth: 0.012 }, scene);
@@ -285,6 +308,15 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
       t += dt;
       const gust = 0.15 + 0.25 * Math.max(0, Math.sin(t * 0.6));
       for (const b of blades) b.m.rotation.z = Math.sin(t * 2.1 + b.x * 0.7 + b.phase * 0.3) * gust - gust * 0.6;
+      // Petals ride the same gusts: drift sideways, flutter, fall, wrap round.
+      for (let i = 0; i < petals.length; i++) {
+        const p = petals[i]!, m = p.m;
+        m.position.y -= dt * 0.35 * p.s;
+        m.position.x -= dt * (0.4 + gust * 3) * p.s;
+        m.position.z += Math.sin(t * 1.3 + i) * dt * 0.2;
+        m.rotation.x += dt * 2.5 * p.s; m.rotation.z += dt * 1.7;
+        if (m.position.y < 0.03 || m.position.x < -half - 6) { m.position.set(rnd(-half, half + 8), rnd(3, 5.5), rnd(-2, 7)); }
+      }
     },
   };
 }
