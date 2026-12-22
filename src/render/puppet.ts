@@ -1,5 +1,8 @@
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
+const FOOT_SPLAY = 0.25;   // radians each foot turns outward (presentation only)
+const FOOT_SPLAY_R = Quaternion.RotationAxis(new Vector3(0, 1, 0), FOOT_SPLAY);
+const FOOT_SPLAY_L = Quaternion.RotationAxis(new Vector3(0, 1, 0), -FOOT_SPLAY);
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
@@ -251,8 +254,9 @@ export class Puppet {
     aim(B.weapon, hand, hand.add(v(j.dir)), new Vector3(1, 0, 0));
     aim(B.thighR, v(j.hipR), v(j.kneeR)); aim(B.shinR, v(j.kneeR), v(j.footR));
     aim(B.thighL, v(j.hipL), v(j.kneeL)); aim(B.shinL, v(j.kneeL), v(j.footL));
-    B.footR.position.copyFrom(v(j.footR)); B.footR.rotationQuaternion = Quaternion.Identity();
-    B.footL.position.copyFrom(v(j.footL)); B.footL.rotationQuaternion = Quaternion.Identity();
+    // Toes turned a little out, as a samurai stands (the target turnaround splays them ~15 degrees).
+    B.footR.position.copyFrom(v(j.footR)); B.footR.rotationQuaternion = FOOT_SPLAY_R.clone();
+    B.footL.position.copyFrom(v(j.footL)); B.footL.rotationQuaternion = FOOT_SPLAY_L.clone();
   }
 
   /** 0 = invisible, 1 = normal. Used by the blind-view prototype. */
