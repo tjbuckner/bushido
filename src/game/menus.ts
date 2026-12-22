@@ -53,7 +53,7 @@ export interface MenuCtx {
   video: { ps1(): boolean; crt(): boolean; togglePs1(): void; toggleCrt(): void; screen: CrtScreen };
   sound: { volume(): number; setVolume(v: number): void };
   downloadLogs(): void;
-  hud: { prompts(): boolean; foeStance(): boolean; togglePrompts(): void; toggleFoeStance(): void };
+  hud: { prompts(): boolean; foeStance(): boolean; togglePrompts(): void; toggleFoeStance(): void; mono(): boolean; toggleMono(): void; grain(): boolean; toggleGrain(): void };
   controlsText: string;
 }
 
@@ -212,6 +212,8 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'PS1 filter', value: () => (ctx.video.ps1() ? 'On' : 'Off'), change: () => ctx.video.togglePs1() },
         { label: 'CRT filter', value: () => (ctx.video.crt() ? 'On' : 'Off'), change: () => ctx.video.toggleCrt() },
         { label: 'CRT settings…', act: () => screens.push('crt') },
+        { label: 'Black & white', value: () => (ctx.hud.mono() ? 'On' : 'Off'), sub: 'The Kurosawa film look.', change: () => ctx.hud.toggleMono() },
+        { label: 'Film grain', value: () => (ctx.hud.grain() ? 'On' : 'Off'), change: () => ctx.hud.toggleGrain() },
         { label: 'Button prompts', value: () => (ctx.hud.prompts() ? 'On' : 'Off'), change: () => ctx.hud.togglePrompts() },
         { label: 'Enemy stance', value: () => (ctx.hud.foeStance() ? 'Shown' : 'Hidden'), sub: 'Hidden makes catches a real read.', change: () => ctx.hud.toggleFoeStance() },
         { label: 'Rules…', act: () => screens.push('rules') },

@@ -8,6 +8,7 @@ import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { KillCallout } from './killcam';
+import { FilmGrain } from '../render/film';
 import { downloadLogs, logTick, startLog } from './playlog';
 import { keyName } from './prompts';
 import { Ragdoll } from '../render/ragdoll';
@@ -272,7 +273,14 @@ function merge(a: Intent, b: Intent): Intent {
 }
 
 /** HUD preferences (saved): button prompts and showing the opponent's stance. */
-const hudOpts = { prompts: true, foeStance: true, ...JSON.parse(localStorage.getItem('chanbara.hud') ?? '{}') as object } as { prompts: boolean; foeStance: boolean };
+const hudOpts = { prompts: true, foeStance: true, mono: true, grain: true, ...JSON.parse(localStorage.getItem('chanbara.hud') ?? '{}') as object } as { prompts: boolean; foeStance: boolean; mono: boolean; grain: boolean };
+const grain = new FilmGrain(document.body);
+/** Black-and-white film look on the 3D scene (the HUD keeps its colours so it stays readable). */
+function applyMono(): void {
+  const cv = engine.getRenderingCanvas();
+  if (cv) cv.style.filter = hudOpts.mono ? 'grayscale(1) contrast(1.22) brightness(1.04)' : '';
+  grain.enabled = hudOpts.grain;
+}
 const saveHud = () => localStorage.setItem('chanbara.hud', JSON.stringify(hudOpts));
 /** Which device each local player used last, so prompts show pad glyphs or keyboard keys. */
 const usingPad = [false, false];
@@ -1109,10 +1117,15 @@ const menuCtx: MenuCtx = {
     prompts: () => hudOpts.prompts, foeStance: () => hudOpts.foeStance,
     togglePrompts: () => { hudOpts.prompts = !hudOpts.prompts; saveHud(); },
     toggleFoeStance: () => { hudOpts.foeStance = !hudOpts.foeStance; saveHud(); },
+    mono: () => hudOpts.mono,
+    toggleMono: () => { hudOpts.mono = !hudOpts.mono; saveHud(); applyMono(); },
+    grain: () => hudOpts.grain,
+    toggleGrain: () => { hudOpts.grain = !hudOpts.grain; saveHud(); applyMono(); },
   },
   controlsText: CONTROLS,
 };
 registerMenus(screens, menuCtx);
+applyMono();
 
 // Debug-friendly deep links: ?mode=botbot&a=5&b=9&speed=2&hitboxes=1
 {
