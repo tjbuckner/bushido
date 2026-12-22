@@ -75,6 +75,10 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   the target's painting onto the atlas (torso, pelvis, left leg, face; sleeves stay hand-painted) and
   fills unseen texels with tinted procedural cloth. Each projected part needs its own UV island.
   Without the (gitignored) reference files the procedural paint is kept, so commit the built PNG.
+- Last, `finish.py` reduces each atlas to 16 colours per 128 px quadrant (PS1 4-bit CLUT style) and writes
+  `logs/uv/<model>-guide.png` (UV wireframes over the texture). A hand-painted `art/textures/<model>.png`
+  replaces the generated texture as-is: paint over a copy of the built PNG using the guide.
+- Faces: only forward-facing head faces get the face texture; the sides stay vertex-coloured skin.
 - Live Blender (MCP): `exec(open('art/blender/live_preview.py').read()); show('musashi-0')` loads a built
   model on a rest pose using the PNG the game loads.
 

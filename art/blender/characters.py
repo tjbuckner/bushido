@@ -54,7 +54,10 @@ def head_base(p, skin, face_on_front=True, jaw=1.0):
             c = sum((v.co for v in f.verts), lib.Vector((0, 0, 0))) / len(f.verts)
             # Blender coords back to game: x = -bx, z = -by, y = bz
             gx, gy, gz = -c.x, c.z, -c.y
-            if gz > 0.035 and -0.13 < gy < 0.12:
+            # Only faces turned toward the camera: a planar front texture smears on the head's sides,
+            # so those stay plain skin, as on PS1 heads.
+            f.normal_update()
+            if gz > 0.035 and -0.13 < gy < 0.12 and -f.normal.y > 0.55:
                 for loop in f.loops:
                     v = loop.vert.co
                     loop[p.uv].uv = lib.face_uv(-v.x, v.z)
