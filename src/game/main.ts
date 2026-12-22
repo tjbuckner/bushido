@@ -1760,6 +1760,24 @@ muteBtn.addEventListener('keydown', (e) => e.preventDefault());   // Enter/Space
 window.addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && !(e.target instanceof HTMLInputElement)) toggleMute(); });
 drawMute();
 document.body.appendChild(muteBtn);
+// Fullscreen, next to mute (and F).
+const fsBtn = document.createElement('button');
+fsBtn.className = 'mute-btn fs-btn';
+const drawFs = () => {
+  const on = !!document.fullscreenElement;
+  fsBtn.title = on ? 'Exit fullscreen (F)' : 'Fullscreen (F)';
+  fsBtn.setAttribute('aria-label', fsBtn.title);
+  fsBtn.innerHTML = `<svg viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges"><path fill="currentColor" d="${on
+    ? 'M5 2h1v4H2V5h3zM10 2h1v3h3v1h-4zM2 10h4v4H5v-3H2zM10 10h4v1h-3v3h-1z'
+    : 'M2 2h4v1H3v3H2zM10 2h4v4h-1V3h-3zM2 10h1v3h3v1H2zM13 10h1v4h-4v-1h3z'}"/></svg>`;
+};
+const toggleFs = () => { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen?.().catch(() => {}); };
+fsBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleFs(); fsBtn.blur(); });
+fsBtn.addEventListener('keydown', (e) => e.preventDefault());
+document.addEventListener('fullscreenchange', drawFs);
+window.addEventListener('keydown', (e) => { if (e.code === 'KeyF' && !e.repeat && !(e.target instanceof HTMLInputElement)) toggleFs(); });
+drawFs();
+if (document.fullscreenEnabled) document.body.appendChild(fsBtn);
 
 const menuCtx: MenuCtx = {
   settings,
