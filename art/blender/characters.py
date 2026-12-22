@@ -361,8 +361,8 @@ def musashi(atlas, c):
     # Torso: kimono with a wide obi, a crossed collar, and the neck.
     t = Part('torso')
     t.loft([ring(-0.02, 0.17, 0.13, kimono), ring(0.03, 0.175, 0.135, obi), ring(0.13, 0.175, 0.135, obi),
-            ring(0.14, 0.175, 0.133, kimono), ring(0.30, 0.200, 0.136, kimono), ring(0.42, 0.205, 0.124, kimono),
-            ring(0.48, 0.195, 0.108, kimono, cz=-0.01), ring(0.53, 0.090, 0.075, kimono, cz=-0.02)], sides=12)   # inside the vest
+            ring(0.14, 0.175, 0.133, kimono), ring(0.30, 0.200, 0.128, kimono), ring(0.42, 0.205, 0.114, kimono),
+            ring(0.48, 0.195, 0.102, kimono, cz=-0.01), ring(0.53, 0.090, 0.075, kimono, cz=-0.02)], sides=12)   # inside the vest
     if 'vest' in c:
         # Vest texture in the atlas's top-right quarter (see lib.loft for how a rect wraps a loft).
         # Layout follows concept-duelist-front/side/back. The rect is u: 64 + 64 * f (f = 0 at +x, 0.25 front,
@@ -411,7 +411,7 @@ def musashi(atlas, c):
         # front view: +-0.29 m at the shoulder line, rising steeply to the collar), set back in profile.
         # The sleeves come out from under the wing tips.
         vr = t.loft([ring(V_LO, 0.208, 0.162, W, drop=0.06), ring(0.0, 0.2, 0.155, W), ring(0.12, 0.196, 0.152, W),
-                     ring(0.30, 0.215, 0.156, W), ring(0.40, 0.222, 0.150, W), ring(0.47, 0.228, 0.136, W, cz=-0.010),
+                     ring(0.30, 0.215, 0.146, W), ring(0.40, 0.222, 0.138, W), ring(0.47, 0.228, 0.127, W, cz=-0.010),
                      ring(0.525, 0.262, 0.122, W, cz=-0.024), ring(0.560, 0.290, 0.112, W, cz=-0.032),
                      ring(0.576, 0.280, 0.104, W, cz=-0.034), ring(0.598, 0.180, 0.094, W, cz=-0.034),
                      ring(V_HI, 0.096, 0.080, W, cz=-0.028)],
