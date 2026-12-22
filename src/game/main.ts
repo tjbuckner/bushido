@@ -31,7 +31,7 @@ import { TICK_RATE } from '../sim/rules';
 import type { Intent } from '../sim/types';
 import { NO_INTENT } from '../sim/types';
 import { Bot } from '../bot/bot';
-import { Hud } from './hud';
+import { Hud, type HudView } from './hud';
 import { Screens } from './screens';
 import { registerMenus } from './menus';
 import type { MenuCtx } from './menus';
@@ -208,6 +208,8 @@ function scanPads(): { pressed: (pad: number, b: number) => boolean } {
     if (!p) continue;
     now[p.index] = p.buttons.map((b) => b.pressed);
     if (now[p.index]!.some(Boolean) && !padOrder.includes(p.index)) padOrder.push(p.index);
+    const slot = padOrder.indexOf(p.index);
+    if (slot >= 0 && slot < 2 && (now[p.index]!.some(Boolean) || p.axes.some((a) => Math.abs(a) > 0.4))) usingPad[mode === 'local' ? slot : 0] = true;
   }
   const prev = prevPadButtons;
   prevPadButtons = now;
@@ -223,7 +225,18 @@ function merge(a: Intent, b: Intent): Intent {
   };
 }
 
+/** HUD preferences (saved): button prompts and showing the opponent's stance. */
+const hudOpts = { prompts: true, foeStance: true, ...JSON.parse(localStorage.getItem('chanbara.hud') ?? '{}') as object } as { prompts: boolean; foeStance: boolean };
+const saveHud = () => localStorage.setItem('chanbara.hud', JSON.stringify(hudOpts));
+/** Which device each local player used last, so prompts show pad glyphs or keyboard keys. */
+const usingPad = [false, false];
+let shownIntents: Intent[] = [];
+
 function humanIntents(): Intent[] {
+  shownIntents = readHumanIntents();
+  return shownIntents;
+}
+function readHumanIntents(): Intent[] {
   if (mode === 'local') return [input.read(P1_KEYS, padOrder[0] ?? null), input.read(P2_KEYS, padOrder[1] ?? null)];
   if (mode === 'bot' || mode === 'online') return [merge(input.read(P1_KEYS, padOrder[0] ?? null), input.read(P2_KEYS, null))];
   return [];
@@ -517,6 +530,7 @@ function updateStats(): void {
 for (const ev of ['keydown', 'pointerdown', 'touchstart'] as const) window.addEventListener(ev, unlockAudio, { passive: true });
 
 window.addEventListener('keydown', (e) => {
+  if (mode === 'local') usingPad[Object.values(P2_KEYS).includes(e.code) ? 1 : 0] = false; else usingPad[0] = false;
   if (screens.key(e)) { e.preventDefault(); return; }
   if (menuOpen) return;
   if (e.code === 'Escape') showMenu(true);
@@ -563,6 +577,19 @@ function hideOccluders(): void {
   for (const m of occluders) if (!want.has(m) && !m.isDisposed()) m.setEnabled(true);
   for (const m of want) m.setEnabled(false);
   occluders = want;
+}
+
+/** Who plays on this screen: local humans get prompts (P1 bottom-right, or left/right in local 2P). */
+function hudView(m: Match): HudView {
+  const players: HudView['players'] = [];
+  const add = (index: number, slot: number, side: 'left' | 'right', keys: typeof P1_KEYS) => {
+    const fighter = m.world.fighters[index];
+    if (fighter) players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: shownIntents[slot] ?? NO_INTENT, catches: m.world.rules.catches });
+  };
+  if (mode === 'local') { add(0, 0, 'left', P1_KEYS); add(1, 1, 'right', P2_KEYS); }
+  else if (mode === 'bot') add(0, 0, 'right', P1_KEYS);
+  else if (mode === 'online' && net) add(net.slot, 0, 'right', P1_KEYS);
+  return { players, prompts: hudOpts.prompts, foeStance: hudOpts.foeStance };
 }
 
 engine.runRenderLoop(() => {
@@ -723,7 +750,7 @@ engine.runRenderLoop(() => {
   else camera.setTarget(new Vector3(camTarget.x + sx * 0.5, 1.0 + sy * 0.5, 0));
 
   hideOccluders();
-  if (m && !menuOpen && mode !== 'demo') hud.update(m, blindOn() ? 'blind: you see your opponent only when they make a sound' : '');
+  if (m && !menuOpen && mode !== 'demo') hud.update(m, blindOn() ? 'blind: you see your opponent only when they make a sound' : '', hudView(m));
   scene.render();
   wipe.capture();
   wipe.update(dt);
@@ -779,6 +806,11 @@ const menuCtx: MenuCtx = {
     togglePs1: () => S.togglePs1(), toggleCrt: () => { crtOn = !crtOn; S.toggleCrt(crtOn); },
   },
   sound: { volume: () => SOUND.volume, setVolume },
+  hud: {
+    prompts: () => hudOpts.prompts, foeStance: () => hudOpts.foeStance,
+    togglePrompts: () => { hudOpts.prompts = !hudOpts.prompts; saveHud(); },
+    toggleFoeStance: () => { hudOpts.foeStance = !hudOpts.foeStance; saveHud(); },
+  },
   controlsText: CONTROLS,
 };
 registerMenus(screens, menuCtx);

@@ -1,3 +1,4 @@
+import { PROMPTS_CSS, promptsHtml, stanceHtml, type PromptPlayer } from './prompts';
 import { HUMAN_BODY } from '../sim/body';
 import type { Fighter } from '../sim/fighter';
 import type { Zone } from '../sim/types';
@@ -64,6 +65,13 @@ function initials(s: Side): string {
   return s.look.name.split(/\s+/).filter((w) => !/^the$/i.test(w)).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 }
 
+/** Who is playing on this screen, for the button prompts and stance ladders. */
+export interface HudView {
+  players: (PromptPlayer & { index: number; side: 'left' | 'right' })[];
+  prompts: boolean;      // show the button prompts
+  foeStance: boolean;    // show the opponent's stance ladder too
+}
+
 export class Hud {
   private root: HTMLElement;
   private cards: HTMLElement[];
@@ -79,15 +87,18 @@ export class Hud {
       <div class="card left"></div><div class="card right"></div>
       <div class="banner"><div class="big"></div><div class="small"></div></div>
       <div class="flash"></div><div class="tug"></div>
-      <style>@keyframes tugblink { 50% { opacity: 0.25 } }</style>`;
+      <div class="prompt-wrap left"></div><div class="prompt-wrap right"></div>
+      <style>@keyframes tugblink { 50% { opacity: 0.25 } }${PROMPTS_CSS}</style>`;
     parent.appendChild(this.root);
     this.cards = [...this.root.querySelectorAll<HTMLElement>('.card')];
     this.banner = this.root.querySelector('.banner .big')!;
     this.sub = this.root.querySelector('.banner .small')!;
     this.flash = this.root.querySelector('.flash')!;
     this.tug = this.root.querySelector('.tug')!;
+    this.promptEls = { left: this.root.querySelector('.prompt-wrap.left')!, right: this.root.querySelector('.prompt-wrap.right')! };
   }
   private tug: HTMLElement;
+  private promptEls: Record<'left' | 'right', HTMLElement>;
 
   set visible(on: boolean) { this.root.style.display = on ? '' : 'none'; }
 
@@ -98,7 +109,7 @@ export class Hud {
     requestAnimationFrame(() => { this.flash.style.transition = 'opacity 260ms ease-out'; this.flash.style.opacity = '0'; });
   }
 
-  update(m: Match, extraSub = ''): void {
+  update(m: Match, extraSub = '', view?: HudView): void {
     m.sides.forEach((s, i) => {
       const f = m.world.fighters[i]!;
       const pips = m.structure === 'tug' ? `<span>${s.wins} kills</span>`
@@ -115,9 +126,16 @@ export class Hud {
           <div class="pips">${pips}</div>
           ${f.disarmed ? '<div class="status">DISARMED</div>' : ''}
         </div>
-        ${doll(f)}`;
+        ${doll(f)}${!view || view.foeStance || view.players.some((p) => p.index === i) ? stanceHtml(f, P_COLORS[i] ?? '#d8a24a') : ''}`;
       if (this.cards[i]!.dataset.html !== html) { this.cards[i]!.innerHTML = html; this.cards[i]!.dataset.html = html; }
     });
+
+    for (const side of ['left', 'right'] as const) {
+      const p = view?.prompts && m.phase === 'fight' ? view.players.find((q) => q.side === side) : undefined;
+      const html = p ? promptsHtml(p) : '';
+      const el = this.promptEls[side];
+      if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+    }
 
     let big = '', small = extraSub;
     if (m.structure === 'tug') {

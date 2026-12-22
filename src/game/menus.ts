@@ -51,6 +51,7 @@ export interface MenuCtx {
   };
   video: { ps1(): boolean; crt(): boolean; togglePs1(): void; toggleCrt(): void };
   sound: { volume(): number; setVolume(v: number): void };
+  hud: { prompts(): boolean; foeStance(): boolean; togglePrompts(): void; toggleFoeStance(): void };
   controlsText: string;
 }
 
@@ -208,6 +209,8 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'Sound volume', value: () => `${Math.round(ctx.sound.volume() * 10)}`, change: (d) => ctx.sound.setVolume(Math.max(0, Math.min(1, ctx.sound.volume() + d * 0.1))) },
         { label: 'PS1 filter', value: () => (ctx.video.ps1() ? 'On' : 'Off'), change: () => ctx.video.togglePs1() },
         { label: 'CRT filter', value: () => (ctx.video.crt() ? 'On' : 'Off'), change: () => ctx.video.toggleCrt() },
+        { label: 'Button prompts', value: () => (ctx.hud.prompts() ? 'On' : 'Off'), change: () => ctx.hud.togglePrompts() },
+        { label: 'Enemy stance', value: () => (ctx.hud.foeStance() ? 'Shown' : 'Hidden'), sub: 'Hidden makes catches a real read.', change: () => ctx.hud.toggleFoeStance() },
         { label: 'Rules…', act: () => screens.push('rules') },
         { label: 'Controls…', act: () => screens.push('controls') },
       ],
