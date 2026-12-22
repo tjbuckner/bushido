@@ -46,6 +46,12 @@ export function logTick(m: Match): void {
   }
 }
 
+/** A presentation note (e.g. kill replay decisions) in the current match's timeline. */
+export function logNote(m: Match, type: string, note: string): void {
+  if (!cur || m !== curMatch) return;
+  cur.events.push({ tick: m.world.tick, round: m.round, type, note });
+}
+
 function save(log: PlayLog): void {
   try {
     const all = (JSON.parse(localStorage.getItem(KEY) ?? '[]') as PlayLog[]).filter((l) => l.id !== log.id);

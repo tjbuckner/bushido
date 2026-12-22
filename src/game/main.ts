@@ -18,7 +18,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { KillCallout } from './killcam';
 import { FilmGrain } from '../render/film';
 import { LOOK, LOOKS, playerColors, type LookId } from '../render/ps1';
-import { downloadLogs, logTick, startLog } from './playlog';
+import { downloadLogs, logNote, logTick, startLog } from './playlog';
 import { keyName } from './prompts';
 import { Ragdoll } from '../render/ragdoll';
 import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
@@ -142,7 +142,41 @@ let match: Match | null = null;
 /** DOA2-style: every take plays the same blow from `before` frames ahead; takes 1-2 cut `cut` frames
  *  after it lands and go straight to the next angle. The last runs on: the body goes down, then (at
  *  normal speed once the kill cam's slow motion is over) the winner's victory pose plays out. */
-const KILL_REPLAY = { before: 45, cut: 14, speed: 0.35, takes: 3, victory: 3.6, maxTail: 900, skipLead: 4 };
+const KILL_REPLAY = {
+  before: 45, cut: 14, speed: 0.35,
+  first: 1, takes: 3,          // takes 1 (over the shoulder) and 2 (low, behind the victim): the live blow counts as the first view
+  delay: 22,                   // ticks of the live outcome (slow motion: ~1.2 s, long enough to read the wound label) before the replay cuts in
+  slowFor: 40,                 // the last take's slow motion: this many ticks past the blow, then normal speed
+  victory: 3.6, fall: 200,     // the last take ends once the winner's pose is done (or `fall` ticks after a double kill)
+  maxTail: 900, skipLead: 4,
+};
+/** Debug log of every round-ending kill and what the replay did with it (window.__replayLog; also in the play log). */
+const replayLog: string[] = [];
+(window as unknown as { __replayLog: string[] }).__replayLog = replayLog;
+function noteReplay(m: Match, type: string, note: string): void {
+  const line = `r${m.round} t${m.world.tick} ${type}: ${note}`;
+  replayLog.push(line); if (replayLog.length > 200) replayLog.shift();
+  if (import.meta.env.DEV) console.debug('[replay]', line);
+  logNote(m, type, note);
+}
+/** Who just died this tick, by whom and how (any death: cuts, throws, ring-outs, hazards). */
+interface KillInfo { victim: number; killer: number; cause: string }
+function killsIn(before: World, after: World): KillInfo | null {
+  const dead = after.fighters.findIndex((f, i) => f.state.t === 'dead' && before.fighters[i]!.state.t !== 'dead');
+  if (dead < 0) return null;
+  let killer = -1, cause = 'other';
+  for (const e of after.events) {
+    if (e.type === 'hit' && e.fatal && e.defender === dead) { killer = e.attacker; cause = e.thrown ? 'throw' : 'cut'; }
+    else if (e.type === 'ringout' && e.fighter === dead) cause = 'ringout';
+    else if (e.type === 'hazard' && e.hit?.includes(dead)) cause = 'hazard';
+  }
+  if (killer < 0) {   // no blade: credit the nearest living enemy (ring-outs, hazards)
+    const v = after.fighters[dead]!;
+    let best = Infinity;
+    for (const f of after.fighters) if (f.team !== v.team && f.state.t !== 'dead' && Math.abs(f.pos.x - v.pos.x) < best) { best = Math.abs(f.pos.x - v.pos.x); killer = f.id; }
+  }
+  return { victim: dead, killer, cause };
+}
 /** Only the winner may skip the replay: their attack press cuts to the last angle at the blow itself. */
 function victorSkips(kr: NonNullable<typeof killReplay>): boolean {
   const c = kr.live.sides[kr.killer]?.control;
@@ -152,24 +186,26 @@ function victorSkips(kr: NonNullable<typeof killReplay>): boolean {
 }
 function killReplaySpeed(): number {
   const c = killReplay?.copy;
-  return c && c.phase === 'outcome' && c.timeScale === 1 ? 1 : KILL_REPLAY.speed;
+  return c && c.phase === 'outcome' && c.phaseTick >= KILL_REPLAY.slowFor ? 1 : KILL_REPLAY.speed;
 }
-let history: { world: World; intents: Intent[]; kill: boolean }[] = [], historySeq = -1;
+let history: { world: World; intents: Intent[]; kill: KillInfo | null }[] = [], historySeq = -1;
 let warmFrames = 0;   // see warmEffects
 /** take: 0 = the exchange from the side, 1 = over the killer's shoulder, 2 = low behind the victim (just the blow). */
 let killReplay: { live: Match; liveViews: View[]; copy: Match; frames: Intent[][]; i: number; take: number; k: number; killer: number; victim: number } | null = null;
-let autoReplayed = -1;   // roundSeq whose deciding blow already auto-replayed
+let autoReplayed: { m: Match | null; seq: number } = { m: null, seq: -1 }, replayStartedAt = 0;   // the match + round whose deciding blow already auto-replayed (a new match restarts the round count)
 function canKillReplay(m: Match | null): boolean {
-  return !!m && !net && !killReplay && (m.phase === 'outcome' || m.phase === 'over') && history.some((h) => h.kill);
+  return !!m && !net && !killReplay && (m.phase === 'outcome' || m.phase === 'over') && history.some((h) => h.kill && h.kill.killer >= 0);
 }
 function startKillReplay(): void {
   const live = match;
   if (!live || !canKillReplay(live)) return;
   let k = -1;
-  for (let i = history.length - 1; i >= 0; i--) if (history[i]!.kill) { k = i; break; }
-  const from = Math.max(0, k - KILL_REPLAY.before), to = Math.min(history.length, k + KILL_REPLAY.cut);
-  const dead = live.world.fighters.findIndex((f) => f.state.t === 'dead');
-  const victim = Math.max(0, dead), killer = live.world.fighters.findIndex((f, i) => i !== victim && f.team !== live.world.fighters[victim]!.team);
+  for (let i = history.length - 1; i >= 0; i--) if (history[i]!.kill && history[i]!.kill!.killer >= 0) { k = i; break; }
+  const one = KILL_REPLAY.first + 1 >= KILL_REPLAY.takes;   // a single take runs on to the end
+  const from = Math.max(0, k - KILL_REPLAY.before), to = one ? history.length : Math.min(history.length, k + KILL_REPLAY.cut);
+  const kill = history[k]!.kill!, victim = kill.victim, killer = kill.killer;
+  noteReplay(live, 'replay-start', `${kill.cause}, killer ${killer} victim ${victim}, ${history.length - 1 - k} ticks after the blow`);
+  replayStartedAt = performance.now();
   const copy = new Match(live.sides.map((s) => ({ ...s })) as [Side, Side], live.firstTo, 1, live.rules, live.structure, live.stage, live.teamSize, live.queue);
   copy.world = cloneWorld(history[from]!.world);
   copy.phase = 'fight';
@@ -178,7 +214,7 @@ function startKillReplay(): void {
   const liveViews = views;
   views = [];
   buildViews(copy);
-  killReplay = { live, liveViews, copy, frames: history.slice(from, to).map((h) => h.intents), i: 0, take: 0, k, killer: Math.max(0, killer), victim };
+  killReplay = { live, liveViews, copy, frames: history.slice(from, to).map((h) => h.intents), i: 0, take: KILL_REPLAY.first, k, killer, victim };
   match = copy;
   replayTag(true);
 }
@@ -197,10 +233,23 @@ function nextKillTake(atBlow = false): void {
 }
 function endKillReplay(): void {
   if (!killReplay) return;
-  retireViews(views);
-  views = killReplay.liveViews;
-  for (const v of views) v.puppet.root.setEnabled(true);
-  match = killReplay.live;
+  const kr = killReplay, live = kr.live;
+  noteReplay(live, 'replay-end', `take ${kr.take}, ${((performance.now() - replayStartedAt) / 1000).toFixed(1)} s`);
+  if (live.phase === 'outcome') {
+    // The replay already showed the fall and the victory pose: run the live outcome out (same steps a
+    // player would see, recorded as usual) and keep the replay's puppets, which are in that end state.
+    while (live.phase === 'outcome') {
+      const ins = [NO_INTENT, NO_INTENT];
+      live.step(ins); recorder?.record(ins, live); logTick(live);
+    }
+    if (recorder && live.log.length !== savedRounds) { savedRounds = live.log.length; saveReplay(); }
+    retireViews(kr.liveViews);
+  } else {
+    retireViews(views);
+    views = kr.liveViews;
+    for (const v of views) v.puppet.root.setEnabled(true);
+  }
+  match = live;
   killReplay = null;
   document.body.classList.remove('replay-take');
   quietUntil = renderFrame + 20;   // the press that skipped the replay mustn't also start a rematch
@@ -1176,7 +1225,7 @@ function afterTick(m: Match): void {
         }
       }
     }
-    if (e.type === 'hit' && e.fatal && m.structure === 'duel' && mode !== 'demo' && !killShot) {
+    if (e.type === 'hit' && e.fatal && m.structure === 'duel' && !killShot) {
       const att = w.fighters[e.attacker]!;
       // Pin the wound to the victim's body part so the marker follows them as they fall.
       const at = new Vector3(e.at.x, e.at.y, e.at.z);
@@ -1184,6 +1233,9 @@ function afterTick(m: Match): void {
       const bone = (views[e.defender]?.puppet.bones as Record<string, TransformNode> | undefined)?.[boneName] ?? null;
       killShot = { at, fade: 0, bone, local: null };      // pinned on the next rendered frame (bones posed)
       killCall.show({ zone: e.zone, clean: e.clean, riposte, move: att.state.t === 'attack' ? att.state.move : undefined });
+      if (!killReplay) noteReplay(m, 'callout', `${e.zone}${e.clean ? ' clean' : ''}`);
+    } else if (e.type === 'hit' && e.fatal && !killReplay) {
+      noteReplay(m, 'callout-skipped', m.structure !== 'duel' ? `structure ${m.structure}` : 'a label is already up (double kill?)');
     }
     const at = new Vector3(e.at.x, e.at.y, e.at.z);
     if (e.type === 'hit') {
@@ -1481,6 +1533,7 @@ const perf = { upd: 0, updMax: 0, rnd: 0, rndMax: 0, steps: [0, 0, 0, 0], hitche
 const newStuff: string[] = [];
 (window as unknown as { __new: string[] }).__new = newStuff;
 (window as unknown as { __match: () => Match | null }).__match = () => match;   // test scripts (logs/throwshots.ts)
+(window as unknown as { __kr: () => unknown }).__kr = () => killReplay && { take: killReplay.take, i: killReplay.i, n: killReplay.frames.length, phase: killReplay.copy.phase, pt: killReplay.copy.phaseTick, winT: views[killReplay.killer]?.winT, liveRound: killReplay.live.round, livePhase: killReplay.live.phase };
 (window as unknown as { __scene: typeof scene }).__scene = scene;   // test scripts: mesh counts
 if (fpsEl) { scene.onNewMaterialAddedObservable.add((mt) => newStuff.push(`f${renderFrame} mat ${mt.name}`)); scene.onNewMeshAddedObservable.add((me) => { newStuff.push(`f${renderFrame} mesh ${me.name}`); }); }
 let frameT0 = 0, frameSteps = 0;
@@ -1528,7 +1581,7 @@ engine.runRenderLoop(() => {
           stepWorld(kr.copy.world, kr.frames[kr.i] ?? kr.copy.world.fighters.map(() => NO_INTENT));
           kr.copy.phaseTick++;
           // At the kill, switch the copy to the outcome so the kill cam frames it as it did live.
-          if (kr.copy.phase === 'fight' && kr.copy.world.events.some((e) => e.type === 'hit' && e.fatal)) {
+          if (kr.copy.phase === 'fight' && kr.copy.world.fighters[kr.victim]?.state.t === 'dead') {
             kr.copy.phase = 'outcome'; kr.copy.phaseTick = 0;
             // The round's result, so the winner's victory pose plays at the end of the last take.
             const res = kr.live.log[kr.live.log.length - 1];
@@ -1537,7 +1590,8 @@ engine.runRenderLoop(() => {
           afterTick(kr.copy);
           if (kr.take + 1 < KILL_REPLAY.takes && victorSkips(kr)) { kr.take = KILL_REPLAY.takes - 2; nextKillTake(true); input.endTick(); break; }
           const lastTake = kr.take + 1 >= KILL_REPLAY.takes, winner = views[kr.killer];
-          const posed = !winner || winner.winT >= KILL_REPLAY.victory || kr.i >= kr.frames.length + KILL_REPLAY.maxTail;
+          const standing = kr.copy.world.fighters[kr.killer]?.state.t !== 'dead';
+          const posed = (winner && standing ? winner.winT >= KILL_REPLAY.victory : kr.copy.phase === 'outcome' && kr.copy.phaseTick >= KILL_REPLAY.fall) || kr.i >= kr.frames.length + KILL_REPLAY.maxTail;
           if (++kr.i >= kr.frames.length ? !lastTake || posed : lastTake && posed) {
             if (kr.take + 1 < KILL_REPLAY.takes) nextKillTake();
             else { endKillReplay(); input.endTick(); break; }
@@ -1550,9 +1604,12 @@ engine.runRenderLoop(() => {
           const ins = renderFrame < quietUntil ? [NO_INTENT, NO_INTENT] : humanIntents();
           if (m.roundSeq !== historySeq) { history = []; historySeq = m.roundSeq; }
           const before = net ? null : cloneWorld(m.world);
+          const phase0 = m.phase;
           m.step(ins);
           if (before) {
-            history.push({ world: before, intents: m.lastIntents, kill: m.world.events.some((e) => e.type === 'hit' && e.fatal) });
+            const kill = killsIn(before, m.world);
+            if (kill) noteReplay(m, 'death', `${kill.cause}, killer ${kill.killer} victim ${kill.victim}${phase0 === 'fight' && m.phase === 'outcome' ? ', ends the round' : ''}`);
+            history.push({ world: before, intents: m.lastIntents, kill });
             if (history.length > KILL_REPLAY.before + 600) history.shift();
           }
           recorder?.record(ins, m);
@@ -1565,7 +1622,7 @@ engine.runRenderLoop(() => {
       steps++;
       frameSteps = steps;
       if (match !== m) break;                          // left the match mid-loop
-      if (m.roundSeq !== lastRound) {                  // new round or rematch: clean the floor, reset views
+      if (!killReplay && m.roundSeq !== lastRound) {   // new round or rematch: clean the floor, reset views (not the replay's copy)
         lastRound = m.roundSeq;
         if (mode === 'demo') {                        // demo: new fighters and stage after every kill
           wipe.start(() => { if (match === m) start('demo', menuOpen); });   // ...unless a real match started meanwhile; menus stay open
@@ -1573,7 +1630,7 @@ engine.runRenderLoop(() => {
         }
         wipe.start(() => { effects.clear(); buildViews(m); });
       }
-      if (m.tug.seq !== lastScreen) {                  // tug of war: the runner left the screen
+      if (!killReplay && m.tug.seq !== lastScreen) {                  // tug of war: the runner left the screen
         lastScreen = m.tug.seq;
         const dir = m.runner === 0 ? -1 : 1;           // the new screen slides in from the side being run toward
         wipe.start(() => { effects.clear(); buildViews(m); }, { dir });
@@ -1818,15 +1875,11 @@ engine.runRenderLoop(() => {
   }
 
   // Kill replay hint: offered once a kill has happened (offline).
-  // Attract demo: every kill replays from three angles once the live kill cam is done.
-  if (m && mode === 'demo' && m.phase === 'outcome' && m.phaseTick >= 90 && autoReplayed !== m.roundSeq && canKillReplay(m)) {
-    autoReplayed = m.roundSeq;
-    startKillReplay();
-  }
-  // The match-deciding blow replays by itself, from three angles (duels with a human playing).
-  if (m && m.phase === 'over' && m.structure === 'duel' && (mode === 'bot' || mode === 'local') && !menuOpen && autoReplayed !== m.roundSeq && canKillReplay(m)) {
-    autoReplayed = m.roundSeq;
-    startKillReplay();
+  // Every round-ending kill replays by itself, shortly after the blow (offline duels and the attract demo).
+  if (m && !killReplay && m.phase === 'outcome' && m.phaseTick >= KILL_REPLAY.delay && (autoReplayed.m !== m || autoReplayed.seq !== m.roundSeq) && (mode === 'bot' || mode === 'local' || mode === 'demo')) {
+    autoReplayed = { m, seq: m.roundSeq };
+    const why = net ? 'online' : m.structure !== 'duel' ? `structure ${m.structure}` : menuOpen ? 'menu open' : !history.some((h) => h.kill) ? 'no death recorded (timeout?)' : !canKillReplay(m) ? 'no killer (double kill?)' : '';
+    if (why) noteReplay(m, 'replay-skipped', why); else startKillReplay();
   }
   replayHint(canKillReplay(m) && !menuOpen && mode !== 'demo');
 
@@ -1843,8 +1896,8 @@ engine.runRenderLoop(() => {
     const p = Vector3.Project(killShot.at, Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(cv.clientWidth, cv.clientHeight));
     if (a > 0 && Number.isFinite(p.x) && Number.isFinite(p.y)) killCall.update(p.x, p.y, a); else if (a <= 0) killCall.hide();
   } else {
-    killCall.hide();
-    if (!m || m.phase !== 'outcome') killShot = null;
+    // Between the blow and the round being decided (phase still 'fight' for a tick or two) keep it as it is.
+    if (!killShot || !m || m.phase === 'intro' || m.phase === 'over' || menuOpen) { killCall.hide(); if (!m || m.phase === 'intro' || m.phase === 'over') killShot = null; }
   }
 
   // Countdown clicks and the start call (from the match's deterministic intro ticks).
