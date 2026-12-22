@@ -1165,11 +1165,16 @@ let camLookY = 1.0;
 const ZONE_HIT: Record<Zone, string> = { head: 'HEAD CUT', torso: 'BODY CUT', armL: 'ARM CUT', armR: 'SWORD ARM CUT', legL: 'LEG CUT', legR: 'LEG CUT' };
 
 /** Called after every sim tick: turn sim events and state changes into effects. */
+/** Per match: each fighter's state on the previous tick ('windup' / 'active' / 'recovery' for attacks). */
+const lastStates = new WeakMap<Match, string[]>();
 function afterTick(m: Match): void {
   const w = m.world;
   if (!killReplay) logTick(m);
   if (mode === 'training' && !killReplay) { dummy.observe(w); trainingPanel(); }
   const riposte = w.events.some((e) => e.type === 'catch' && e.critical);
+  // What each fighter was doing on the tick before (for COUNTER / PUNISH: what the victim was caught in).
+  const before = lastStates.get(m);
+  lastStates.set(m, w.fighters.map((f) => { const s = f.state; return s.t === 'attack' ? (s.frame < s.move.startup ? 'windup' : s.frame >= s.move.startup + s.move.active ? 'recovery' : 'active') : s.t; }));
   for (const e of w.events) {
     if (mode !== 'demo') {
       // Side callouts for the big moments (on the side of the player who did it).
@@ -1182,7 +1187,18 @@ function afterTick(m: Match): void {
       else if (e.type === 'disarm' && e.flick !== undefined) hud.callout(e.flick, 'FLICK', 'blades crossed: their sword is gone', '#8a2a8a');
       else if (e.type === 'disarm') { const by = w.events.find((x) => x.type === 'hit' && x.defender === e.fighter); if (by && by.type === 'hit') hud.callout(by.attacker, 'DISARM', 'their sword is on the floor', '#8a2a8a'); }
       else if (e.type === 'pickup') hud.callout(e.fighter, 'RE-ARMED', '', '#5a5a5a', 0.8);
-      else if (e.type === 'hit' && !e.fatal && !e.blunt) hud.callout(e.attacker, ZONE_HIT[e.zone], e.clean ? 'clean' : 'shallow', '#6a2a2a', 0.9);
+      else if (e.type === 'clash' && e.charged !== undefined) hud.callout(e.charged, 'CHARGED', 'a full charge wins the clash', '#c8902a');
+      else if (e.type === 'deflect') hud.callout(e.by, e.caught ? 'CAUGHT' : 'DEFLECTED', e.caught ? 'thrown blade snatched from the air' : 'thrown blade knocked aside', '#2a8a6a');
+      else if (e.type === 'hit' && !e.blunt) {
+        // Counter: they were winding up a cut of their own. Punish: they'd missed, or were off balance.
+        const was = before?.[e.defender];
+        const tag = e.thrown ? null : was === 'windup' ? ['COUNTER', 'hit during their wind-up', '#b8861a'] as const
+          : was === 'recovery' ? ['PUNISH', 'hit while they recover from a miss', '#c0501a'] as const
+          : was === 'stagger' ? ['PUNISH', 'hit while they\'re off balance', '#c0501a'] as const : null;
+        const wound = `${ZONE_HIT[e.zone].toLowerCase()} · ${e.clean ? 'clean' : 'shallow'}`;
+        if (tag) hud.callout(e.attacker, tag[0], e.fatal ? tag[1] : `${tag[1]} · ${wound}`, tag[2], 1.4);
+        else if (!e.fatal) hud.callout(e.attacker, ZONE_HIT[e.zone], e.clean ? 'clean' : 'shallow', '#6a2a2a', 0.9);
+      }
     }
     if (e.type === 'hit' && !e.blunt) views[w.fighters.findIndex((f) => f.id === e.defender)]?.puppet.flashZone(e.zone);   // the cut limb flashes red
     // Faces react: pain when cut, shock when your cut is caught, dodged or turned aside, a shout when you win the moment.

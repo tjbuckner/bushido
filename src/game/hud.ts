@@ -90,15 +90,20 @@ export class Hud {
       <div class="prompt-wrap left"></div><div class="prompt-wrap right"></div>
       <div class="callouts left"></div><div class="callouts right"></div>
       <style>@keyframes tugblink { 50% { opacity: 0.25 } }${PROMPTS_CSS}
-      .hud .callouts { position: absolute; top: 112px; display: flex; flex-direction: column; gap: 6px; }
-      .hud .callouts.left { left: 18px; align-items: flex-start; } .hud .callouts.right { right: 18px; align-items: flex-end; }
-      .hud .callout { font: italic 900 26px/1 'Trebuchet MS', sans-serif; letter-spacing: 2px; color: #fff4d8; padding: 4px 14px 6px;
-        background: linear-gradient(90deg, var(--c), transparent); text-shadow: 2px 2px 0 #000; transform-origin: left center;
-        animation: callin 160ms cubic-bezier(.2,1.5,.4,1), callout 400ms ease-in forwards; animation-delay: 0s, var(--life); }
-      .hud .callouts.right .callout { background: linear-gradient(270deg, var(--c), transparent); transform-origin: right center; }
-      .hud .callout small { display: block; font: bold 11px/1.3 sans-serif; letter-spacing: 1px; color: #e8dcc0; font-style: normal; }
-      @keyframes callin { from { transform: scaleX(0.2) translateY(-6px); opacity: 0 } to { transform: none; opacity: 1 } }
-      @keyframes callout { to { opacity: 0; transform: translateY(-10px) } }
+      /* Side banners (Street Fighter 6 style): a strip from the screen edge at mid-height on the side of
+         the player who did it, newest at the bottom. */
+      .hud .callouts { position: absolute; top: 36%; display: flex; flex-direction: column; gap: 5px; }
+      .hud .callouts.left { left: 0; align-items: flex-start; } .hud .callouts.right { right: 0; align-items: flex-end; }
+      .hud .callout { font: 900 24px/1 'Trebuchet MS', sans-serif; letter-spacing: 3px; color: #fff4d8; min-width: 250px; box-sizing: border-box;
+        padding: 6px 60px 7px 22px; background: linear-gradient(90deg, var(--c) 0%, var(--c) 55%, transparent 100%);
+        border-top: 1px solid rgba(255,244,216,0.35); border-bottom: 1px solid rgba(0,0,0,0.5); text-shadow: 2px 2px 0 #000;
+        animation: callin 140ms cubic-bezier(.2,1.2,.4,1), callout 300ms ease-in forwards; animation-delay: 0s, var(--life); }
+      .hud .callouts.right .callout { background: linear-gradient(270deg, var(--c) 0%, var(--c) 55%, transparent 100%); padding: 6px 22px 7px 60px; text-align: right; }
+      .hud .callout small { display: block; font: bold 11px/1.3 sans-serif; letter-spacing: 1px; color: #f0e4c8; margin-top: 2px; }
+      @keyframes callin { from { transform: translateX(-100%) } to { transform: none } }
+      .hud .callouts.right .callout { animation-name: callinr, callout; }
+      @keyframes callinr { from { transform: translateX(100%) } to { transform: none } }
+      @keyframes callout { to { opacity: 0 } }
       </style>`;
     parent.appendChild(this.root);
     this.cards = [...this.root.querySelectorAll<HTMLElement>('.card')];
