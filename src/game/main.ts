@@ -175,6 +175,7 @@ interface View {
   wound: (() => Vector3) | null;          // world position of the killing wound (follows the body)
   holdT: number; holdPose: ReturnType<typeof jointsOf> | null;   // killer frozen in the follow-through ('still' deaths)
   feet: FootLock;                         // planted feet stay put (footlock.ts)
+  look: Vector3 | null;                   // where the head looks (world, smoothed)
 }
 let views: View[] = [];
 
@@ -204,7 +205,7 @@ function buildViews(m: Match): void {
       puppet: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), hitboxes: new HitboxOverlay(scene),
       ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
-      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(),
+      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null,
     };
   });
 }
@@ -1069,6 +1070,28 @@ engine.runRenderLoop(() => {
       p.root.position.set(v.prev.x + (f.pos.x - v.prev.x) * alpha, v.prev.y + (f.pos.y - v.prev.y) * alpha, v.prev.z + (f.pos.z - v.prev.z) * alpha);
       if (f.hitstop > 0 && (f.state.t === 'stagger' || f.state.t === 'dead')) p.root.position.x += renderFrame % 2 ? 0.025 : -0.025;
       p.root.rotation.y = (f.facing * Math.PI) / 2;
+      // Head tracking: watch the nearest enemy's head, or their body once they're down. Smoothed so
+      // the head turns at a human speed. Presentation only.
+      {
+        let best: Vector3 | null = null, bd = Infinity;
+        m.world.fighters.forEach((o, k) => {
+          if (k === i || o.team === f.team) return;
+          const d = Math.abs(o.pos.x - f.pos.x);
+          if (d >= bd) return;
+          const ov = views[k];
+          if (!ov) return;
+          bd = d;
+          best = (o.state.t === 'dead' ? ov.puppet.bones.pelvis : ov.puppet.bones.head).getAbsolutePosition().clone();
+        });
+        if (f.state.t === 'dead' || !best) { v.look = null; p.lookAt = null; }
+        else {
+          const target: Vector3 = best;
+          v.look ??= target.clone();
+          v.look.addInPlace(target.subtract(v.look).scale(1 - Math.exp(-dt * 9)));
+          p.model.computeWorldMatrix(true);
+          p.lookAt = Vector3.TransformCoordinates(v.look, p.model.getWorldMatrix().clone().invert());
+        }
+      }
       p.bones.weapon.setEnabled(!f.disarmed && !v.swordFlung);   // the sword is on the floor (drops) or flying (flyers)
       // After the slow-mo, the round's winner does their victory pose (presentation only).
       const won = m.structure === 'tug' ? m.phase === 'over' && m.matchWinner === i

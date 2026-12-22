@@ -217,13 +217,34 @@ export class Puppet {
     this.shadow.rotation.y = Math.atan2(head.x - pel.x, head.z - pel.z);
   }
 
+  /**
+   * Where the head looks (root-local point, e.g. the opponent's head), or null for straight ahead.
+   * Presentation only: the head turns toward it (up to ~70 degrees from the chest) and tips down/up.
+   */
+  lookAt: Vector3 | null = null;
+
   setJoints(j: Joints): void {
     const B = this.bones;
     const v = toV3;
     const hips = v(j.hips), neck = v(j.neck);
     aim(B.pelvis, hips, hips.add(new Vector3(0, 1, 0)), v(j.pelvisFwd));
     aim(B.torso, hips, neck, v(j.chest));             // the torso turns into the swing
-    aim(B.head, v(j.head), v(j.head).add(v(j.head).subtract(neck)));   // origin at the head's centre
+    const head = v(j.head), up = head.subtract(neck).normalize();
+    if (this.lookAt) {
+      const d = this.lookAt.subtract(head);
+      const flat = new Vector3(d.x, 0, d.z), dist = flat.length();
+      if (dist > 0.05) {
+        flat.scaleInPlace(1 / dist);
+        // Yaw: toward the target, kept within ~70 degrees of the chest.
+        const chest = new Vector3(j.chest.x, 0, j.chest.z).normalize();
+        let face = flat;
+        if (Vector3.Dot(face, chest) < 0.34) face = chest.scale(0.34).add(face.subtract(chest.scale(Vector3.Dot(face, chest))).normalize().scale(0.94)).normalize();
+        // Pitch: tip the top of the head forward to look down (or back to look up), up to ~35 degrees.
+        const pitch = Math.max(-0.4, Math.min(0.7, -d.y / dist));
+        const tilted = up.add(face.scale(pitch)).normalize();
+        aim(B.head, head, head.add(tilted), face);
+      } else aim(B.head, head, head.add(up));
+    } else aim(B.head, head, head.add(up));   // origin at the head's centre
     aim(B.upperArmR, v(j.shoulderR), v(j.elbowR)); aim(B.foreArmR, v(j.elbowR), v(j.handR));
     aim(B.upperArmL, v(j.shoulderL), v(j.elbowL)); aim(B.foreArmL, v(j.elbowL), v(j.handL));
     aim(B.weapon, v(j.handR), v(j.handR).add(v(j.dir)), new Vector3(1, 0, 0));
