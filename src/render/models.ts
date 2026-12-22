@@ -55,6 +55,8 @@ export function loadModel(scene: Scene, url: string): Promise<ModelTemplate> {
       // embedded in the glTF comes through the PBR pipeline's colour conversion and looks too dark).
       atlas?.dispose();
       mat.diffuseTexture = new Texture(url.replace(/\.glb$/, '.png'), scene, true, false, Texture.NEAREST_SAMPLINGMODE);
+      // Projected paint carries the target painting's own shading; lit again in game it went too dark.
+      mat.diffuseTexture.level = 1.18;
       // Vertex colours come as RGBA; without this Babylon treats the mesh as transparent (no depth
       // writes), and you see the inside of the body through itself.
       // The head gets its own, brighter fill: faces must read at every angle and in the B&W look.

@@ -60,13 +60,15 @@ export function buildStage(scene: Scene, id: StageId, half: number): Stage {
   return { ...stage, root, dispose: () => root.dispose(false, true) };
 }
 
-export function applyEnv(scene: Scene, env: Env, lights: { hemi: { intensity: number }; sun: { intensity: number } }): void {
+export function applyEnv(scene: Scene, env: Env, lights: { hemi: { intensity: number; groundColor?: Color3 }; sun: { intensity: number } }): void {
   const c = Color3.FromHexString(env.clear);
   scene.clearColor = Color4.FromColor3(c);
   scene.fogColor = c;
   scene.fogStart = env.fogStart;
   scene.fogEnd = env.fogEnd;
   lights.hemi.intensity = env.hemi * LIGHT.fill;
+  // Bounce light from the floor (lights the undersides: hakama, sleeves, jaw). Was a fixed near-black.
+  if (lights.hemi.groundColor) lights.hemi.groundColor = Color3.Lerp(Color3.FromHexString(env.ground), Color3.White(), 0.25).scale(0.85);
   lights.sun.intensity = env.sun * LIGHT.key;
 }
 

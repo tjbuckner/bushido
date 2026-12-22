@@ -277,6 +277,7 @@ function merge(a: Intent, b: Intent): Intent {
 /** HUD preferences (saved): button prompts and showing the opponent's stance. */
 const hudOpts = { prompts: true, foeStance: true, look: 'film' as LookId, ...JSON.parse(localStorage.getItem('chanbara.hud') ?? '{}') as object } as { prompts: boolean; foeStance: boolean; look: LookId };
 if (!(hudOpts.look in LOOKS)) hudOpts.look = 'film';
+{ const ql = new URLSearchParams(location.search).get('look'); if (ql && ql in LOOKS) hudOpts.look = ql as LookId; }   // dev: ?look=game
 const grain = new FilmGrain(document.body);
 /** The look preset (Options > Look): colour grading in the PS1 post-process + film grain. The HUD keeps its colours. */
 /**
