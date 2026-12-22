@@ -162,7 +162,7 @@ function endKillReplay(): void {
 function replayHint(on: boolean): void {
   let el = document.querySelector<HTMLElement>('.replay-hint');
   if (!el && !on) return;
-  if (!el) { el = document.createElement('div'); el.className = 'replay-hint ui-float'; el.innerHTML = '<b>R</b> REPLAY THE KILL'; el.onclick = startKillReplay; document.querySelector('.hud')?.appendChild(el); }
+  if (!el) { el = document.createElement('div'); el.className = 'replay-hint ui-float'; el.innerHTML = '<b>R</b><b>SELECT</b> REPLAY THE KILL'; el.onclick = startKillReplay; document.querySelector('.hud')?.appendChild(el); }
   el.style.display = on ? '' : 'none';
 }
 function replayTag(on: boolean): void {
@@ -1218,6 +1218,7 @@ engine.runRenderLoop(() => {
   if (padOrder.length) unlockAudio();
   if (menuOpen) screens.pad((b) => padOrder.some((p) => pads.pressed(p, b)));
   else if (padOrder.some((p) => pads.pressed(p, 9))) showMenu(true);                 // Options/Start: pause
+  else if (padOrder.some((p) => pads.pressed(p, 8))) { if (killReplay) endKillReplay(); else startKillReplay(); }   // Share/Select: replay the kill
 
   const m = match;
   if (m && (!menuOpen || net?.session || mode === 'demo')) {   // online games and the title's attract demo keep running
