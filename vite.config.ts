@@ -25,12 +25,19 @@ function playLog(): Plugin {
   };
 }
 import { defineConfig } from 'vite';
+import { execSync } from 'node:child_process';
+
+/** Online peers compare this so a stale tab (an older deploy) can't play a newer one and desync. */
+function buildId(): string {
+  try { return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return 'dev'; }
+}
 
 // GitHub Pages serves project sites from /<repo>/. The deploy workflow sets BASE_PATH=/bushido/;
 // locally (and on a custom domain later) it's '/'.
 export default defineConfig({
   base: process.env.BASE_PATH ?? '/',
   plugins: [playLog()],
+  define: { __BUILD_ID__: JSON.stringify(buildId()) },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 6000, // Babylon is big; split/trim later if load time matters

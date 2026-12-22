@@ -67,6 +67,7 @@ import { fallerAt, gustAt } from '../sim/hazards';
 import type { HazardView } from '../render/stages';
 import type { Side } from './match';
 import { Match, INTRO, INTRO_TICKS, countdownAt } from './match';
+import { BUILD_ID } from '../net/link';
 import { installCrashScreen } from './crash';
 
 // ------------------------------------------------------------------------------------------
@@ -781,7 +782,11 @@ function wireLink(link: Link, slot: 0 | 1): void {
   link.onMessage = (w) => {
     if (w.k === 'net') net?.session?.receive(w.m);
     else if (w.k === 'bye') leaveOnline('Your opponent left.');
-    else if (w.k === 'hello' && online.s === 'lobby') { online = { ...online, guestCostume: w.costume }; renderMenu(); if (dev.autoStart) hostStart(); }
+    else if (w.k === 'hello') {
+      // Both sides say hello with their build: an old tab against a new deploy would desync mid-match.
+      if (w.v !== BUILD_ID) { leaveOnline('You and your opponent are on different versions of the game: both refresh the page.'); return; }
+      if (slot === 0 && online.s === 'lobby') { link.send({ k: 'hello', name: 'P1', costume: 0, v: BUILD_ID }); online = { ...online, guestCostume: w.costume }; renderMenu(); if (dev.autoStart) hostStart(); }
+    }
     else if (w.k === 'start') startOnline(w.s, 1);
     else if (w.k === 'chat') { chatLog.push({ from: slot === 0 ? 'GUEST' : 'HOST', text: String(w.text).slice(0, 160) }); renderMenu(); }
   };
@@ -810,7 +815,7 @@ async function joinRoom(raw: string): Promise<void> {
   try {
     const link = await Link.join(code);
     wireLink(link, 1);
-    link.send({ k: 'hello', name: 'P2', costume: 0 });
+    link.send({ k: 'hello', name: 'P2', costume: 0, v: BUILD_ID });
     online = { s: 'lobby', code, guestCostume: null };
   } catch (e) { online = { s: 'idle', error: (e as Error).message }; }
   renderMenu();
@@ -1419,6 +1424,29 @@ function renderDebug(): void {
   updateStats();
 }
 
+/** Online status banner: waiting on a quiet opponent, giving up after a long silence, or out of sync. */
+const netBanner = document.createElement('div');
+netBanner.className = 'net-banner';
+Object.assign(netBanner.style, { position: 'fixed', left: '50%', top: '18%', transform: 'translateX(-50%)', zIndex: '9', display: 'none', pointerEvents: 'none',
+  padding: '8px 18px', background: 'rgba(10,8,6,0.85)', color: '#f4ecd8', border: '1px solid #d0101a', font: "bold 18px 'Trebuchet MS', sans-serif", letterSpacing: '2px' });
+document.body.appendChild(netBanner);
+const NET_WAIT_MS = 1200, NET_LOST_MS = 10000;
+let desyncNoted = false;
+function updateNetBanner(): void {
+  const s = net?.session;
+  if (!net || !s || mode !== 'online') { netBanner.style.display = 'none'; desyncNoted = false; return; }
+  const quiet = performance.now() - net.link.lastHeard;
+  if (quiet > NET_LOST_MS) { leaveOnline('Connection lost: no word from your opponent for 10 seconds.'); netBanner.style.display = 'none'; return; }
+  if (s.stats.desync !== null && !desyncNoted) {
+    desyncNoted = true;
+    console.warn(`[net] desync at frame ${s.stats.desync}`);
+    if (match) logNote(match, 'desync', `frame ${s.stats.desync}`);
+  }
+  const text = quiet > NET_WAIT_MS ? `WAITING FOR OPPONENT… ${Math.floor(quiet / 1000)}s` : s.stats.desync !== null ? 'OUT OF SYNC: finish the round, then rematch' : '';
+  netBanner.textContent = text;
+  netBanner.style.display = text ? 'block' : 'none';
+}
+
 function updateStats(): void {
   const s = debugEl.querySelector('.stats');
   if (!s || !match) return;
@@ -1579,6 +1607,7 @@ engine.runRenderLoop(() => {
       if (net?.session) {
         // Online: the rollback session simulates (and re-simulates) frames; effects fire from onStep.
         net.session.tick(netBot ? netBot.think(m.world) : menuOpen ? NO_INTENT : humanIntents()[0]!);
+        if (!net) break;
       } else {
         if (killReplay) {
           // Kill replay: step the copy with the recorded intents; any attack press skips it.
@@ -1646,6 +1675,7 @@ engine.runRenderLoop(() => {
     // Match over (offline): the results screen.
     if (!menuOpen && match === m && (mode === 'bot' || mode === 'local') && m.phase === 'over' && m.phaseTick > 90) screens.push('results');
     if (renderFrame % 15 === 0) updateStats();
+    updateNetBanner();
   } else {
     input.endTick();
   }

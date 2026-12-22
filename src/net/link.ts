@@ -21,21 +21,29 @@ export interface StartSettings { seed: number; stage: string; rules: Ruleset; co
 
 export type Wire =
   | { k: 'net'; m: NetMsg }
-  | { k: 'hello'; name: string; costume: number }
+  | { k: 'hello'; name: string; costume: number; v?: string }   // v = build id (both sides send one)
   | { k: 'start'; s: StartSettings }
   | { k: 'chat'; text: string }                  // lobby chat
   | { k: 'ping'; t: number }
   | { k: 'pong'; t: number }
   | { k: 'bye' };
 
+export const BUILD_ID = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev';   // 'dev' under tsx tests
+
 export class Link {
   rtt = 0;
+  /** performance.now() when anything last arrived from the other player (pings come every second). */
+  lastHeard = performance.now();
   onMessage: (w: Wire) => void = () => {};
   onClose: () => void = () => {};
   private conn: DataConnection | null = null;
   private pingTimer = 0;
 
-  private constructor(private peer: Peer, readonly role: 'host' | 'guest', readonly code: string) {}
+  private constructor(private peer: Peer, readonly role: 'host' | 'guest', readonly code: string) {
+    // Losing the PeerJS signalling server doesn't break an open game (data flows directly), but the
+    // host can't take new joiners without it: reconnect quietly.
+    peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => { if (!peer.destroyed && peer.disconnected) peer.reconnect(); }, 1000); });
+  }
 
   /** Create a room and wait for someone to join. Resolves once the room exists (not when joined). */
   static host(code: string, onJoined: (l: Link) => void): Promise<Link> {
@@ -72,6 +80,7 @@ export class Link {
     this.conn = conn;
     conn.on('data', (d) => {
       const w = d as Wire;
+      this.lastHeard = performance.now();
       if (w.k === 'ping') this.send({ k: 'pong', t: w.t });
       else if (w.k === 'pong') this.rtt = this.rtt ? this.rtt * 0.8 + (performance.now() - w.t) * 0.2 : performance.now() - w.t;
       else this.onMessage(w);
