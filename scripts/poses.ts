@@ -26,7 +26,7 @@ for (const m of KATANA.moves) {
   }
 }
 poses['idle'] = solve(idlePose(KATANA_LOOK, 'mid', 1.3));
-for (const t of [0.6, 1.4, 2.5]) poses[`victory-${t}`] = solve(victoryPose(KATANA_LOOK, t));
+for (const t of [0.6, 1.4, 2.0, 2.5, 3.0, 3.5]) poses[`victory-${t}`] = solve(victoryPose(KATANA_LOOK, t));
 
 mkdirSync('logs/poses', { recursive: true });
 writeFileSync('logs/poses/joints.json', JSON.stringify(poses));

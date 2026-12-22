@@ -10,6 +10,7 @@ import type { WeaponLook } from './puppet';
  */
 
 const lerp = (a: Vec3, b: Vec3, t: number) => v3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
+const norm = (a: Vec3) => { const l = Math.hypot(a.x, a.y, a.z) || 1; return v3(a.x / l, a.y / l, a.z / l); };
 const ease = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
 const add = (a: Vec3, b: Vec3) => v3(a.x + b.x, a.y + b.y, a.z + b.z);
 
@@ -26,6 +27,14 @@ export function idlePose(weapon: WeaponLook, stance: Stance, t: number): Pose {
     handL: p.handL ? add(p.handL, v3(0, breathe, 0)) : null,
   };
 }
+
+/**
+ * The katana scabbard (saya) worn at the left hip, in pelvis space: its mouth and the direction into it.
+ * From art/blender/characters.py scabbard(pv, (-0.17, 0.05, 0.15), (-0.21, -0.4, -0.44), ...).
+ * reach = hand-to-tip (bladeStart + bladeLength); home = hand-to-mouth when sheathed (hand on the handle, ~12 cm
+ * above the guard: closer puts the forearm through the belly).
+ */
+export const SAYA = { mouth: v3(-0.17, 0.05, 0.15), into: norm(v3(-0.04, -0.45, -0.59)), reach: 0.79, home: 0.13 };
 
 interface Key { t: number; hand: Vec3; dir: Vec3; handL?: Vec3 | null; hips?: number }
 
@@ -53,17 +62,31 @@ export function victoryPose(weapon: WeaponLook, t: number): Pose {
   const base = guardPose(weapon, 'mid');
   const g = weapon.guard.mid;
   if (weapon.id === 'katana') {
-    // Toward the scabbard mouth (koiguchi) at the left hip, from in front of the right hip.
-    const toKoiguchi = v3(-0.58, -0.2, -0.78);
+    // Noto: the blade goes home through the scabbard's real mouth (koiguchi). The mouth and the
+    // scabbard's axis come from the model (SAYA, pelvis space); the left hand holds the mouth, the
+    // blade always passes through it, and swings into line with the scabbard as it slides in.
+    const hipsY = (t >= 2.15 ? 0.93 : base.hips.y);
+    const mouth = v3(base.hips.x + SAYA.mouth.x, hipsY + SAYA.mouth.y, base.hips.z + SAYA.mouth.z);
+    const into = SAYA.into;
+    const approach = norm(v3(-0.6, -0.12, -0.79));                  // flatter: the hand can reach out in front
+    const through = (dir: Vec3, d: number) => v3(mouth.x - dir.x * d, mouth.y - dir.y * d, mouth.z - dir.z * d);  // hand with the blade d m through the mouth
+    const L = SAYA.reach;
+    const grip = v3(mouth.x - 0.02, mouth.y + 0.03, mouth.z - 0.01);  // left hand round the mouth
+    const mid = norm(lerp(approach, into, 0.5));
+    // During the slide the blade turns from the approach into line while the hand comes in along it.
+    if (t > 2.15 && t < 3.05) {
+      const u = ease((t - 2.15) / 0.9), dir = norm(lerp(approach, into, u)), d = L + (SAYA.home - L) * u;
+      return { ...base, hips: v3(base.hips.x, hipsY, base.hips.z), handR: through(dir, d), dir, handL: grip };
+    }
     return playKeys([
       { t: 0.0, hand: g.hand, dir: g.dir },
       { t: 0.4, hand: v3(0.22, 1.5, 0.32), dir: v3(0.3, 0.75, 0.5) },                                   // raise for the chiburi
       { t: 0.58, hand: v3(0.4, 1.0, 0.3), dir: v3(0.6, -0.7, 0.4) },                                     // snap: flick the blood off
-      { t: 1.3, hand: v3(0.4, 1.0, 0.3), dir: v3(0.6, -0.7, 0.4), handL: v3(-0.2, 0.98, 0.12) },        // zanshin; left hand takes the scabbard
-      { t: 1.85, hand: v3(0.14, 1.1, 0.56), dir: toKoiguchi, handL: v3(-0.2, 0.98, 0.13) },              // blade across the body, tip at the mouth
-      { t: 2.15, hand: v3(0.1, 1.08, 0.58), dir: toKoiguchi, handL: v3(-0.2, 0.98, 0.13) },              // a beat: the tip finds the mouth
-      { t: 3.05, hand: v3(-0.1, 1.0, 0.3), dir: toKoiguchi, handL: v3(-0.21, 0.97, 0.13), hips: 0.93 },  // slow slide home
-      { t: 3.5, hand: v3(-0.1, 0.99, 0.28), dir: toKoiguchi, handL: v3(-0.21, 0.97, 0.13), hips: 0.94 }, // hand rests on the hilt
+      { t: 1.3, hand: v3(0.4, 1.0, 0.3), dir: v3(0.6, -0.7, 0.4), handL: grip },                         // zanshin; left hand takes the scabbard mouth
+      { t: 1.85, hand: through(approach, L + 0.06), dir: approach, handL: grip },                         // blade across the body, tip just short of the mouth
+      { t: 2.15, hand: through(approach, L), dir: approach, handL: grip },                                // a beat: the tip finds the mouth
+      { t: 3.05, hand: through(into, SAYA.home), dir: into, handL: grip, hips: 0.93 },                   // (the slide above) home
+      { t: 3.5, hand: through(into, SAYA.home - 0.01), dir: into, handL: grip, hips: 0.94 },             // hand rests on the hilt
     ], base, t);
   }
   return playKeys([
