@@ -116,10 +116,31 @@ function renderButtons(): void {
   button(controlsEl, 'CRT', S.crt.enabled, () => S.toggleCrt(), 'C');
   button(controlsEl, 'hitboxes', state.hitboxes, () => { state.hitboxes = !state.hitboxes; }, 'H');
   button(controlsEl, 'turntable', state.turntable, () => { state.turntable = !state.turntable; }, 'T');
+  button(controlsEl, 'copy view link', false, copyViewLink, 'V: copies a link to exactly this view (camera, pose, swing frame) to paste to Claude');
   const hint = document.createElement('span');
   hint.className = 'hint';
   hint.textContent = state.swing ? state.swing.id : 'drag to orbit · ←/→ character · W/S stance · X costume · Space swing';
   controlsEl.appendChild(hint);
+}
+
+/** A link that reopens exactly this view: character, costume, stance, camera, turntable angle, swing frame. */
+function copyViewLink(): void {
+  const cur = slots[state.index]!;
+  const p = new URLSearchParams();
+  p.set('c', ROSTER[state.index]!.id);
+  if (cur.costume) p.set('costume', String(cur.costume + 1));
+  p.set('stance', state.stance);
+  p.set('alpha', camera.alpha.toFixed(3)); p.set('beta', camera.beta.toFixed(3));
+  p.set('radius', camera.radius.toFixed(3)); p.set('ty', camera.target.y.toFixed(3));
+  const rot = cur.puppet.root.rotation.y;
+  if (Math.abs(rot) > 1e-3) p.set('rot', (rot % (Math.PI * 2)).toFixed(3));
+  if (state.swing) { p.set('move', state.swing.id.split('.').slice(-2).join('.')); p.set('frame', String(Math.floor(state.swingFrame))); }
+  if (state.hitboxes) p.set('hitboxes', '1');
+  const url = `${location.origin}${location.pathname}?${p}`;
+  void navigator.clipboard?.writeText(url).catch(() => {});
+  history.replaceState(null, '', `?${p}`);
+  const hint = controlsEl.querySelector('.hint');
+  if (hint) hint.textContent = 'link copied (also in the address bar)';
 }
 
 function startSwing(): void {
@@ -143,6 +164,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'KeyH') state.hitboxes = !state.hitboxes;
   else if (k === 'KeyT') state.turntable = !state.turntable;
   else if (k === 'KeyL') state.lineup = !state.lineup;
+  else if (k === 'KeyV') copyViewLink();
   else return;
   layout();
 });
@@ -198,6 +220,7 @@ if (qi >= 0) state.index = qi;
 const qc = Number(q.get('costume') ?? 1) - 1;
 if (qc > 0 && qc < slots[state.index]!.look.costumes.length) setCostume(state.index, qc);
 if (['high', 'mid', 'low'].includes(q.get('stance') ?? '')) state.stance = q.get('stance') as Stance;
+if (q.get('rot')) { const r = Number(q.get('rot')); queueMicrotask(() => { slots[state.index]!.puppet.root.rotation.y = r; }); }
 state.lineup = q.get('lineup') === '1';
 state.hitboxes = q.get('hitboxes') === '1';
 if (q.get('ps1') === '0') S.togglePs1(false);

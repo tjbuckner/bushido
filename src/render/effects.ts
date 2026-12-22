@@ -3,14 +3,15 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh, Scene } from '@babylonjs/core';
-import { flat } from './ps1';
+import { flat, makeDecal } from './ps1';
 
 /**
  * Presentation-only particles: blood spray that pools on the floor, and clash sparks.
  * Render code may use Math.random; none of this feeds back into the sim.
  */
 
-interface Particle { mesh: Mesh; vel: Vector3; life: number; kind: 'blood' | 'spark'; landed: boolean }
+interface Particle { mesh: Mesh; vel: Vector3; life: number; kind: 'blood' | 'spark'; landed: boolean; len?: number }
+interface Jet { follow: () => Vector3; dir: () => Vector3; t: number; dur: number; rate: number; acc: number }
 
 const MAX_DECALS = 260;
 
@@ -18,10 +19,15 @@ export class Effects {
   private live: Particle[] = [];
   private decals: Mesh[] = [];
   private bloodMats: StandardMaterial[];
+  private poolMats: StandardMaterial[];
+  private jets: Jet[] = [];
   private sparkMat: StandardMaterial;
 
   constructor(private scene: Scene) {
-    this.bloodMats = ['#7a0a0e', '#9c1016', '#5e070a'].map((c) => flat(scene, c));
+    // Unlit, so blood stays the same red in any light (and survives the black-and-white look's red key).
+    const unlit = (c: string, name: string) => { const m = new StandardMaterial(name, scene); m.emissiveColor = Color3.FromHexString(c); m.diffuseColor = Color3.Black(); m.specularColor = Color3.Black(); m.disableLighting = true; return m; };
+    this.bloodMats = ['#b01018', '#c8141e', '#8e0c12'].map((c) => { const m = unlit(c, 'blood'); makeDecal(m, 0); m.disableDepthWrite = false; return m; });
+    this.poolMats = ['#86090f', '#9a0c13', '#740810'].map((c) => makeDecal(unlit(c, 'pool')));
     this.sparkMat = new StandardMaterial('spark', scene);
     this.sparkMat.emissiveColor = Color3.FromHexString('#fff2b0');
     this.sparkMat.diffuseColor = Color3.Black();
@@ -30,26 +36,37 @@ export class Effects {
 
   /** Blood spray from `at`, thrown along `dir` (the cut's direction). Kills spray a lot more. */
   blood(at: Vector3, dir: Vector3, amount: number): void {
+    // A fan of streaks along the cut, like the spray in a 60s chanbara: most fast and tight to the
+    // cut's line, a few slower fat drops.
     for (let i = 0; i < amount; i++) {
-      const s = 0.025 + Math.random() * 0.04;
-      const m = MeshBuilder.CreateBox('blood', { size: s }, this.scene);
-      m.material = this.bloodMats[i % this.bloodMats.length]!;
-      m.position.copyFrom(at);
-      m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
-      const speed = 1.5 + Math.random() * 3.5;
-      const vel = dir.scale(speed).add(new Vector3((Math.random() - 0.5) * 1.6, 1 + Math.random() * 2.6, (Math.random() - 0.5) * 1.6));
-      this.live.push({ mesh: m, vel, life: 3, kind: 'blood', landed: false });
+      const fast = Math.random() < 0.7;
+      const speed = fast ? 3 + Math.random() * 4 : 1.2 + Math.random() * 2;
+      const spread = fast ? 0.9 : 1.8;
+      const vel = dir.scale(speed).add(new Vector3((Math.random() - 0.5) * spread, 0.8 + Math.random() * 2.2, (Math.random() - 0.5) * spread));
+      this.spawnDrop(at, vel, fast ? 0.011 : 0.02, i);
     }
+  }
+
+  /**
+   * An arterial jet: pulses of streaks from a moving point (the wound) for `dur` seconds, the
+   * Sanjuro geyser. `dir` is re-read each frame so the jet follows a falling body.
+   */
+  jet(follow: () => Vector3, dir: () => Vector3, dur = 1.4, rate = 90): void {
+    this.jets.push({ follow, dir, t: 0, dur, rate, acc: 0 });
+  }
+
+  private spawnDrop(at: Vector3, vel: Vector3, thick: number, i: number): void {
+    const m = MeshBuilder.CreateBox('blood', { width: thick, height: thick, depth: 1 }, this.scene);
+    m.material = this.bloodMats[i % this.bloodMats.length]!;
+    m.position.copyFrom(at);
+    this.live.push({ mesh: m, vel, life: 3, kind: 'blood', landed: false, len: thick * (2 + Math.random() * 2) });
   }
 
   /** One slow drop from a wound; it falls straight down and pools. */
   drip(at: Vector3): void {
-    const m = MeshBuilder.CreateBox('drop', { size: 0.018 + Math.random() * 0.012 }, this.scene);
-    m.material = this.bloodMats[Math.floor(Math.random() * this.bloodMats.length)]!;
-    m.position.copyFrom(at);
-    const vel = new Vector3((Math.random() - 0.5) * 0.3, -0.2, (Math.random() - 0.5) * 0.3);
-    this.live.push({ mesh: m, vel, life: 4, kind: 'blood', landed: false });
+    this.spawnDrop(at, new Vector3((Math.random() - 0.5) * 0.3, -0.2, (Math.random() - 0.5) * 0.3), 0.014, Math.floor(Math.random() * 3));
   }
+
 
   sparks(at: Vector3, amount = 14): void {
     for (let i = 0; i < amount; i++) {
@@ -110,6 +127,21 @@ export class Effects {
   }
 
   update(dt: number): void {
+    this.jets = this.jets.filter((j) => {
+      j.t += dt;
+      if (j.t >= j.dur) return false;
+      const pulse = 0.55 + 0.45 * Math.max(0, Math.sin(j.t * 14));          // heartbeat spurts
+      const fade = 1 - j.t / j.dur;
+      j.acc += j.rate * dt * pulse * fade;
+      const at = j.follow(), d = j.dir();
+      while (j.acc >= 1) {
+        j.acc -= 1;
+        const sp = (2.5 + Math.random() * 2.5) * (0.4 + 0.6 * fade);
+        const vel = d.scale(sp).add(new Vector3((Math.random() - 0.5) * 0.5, 0.6 + Math.random() * 1.2, (Math.random() - 0.5) * 0.5));
+        this.spawnDrop(at, vel, 0.013, Math.floor(Math.random() * 3));
+      }
+      return true;
+    });
     this.glints = this.glints.filter((g) => {
       g.t += dt;
       const u = g.t / 0.3;
@@ -124,11 +156,20 @@ export class Effects {
       p.life -= dt;
       if (p.kind === 'blood') p.vel.y -= 9.8 * dt;
       p.mesh.position.addInPlace(p.vel.scale(dt));
+      if (p.kind === 'blood' && p.len !== undefined) {
+        // Stretch each drop along its flight: long streaks when fast, beads when slow.
+        const sp = p.vel.length();
+        p.mesh.scaling.z = Math.min(0.14, p.len + sp * 0.012);
+        if (sp > 0.01) p.mesh.lookAt(p.mesh.position.add(p.vel));
+      }
       if (p.kind === 'blood' && p.mesh.position.y <= 0.004) {
         // Land: flatten into a little pool on the floor and keep it until the round resets.
-        p.mesh.position.y = 0.004 + Math.random() * 0.002;
-        p.mesh.rotation.set(0, Math.random() * 3, 0);
-        p.mesh.scaling.set(1.8 + Math.random() * 1.5, 0.05, 1.4 + Math.random() * 1.5);
+        // Splat: stretched along the direction it was travelling.
+        const flat2 = new Vector3(p.vel.x, 0, p.vel.z);
+        p.mesh.position.y = 0.003;
+        p.mesh.rotation.set(0, flat2.length() > 0.01 ? Math.atan2(flat2.x, flat2.z) : Math.random() * 3, 0);
+        p.mesh.scaling.set(1.5 + Math.random() * 2, 0.05, Math.min(0.2, 0.03 + flat2.length() * 0.015) * (1 + Math.random() * 0.6));
+        p.mesh.material = this.poolMats[Math.floor(Math.random() * this.poolMats.length)]!;
         this.decals.push(p.mesh);
         if (this.decals.length > MAX_DECALS) this.decals.shift()!.dispose();
         return false;
@@ -139,6 +180,7 @@ export class Effects {
   }
 
   clear(): void {
+    this.jets = [];
     for (const p of this.live) p.mesh.dispose();
     for (const g of this.glints) { g.mesh.material?.dispose(); g.mesh.dispose(); }
     this.glints = [];

@@ -24,8 +24,11 @@ export const PS1 = {
 };
 
 class Ps1VertexSnap extends MaterialPluginBase {
-  constructor(material: Material) {
+  /** Pulls the written depth toward the camera (NDC units): for things lying on the floor. */
+  depthBias = 0;
+  constructor(material: Material, depthBias = 0) {
     super(material, 'Ps1VertexSnap', 200);
+    this.depthBias = depthBias;
     this._enable(true);
   }
   override getClassName(): string { return 'Ps1VertexSnap'; }
@@ -55,13 +58,24 @@ class Ps1VertexSnap extends MaterialPluginBase {
     };
     if (shaderType === 'fragment') return {
       CUSTOM_FRAGMENT_DEFINITIONS: 'varying vec2 vPs1ZW;',
-      CUSTOM_FRAGMENT_MAIN_END: 'gl_FragDepth = clamp(0.5 * (vPs1ZW.x / vPs1ZW.y) + 0.5, 0.0, 1.0);',
+      CUSTOM_FRAGMENT_MAIN_END: `gl_FragDepth = clamp(0.5 * (vPs1ZW.x / vPs1ZW.y) + 0.5 - ${(this.depthBias ?? 0).toFixed(6)}, 0.0, 1.0);`,
     };
     return null;
   }
 }
 // Cloning a material (e.g. the player-2 tint) re-creates its plugins by class name, so register ours.
 RegisterClass('BABYLON.Ps1VertexSnap', Ps1VertexSnap);
+
+/**
+ * Make a material a floor decal (drop shadows, blood pools): it writes the same corrected depth as
+ * the floor, nudged toward the camera, and doesn't write depth itself (so decals never fight each
+ * other). Polygon offset (zOffset) can't do this: it's ignored once a shader writes gl_FragDepth.
+ */
+export function makeDecal(mat: StandardMaterial, bias = 0.00025): StandardMaterial {
+  new Ps1VertexSnap(mat, bias);
+  mat.disableDepthWrite = true;
+  return mat;
+}
 
 /** Flat-coloured, non-shiny material with vertex snapping. Cached per colour per scene. */
 const cache = new WeakMap<Scene, Map<string, StandardMaterial>>();
@@ -99,7 +113,7 @@ export const LOOKS = {
   colour: { name: 'Colour film', sub: 'Rich colour with grain, like a 60s print.', mono: 0, keepRed: 0, contrast: 1.12, saturation: 1.25, grain: 0.13 },
 } as const;
 export type LookId = keyof typeof LOOKS;
-export const LOOK: LookSettings = { ...LOOKS.film };
+export const LOOK: LookSettings = { ...LOOKS.game };   // the game page applies the player's preset
 
 ShaderStore.ShadersStore['ps1DitherFragmentShader'] = `
   precision highp float;

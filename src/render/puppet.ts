@@ -4,7 +4,7 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import type { LinesMesh, Mesh, Scene } from '@babylonjs/core';
-import { flat } from './ps1';
+import { flat , makeDecal } from './ps1';
 import { loadedModel, preloadModel } from './models';
 import { Ribbon } from './ribbons';
 import type { RibbonSpec } from './ribbons';
@@ -125,7 +125,7 @@ function shadowMaterial(scene: Scene): StandardMaterial {
   shadowMat.specularColor = Color3.Black();
   shadowMat.alpha = 0.45;
   shadowMat.disableLighting = true;
-  shadowMat.zOffset = -4;                 // always win against the floor it lies on (no flicker)
+  makeDecal(shadowMat);                   // same depth as the floor, nudged up: no flicker
   return shadowMat;
 }
 

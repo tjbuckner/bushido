@@ -69,7 +69,7 @@ export interface RoundLog {
 }
 
 export interface MatchSnapshot {
-  world: World; phase: Phase; phaseTick: number; round: number; roundTicks: number; lastResult: string;
+  world: World; phase: Phase; phaseTick: number; round: number; roundSeq: number; roundTicks: number; lastResult: string;
   wins: number[]; log: RoundLog[]; fatalZone: string;
   tug: { screen: number; seq: number; respawnIn: number[]; slow: number; hold: number; winner: number };
   tally: { hits: Partial<Record<Zone, number>>; clashes: number; perfects: number; blocks: number; evades: number; catches: number; shoves: number; disarms: number };
@@ -80,6 +80,8 @@ export class Match {
   phase: Phase = 'intro';
   phaseTick = 0;
   round = 0;
+  /** Bumps on every new round, rematches included (round numbers repeat after a rematch). */
+  roundSeq = 0;
   roundTicks = 0;
   lastResult = '';
   readonly log: RoundLog[] = [];
@@ -105,6 +107,7 @@ export class Match {
 
   nextRound(): void {
     this.round++;
+    this.roundSeq++;
     this.world = createDuel(KATANA, KATANA, 3.2, this.rules);
     if (this.structure === 'tug') {
       this.world.tug = { runner: -1 };
@@ -255,7 +258,7 @@ export class Match {
   /** Everything that changes, for rollback netcode. Bots are not snapshotted (online is human vs human). */
   snapshot(): MatchSnapshot {
     return {
-      world: cloneWorld(this.world), phase: this.phase, phaseTick: this.phaseTick, round: this.round,
+      world: cloneWorld(this.world), phase: this.phase, phaseTick: this.phaseTick, round: this.round, roundSeq: this.roundSeq,
       roundTicks: this.roundTicks, lastResult: this.lastResult, wins: this.sides.map((s) => s.wins),
       log: [...this.log], fatalZone: this.fatalZone,   // entries are never mutated, so sharing them is safe
       tally: { ...this.tally, hits: { ...this.tally.hits } },
@@ -265,7 +268,7 @@ export class Match {
 
   restore(s: MatchSnapshot): void {
     this.world = cloneWorld(s.world);
-    this.phase = s.phase; this.phaseTick = s.phaseTick; this.round = s.round; this.roundTicks = s.roundTicks;
+    this.phase = s.phase; this.phaseTick = s.phaseTick; this.round = s.round; this.roundSeq = s.roundSeq; this.roundTicks = s.roundTicks;
     this.lastResult = s.lastResult;
     this.sides.forEach((side, i) => { side.wins = s.wins[i] ?? 0; });
     this.log.splice(0, this.log.length, ...s.log);

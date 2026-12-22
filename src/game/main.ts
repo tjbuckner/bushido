@@ -230,7 +230,7 @@ function start(m: Mode, keepMenu = false): void {
   buildViews(match);
   if (m === 'bot' || m === 'local') startLog(match, m, settings.stage);
   effects.clear();
-  lastRound = match.round;
+  lastRound = match.roundSeq;
   lastScreen = match.tug.seq;
   paused = false;
   applyBlindLighting(m === 'bot' && settings.blind);
@@ -379,7 +379,7 @@ function startOnline(s: StartSettings, slot: 0 | 1): void {
   setStage(s.stage as StageId);
   buildViews(m);
   effects.clear();
-  lastRound = m.round;
+  lastRound = m.roundSeq;
   lastScreen = m.tug.seq;
   paused = false;
   applyBlindLighting(false);
@@ -633,6 +633,16 @@ function afterTick(m: Match): void {
       const dir = new Vector3(Math.sign(def.pos.x - att.pos.x) || 1, 0.3, 0);
       if (e.blunt) { play('block', { volume: 0.8, rate: 0.6 }); shake = Math.max(shake, 0.06); punch = Math.max(punch, 0.2); continue; }   // a punch: thud, no blood
       effects.blood(at, dir, e.fatal ? 70 : 18);
+      if (e.fatal) {
+        // The geyser: a pulsing jet from the wound that follows the falling body.
+        const v = views[e.defender];
+        const bn = ({ head: 'head', torso: 'torso', armL: 'foreArmL', armR: 'foreArmR', legL: 'thighL', legR: 'thighR' } as const)[e.zone];
+        const bone = (v?.puppet.bones as Record<string, TransformNode> | undefined)?.[bn];
+        const local = bone ? Vector3.TransformCoordinates(at, bone.getWorldMatrix().clone().invert()) : null;
+        const side = dir.x;
+        effects.jet(() => (bone && local ? Vector3.TransformCoordinates(local, bone.getWorldMatrix()) : at),
+          () => new Vector3(side * 0.8, 0.9, 0).normalize(), 1.6, 70);
+      }
       play(e.fatal ? 'kill' : 'cut', { volume: e.fatal ? 1 : 0.8 });
       shake = Math.max(shake, e.fatal ? 0.22 : 0.08);
       if (e.fatal) { hud.pop(0.55); punch = Math.max(punch, 0.6); }
@@ -873,8 +883,8 @@ engine.runRenderLoop(() => {
       acc -= STEP;
       steps++;
       if (match !== m) break;                          // left the match mid-loop
-      if (m.round !== lastRound) {                     // new round or rematch: clean the floor, reset views
-        lastRound = m.round;
+      if (m.roundSeq !== lastRound) {                  // new round or rematch: clean the floor, reset views
+        lastRound = m.roundSeq;
         if (mode === 'demo') {                        // demo: new fighters and stage after every kill
           wipe.start(() => { if (match === m) start('demo', menuOpen); });   // ...unless a real match started meanwhile; menus stay open
           break;
