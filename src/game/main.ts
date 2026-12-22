@@ -280,6 +280,7 @@ interface View {
   runPhase: number; runAmt: number;
   rag: Ragdoll | null; killZone: Zone | null; killBack: number;   // death ragdoll and the blow that started it
   swordFlung: boolean;
+  heldSide: TransformNode | null;      // the wakizashi in the left hand during a throw's wind-up
   deathKind: DeathKind;                   // how this fighter dies (deaths.ts)
   wound: (() => Vector3) | null;          // world position of the killing wound (follows the body)
   holdT: number; holdPose: ReturnType<typeof jointsOf> | null;   // killer frozen in the follow-through ('still' deaths)
@@ -320,7 +321,7 @@ function buildViews(m: Match): void {
       puppet, hitboxes: new HitboxOverlay(scene), glint: new Glint(scene, puppet.bones.weapon, f.weapon.bladeStart, f.weapon.bladeLength),
       ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
-      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null, face: new FaceDriver(),
+      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, heldSide: null, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null, face: new FaceDriver(),
     };
   });
 }
@@ -911,17 +912,19 @@ function drawPickLabels(m: Match | null): void {
 /** Swords knocked flying by a killing blow (presentation only): spin out of the hand, bounce, settle. */
 interface Flyer { node: TransformNode; v: Vector3; spin: Vector3; bounced: number; resting: boolean }
 let flyers: Flyer[] = [];
-function swordMesh(): TransformNode {
+/** A katana (short = a wakizashi) pointing along +x, handle at the origin's -x side. */
+function swordMesh(short = false): TransformNode {
   const n = new TransformNode('flying-sword', scene);
+  const k = short ? 0.6 : 1;
   const part = (w: number, h: number, d: number, x: number, color: string) => {
     const b = MeshBuilder.CreateBox('fly-part', { width: w, height: h, depth: d }, scene);
     b.material = flat(scene, color); b.parent = n; b.position.x = x;
   };
-  part(0.72, 0.012, 0.03, 0.12, '#cfd4d8'); part(0.025, 0.03, 0.07, -0.25, '#3a2f22'); part(0.24, 0.028, 0.032, -0.38, '#2a2320');
+  part(0.72 * k, 0.012, 0.03, 0.12 * k, '#cfd4d8'); part(0.025, 0.03, 0.07, -0.25 * k, '#3a2f22'); part(0.24 * k, 0.028, 0.032, -0.25 * k - 0.13 * k, '#2a2320');
   return n;
 }
-function flingSword(from: Vector3, back: number, power = 1): void {
-  const node = swordMesh();
+function flingSword(from: Vector3, back: number, power = 1, short = false): void {
+  const node = swordMesh(short);
   node.position.copyFrom(from);
   node.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
   flyers.push({ node, v: new Vector3(back * (1.2 + Math.random()) * power, (3.2 + Math.random()) * power, (Math.random() - 0.3) * 1.2 * power),
@@ -941,6 +944,28 @@ function updateFlyers(dt: number): void {
   }
 }
 function clearFlyers(): void { for (const f of flyers) f.node.dispose(); flyers = []; }
+
+/** Thrown blades in flight (world.projectiles): point first along the line, with a slight wobble. */
+const thrownNodes = new Map<number, TransformNode>();
+function drawThrown(m: Match | null): void {
+  const live = new Set<number>();
+  for (const p of m?.world.projectiles ?? []) {
+    live.add(p.id);
+    let n = thrownNodes.get(p.id);
+    if (!n) {
+      // Edge-on a blade is under a pixel at 240 lines: in flight it's drawn three times as thick,
+      // with a white streak behind it so the throw reads at a glance.
+      n = swordMesh(p.kind === 'side');
+      n.scaling.set(1.15, 3, 1.6);
+      const streak = MeshBuilder.CreateBox('thrown-streak', { width: 0.9, height: 0.008, depth: 0.012 }, scene);
+      streak.material = flat(scene, '#ffffff'); streak.parent = n; streak.position.x = -0.75; streak.visibility = 0.55;
+      thrownNodes.set(p.id, n);
+    }
+    n.position.set(p.x, p.y, p.z);
+    n.rotation.set(0, p.dir > 0 ? 0 : Math.PI, Math.sin(p.travelled * 9) * 0.06);
+  }
+  for (const [id, n] of thrownNodes) if (!live.has(id)) { n.dispose(); thrownNodes.delete(id); }
+}
 
 /** Dev: ?charge=0.5 makes bots hold that share of their attacks to a full charge. */
 { const c = new URLSearchParams(location.search).get('charge'); if (c !== null) BOT_CHARGE.override = Number(c); }
@@ -1095,6 +1120,22 @@ function afterTick(m: Match): void {
       shake = Math.max(shake, 0.08);
     } else if (e.type === 'pickup') {
       play('sheathe', { volume: 0.6, rate: 1.3 });
+    } else if (e.type === 'throw') {
+      play('swing', { volume: 0.9, rate: e.kind === 'side' ? 1.6 : 1.1 });
+    } else if (e.type === 'deflect') {
+      // A thrown blade knocked aside by a guard or a swing, or snatched out of the air.
+      effects.sparks(at, e.caught ? 30 : 18);
+      effects.clashStar(at, e.caught ? 1.1 : 0.8);
+      if (e.caught) shockwave(at);
+      play(e.caught ? 'parry' : 'block', { volume: 0.9, rate: e.caught ? 1.2 : 1.4 });
+      shake = Math.max(shake, 0.07);
+      hud.pop(e.caught ? 0.35 : 0.15);
+      // The wakizashi bounces away (a thrown katana lands as a drop instead: world.drops).
+      if (e.kind === 'side') flingSword(at.clone(), Math.sign((w.fighters[e.owner]?.pos.x ?? 0) - at.x) || 1, e.caught ? 0.3 : 0.6, true);
+    } else if (e.type === 'land') {
+      effects.dust(at);
+      if (e.kind === 'side') flingSword(new Vector3(at.x, 0.1, at.z), 0, 0.2, true);
+      play('block', { volume: 0.4, rate: 1.8 });
     } else if (e.block) {
       effects.sparks(at, 10);
       effects.clashStar(at, 0.6);
@@ -1280,7 +1321,7 @@ function hudView(m: Match): HudView {
     // On the side of the screen your fighter is on (which flips only when you cross the opponent).
     const foe = m.world.fighters.find((o) => o.team !== fighter?.team);
     const side = fighter && foe && fighter.pos.x > foe.pos.x ? 'right' : 'left';
-    if (fighter) players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: shownIntents[slot] ?? NO_INTENT, catches: m.world.rules.catches,
+    if (fighter) players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: shownIntents[slot] ?? NO_INTENT, catches: m.world.rules.catches, throws: m.world.rules.throws,
       nearDrop: fighter.disarmed && m.world.drops.some((d) => Math.abs(d.x - fighter.pos.x) <= PICKUP.reach) });
   };
   if (mode === 'local') { add(0, 0, 'left', P1_KEYS); add(1, 1, 'right', P2_KEYS); }
@@ -1299,6 +1340,7 @@ const perf = { upd: 0, updMax: 0, rnd: 0, rndMax: 0, steps: [0, 0, 0, 0], hitche
 (window as unknown as { __perf: typeof perf }).__perf = perf;
 const newStuff: string[] = [];
 (window as unknown as { __new: string[] }).__new = newStuff;
+(window as unknown as { __match: () => Match | null }).__match = () => match;   // test scripts (logs/throwshots.ts)
 if (fpsEl) { scene.onNewMaterialAddedObservable.add((mt) => newStuff.push(`f${renderFrame} mat ${mt.name}`)); scene.onNewMeshAddedObservable.add((me) => { newStuff.push(`f${renderFrame} mesh ${me.name}`); }); }
 let frameT0 = 0, frameSteps = 0;
 const knownFx = new Set<string>();
@@ -1430,6 +1472,14 @@ engine.runRenderLoop(() => {
         }
       }
       p.bones.weapon.setEnabled(!f.disarmed && !v.swordFlung);
+      // The wakizashi: on the hip until drawn for a throw, in the left hand through the wind-up.
+      const drawing = f.state.t === 'throw' && f.state.kind === 'side' && f.state.frame < (f.sword.sidearm?.startup ?? 0) && f.state.frame > 3;
+      p.showSidearm(f.sidearm && !drawing);
+      if (drawing && !v.heldSide) {
+        v.heldSide = swordMesh(true);
+        v.heldSide.parent = p.bones.foreArmL; v.heldSide.position.set(0, 0.27, 0); v.heldSide.rotation.set(0, 0, Math.PI / 2);
+        v.heldSide.scaling.setAll(1 / (p.model.scaling.x || 1));
+      } else if (!drawing && v.heldSide) { v.heldSide.dispose(); v.heldSide = null; }
       // Charged cut: the blade brightens tip to hilt as it charges; a 'shing' and a star when full.
       const charge = f.state.t === 'attack' ? f.state.charge ?? 0 : 0;
       if (v.glint.update(charge / CHARGE.full, dt * ts, LOOK.mono > 0) && mode !== 'demo') play('draw', { volume: 0.75, rate: 1.6 });   // the sword is on the floor (drops) or flying (flyers)
@@ -1628,6 +1678,7 @@ engine.runRenderLoop(() => {
     }
   }
   drawDrops(m);
+  drawThrown(m);
   drawPickLabels(m);
   drawStanceMarkers(m);
   if (m?.phase === 'intro' && flyers.length) clearFlyers();     // new round: tidy the floor
@@ -1658,10 +1709,10 @@ engine.runRenderLoop(() => {
 
 const CONTROLS = `Keyboard P1  A/D move (double-tap forward: sprint · double-tap back: back-step) · W/S stance (S at low = crouch)
              IJKL = the pad's buttons:  I vertical cut (△) · J horizontal cut (□) · L sidestep (○) · K jump (✕)
-             Space catch (L1) · Space + forward: shove
+             Space catch (L1) · Space + forward: shove · Space + back: throw (wakizashi first, then the katana)
              Hold a cut: charge it (the blade glints when full; wins clashes, breaks catches)
 Keyboard P2  ←/→ move · ↑/↓ stance · , horizontal cut · ; vertical cut · . sidestep · / jump · RShift catch
-Gamepad     stick/d-pad move+stance · □/X horizontal cut · △/Y vertical cut · ○/B or R1 sidestep · ✕/A jump · L1 catch (+ forward: shove) · Start: pause
+Gamepad     stick/d-pad move+stance · □/X horizontal cut · △/Y vertical cut · ○/B or R1 sidestep · ✕/A jump · L1 catch (+ forward: shove, + back: throw) · Start: pause
 Kill replay R or Share/Select after a kill · Training room: 1 dummy behaviour · 2 its stance · 3 its cut
 Menus       ↑↓ choose · ←→ change · Enter/K/✕ confirm · Esc/L/○ back
 Anytime     H hitboxes · P PS1 filter · C CRT · \\ pause · . (while paused) step one frame`;

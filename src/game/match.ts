@@ -65,6 +65,9 @@ export interface RoundLog {
   evades: number;                // perfect dodges
   catches: number;               // cuts caught (DOA-style holds)
   shoves: number;                // knockdowns
+  throws: number;                // blades thrown (Ruleset.throws)
+  throwKills: number;            // kills by a thrown blade
+  deflects: number;              // thrown blades guarded, knocked aside or caught
   disarms: number;
 }
 
@@ -72,7 +75,7 @@ export interface MatchSnapshot {
   world: World; phase: Phase; phaseTick: number; round: number; roundSeq: number; roundTicks: number; lastResult: string;
   wins: number[]; log: RoundLog[]; fatalZone: string;
   tug: { screen: number; seq: number; respawnIn: number[]; slow: number; hold: number; winner: number };
-  tally: { hits: Partial<Record<Zone, number>>; clashes: number; perfects: number; blocks: number; evades: number; catches: number; shoves: number; disarms: number };
+  tally: { hits: Partial<Record<Zone, number>>; clashes: number; perfects: number; blocks: number; evades: number; catches: number; shoves: number; throws: number; throwKills: number; deflects: number; disarms: number };
 }
 
 export class Match {
@@ -89,7 +92,7 @@ export class Match {
   /** The intents the world was stepped with last tick (bots included). Output only, for kill replays. */
   lastIntents: Intent[] = [];
   private fatalZone = '';
-  private tally = { hits: {} as Partial<Record<Zone, number>>, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, disarms: 0 };
+  private tally = { hits: {} as Partial<Record<Zone, number>>, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, throws: 0, throwKills: 0, deflects: 0, disarms: 0 };
   /** Tug of war state. screen: 0 = middle, + toward side 0's end. seq counts screen changes (the
    *  renderer wipes on change). respawnIn: ticks until a downed fighter returns, -1 = up. */
   tug = { screen: 0, seq: 0, respawnIn: [-1, -1], slow: 0, hold: 0, winner: -1 };
@@ -115,7 +118,7 @@ export class Match {
       this.world.tug = { runner: -1 };
       this.tug = { screen: 0, seq: this.tug.seq, respawnIn: [-1, -1], slow: 0, hold: 0, winner: -1 };
     }
-    this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, disarms: 0 };
+    this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, throws: 0, throwKills: 0, deflects: 0, disarms: 0 };
     this.bots = this.sides.map((s, i) => (s.control.kind === 'bot' ? new Bot(i, s.control.level, this.seed * 1000 + this.round * 2 + i) : null));
     this.phase = 'intro';
     this.phaseTick = 0;
@@ -148,9 +151,12 @@ export class Match {
       if (e.type === 'hit') {
         this.tally.hits[e.zone] = (this.tally.hits[e.zone] ?? 0) + 1;
         if (e.fatal) this.fatalZone = e.zone;
+        if (e.fatal && e.thrown) this.tally.throwKills++;
       } else if (e.type === 'evade') this.tally.evades++;
       else if (e.type === 'catch') this.tally.catches++;
       else if (e.type === 'shove') this.tally.shoves++;
+      else if (e.type === 'throw') this.tally.throws++;
+      else if (e.type === 'deflect') this.tally.deflects++;
       else if (e.type === 'clash') {
         if (e.block) this.tally.blocks++;
         else { this.tally.clashes++; if (e.perfect) this.tally.perfects++; }
@@ -190,7 +196,7 @@ export class Match {
       this.lastResult = killer < 0 ? 'DOUBLE KILL' : `${this.sides[killer]!.name} cuts down ${this.sides[1 - killer]!.name}`;
       this.tally.disarms = w.fighters.filter((f) => f.disarmed).length;
       this.log.push({ round: this.log.length + 1, winner: killer, ticks: this.roundTicks, how: killer < 0 ? 'trade' : this.fatalZone || '?', ...this.tally });
-      this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, disarms: 0 };
+      this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, throws: 0, throwKills: 0, deflects: 0, disarms: 0 };
       this.fatalZone = '';
       this.roundTicks = 0;
       t.slow = TUG.slowmo;
@@ -233,6 +239,7 @@ export class Match {
     const face = facing ?? (other.pos.x >= x ? 1 : -1);
     w.fighters[i] = createFighter(i, old.team, old.sword, x, face);
     w.drops = w.drops.filter((d) => d.owner !== i);       // a fresh fighter has their sword again
+    w.projectiles = w.projectiles.filter((p) => p.owner !== i);   // ...and their wakizashi
     this.tug.respawnIn[i] = -1;
   }
 

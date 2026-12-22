@@ -57,4 +57,11 @@ export const KATANA: WeaponDef = {
   staggerFrames: 40,
   recoilFrames: 14,
   moves,
+  // Thrown point first at the stance's height (Ruleset.throws). The wakizashi goes first and the
+  // katana stays in hand (numbers from an npm run experiment sweep, 2026-12-22); the katana itself is slower to throw but flies further, and leaves you
+  // bare-handed. Both kill on the head or body and put a limb out of action.
+  sidearm: { name: 'Wakizashi', startup: 18, recovery: 22, speed: 10, range: 7, radius: 0.03,
+    zoneDamage: { head: 2, torso: 2, armL: 2, armR: 2, legL: 2, legR: 2 } },
+  throwable: { name: 'Katana', startup: 26, recovery: 30, speed: 11, range: 10, radius: 0.04,
+    zoneDamage: { head: 2, torso: 2, armL: 2, armR: 2, legL: 2, legR: 2 } },
 };

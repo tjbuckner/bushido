@@ -1,6 +1,6 @@
 import type { Fighter } from './fighter';
-import { BACKSTEP, CATCH, PICKUP, SHOVE } from './rules';
-import { gripsLeft, grounded, legsOut, zoneDisabled } from './fighter';
+import { BACKSTEP, CATCH, PICKUP, SHOVE, THROW_HEIGHT } from './rules';
+import { gripsLeft, grounded, legsOut, throwDef, zoneDisabled } from './fighter';
 import type { Capsule, Stance, Vec3, WeaponDef, Zone } from './types';
 import { v3 } from './types';
 
@@ -156,6 +156,25 @@ export function poseOf(f: Fighter): Pose {
       handL: lerp(v3(-0.2, 1.1, 0.25), v3(-0.02, 1.3, 0.5 + 0.08 * push), u),
       lean: base.lean + 0.12 * u * push,
       footR: add(base.footR, v3(0, 0, 0.14 * u)), hips: add(base.hips, v3(0, -0.03 * u, 0.06 * u)) };
+  } else if (s.t === 'throw') {
+    // Wind up (draw back), whip forward at the release frame, follow through and ease back to guard.
+    const td = throwDef(f, s.kind), st = td?.startup ?? 1, rec = td?.recovery ?? 1, y = THROW_HEIGHT[s.stance];
+    const wind = s.frame < st ? ease(s.frame / (st * 0.75)) : 0;
+    const out = s.frame < st ? 0 : s.frame < st + 4 ? ease((s.frame - st + 1) / 4) : 1 - ease((s.frame - st - 4) / Math.max(1, rec - 4));
+    if (s.kind === 'side') {
+      // The left hand draws the wakizashi from the hip, cocks it by the ear and flings it; the katana stays up in the right.
+      const back = v3(-0.22, Math.max(y + 0.15, 1.3), -0.22), fwd = v3(-0.04, y, 0.58);
+      const hand = s.frame < st ? lerp(v3(-0.2, base.hips.y, 0.12), back, wind) : lerp(back, fwd, Math.min(1, out * 2));
+      p = { ...base, handL: s.frame < st || out > 0.3 ? hand : base.handL ?? hand, lean: base.lean - 0.06 * wind + 0.1 * out,
+        handR: add(base.handR, v3(0.04 * wind, 0, -0.08 * wind)), footR: add(base.footR, v3(0, 0, 0.14 * out)) };
+    } else {
+      // The katana goes back over the shoulder in both hands and is hurled point first.
+      const back = { hand: v3(0.08, 1.78, -0.12), dir: v3(0, 0.3, 1) }, fwd = { hand: v3(0.04, y, 0.55), dir: v3(0, 0, 1) };
+      const hand = s.frame < st ? lerp(base.handR, back.hand, wind) : lerp(back.hand, fwd.hand, out);
+      const dir = s.frame < st ? lerp(norm(base.dir), back.dir, wind) : lerp(back.dir, fwd.dir, out);
+      p = { ...base, handR: hand, dir, lean: base.lean - 0.1 * wind + 0.16 * out, footR: add(base.footR, v3(0, 0, 0.16 * out)),
+        hips: add(base.hips, v3(0, -0.03 * out, 0.05 * out)) };
+    }
   } else if (s.t === 'backstep') {
     // A low hop back: weight on the back foot, lead foot pulled in, guard held, body leaning away.
     const t = Math.min(1, s.frame / BACKSTEP.move), d = s.frame < BACKSTEP.move ? hump(t, 0.3, 0.5) : 1 - ease((s.frame - BACKSTEP.move) / BACKSTEP.recovery);

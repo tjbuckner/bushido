@@ -146,6 +146,44 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
     check('pressing catch over your dropped sword picks it up', !f.disarmed && f.weapon === KATANA && w.drops.length === 0);
   }
 
+  // Throws (Catch + Back): the wakizashi first, then the katana itself.
+  {
+    type Def = { stance?: 'high' | 'mid' | 'low'; act?: Intent; at?: number };
+    const throwAt = (thrower: 0 | 1, stance: 'high' | 'mid' | 'low', def: Def = {}, gap = 4, setup?: (w: World) => void) => {
+      const w = createDuel(KATANA, KATANA, gap);
+      setup?.(w);
+      const a = w.fighters[thrower]!, d = w.fighters[1 - thrower]!;
+      a.stance = stance; d.stance = def.stance ?? 'mid';
+      const ev: string[] = [];
+      for (let t = 0; t < 120; t++) {
+        const it: Intent[] = [NO_INTENT, NO_INTENT];
+        if (t === 0) it[thrower] = { ...NO_INTENT, catch: true, moveX: -a.facing };
+        if (def.act && t === (def.at ?? 0)) it[1 - thrower] = def.act;
+        stepWorld(w, it);
+        for (const e of w.events) ev.push(e.type === 'deflect' ? (e.caught ? 'caught' : 'deflect') : e.type);
+      }
+      return { w, a, d, ev, dead: d.state.t === 'dead' };
+    };
+    const head = throwAt(0, 'high');
+    check('a wakizashi thrown at the head kills; the thrower keeps the katana', head.dead && head.a.weapon === KATANA && !head.a.sidearm && head.ev.includes('throw'));
+    const mirrored = throwAt(1, 'high');
+    check('throws: same result from either side', mirrored.dead && !mirrored.a.sidearm && mirrored.w.tick === head.w.tick);
+    const guarded = throwAt(0, 'high', { stance: 'high' });
+    check('a guard at the throw\'s height bats it aside', !guarded.dead && guarded.ev.includes('deflect') && Object.values(guarded.d.wounds).every((v) => v === 0));
+    const catchAt = (stance: 'high' | 'mid') => {
+      for (let at = 8; at <= 30; at++) { const r = throwAt(0, 'mid', { stance, act: { ...NO_INTENT, catch: true }, at }); if (r.ev.includes('caught')) return at; }
+      return -1;
+    };
+    check('a catch at the throw\'s height snatches it (a timed read)', catchAt('high') < 0 && catchAt('mid') > 0);
+    let dodged = false;
+    for (let at = 8; at <= 26 && !dodged; at++) { const r = throwAt(0, 'mid', { act: { ...NO_INTENT, dodge: true }, at }); dodged = !r.dead && !r.ev.includes('hit') && r.ev.includes('land'); }
+    check('a timed dodge lets a throw fly past', dodged);
+    const second = throwAt(0, 'mid', { stance: 'mid' }, 4, (w) => { w.fighters[0]!.sidearm = false; });
+    check('without the wakizashi the katana is thrown: disarmed, and it lands as a drop', second.a.disarmed && second.a.weapon === FISTS && second.w.drops.length === 1 && second.ev.includes('deflect'));
+    const off = throwAt(0, 'high', {}, 4, (w) => { w.rules = { ...w.rules, throws: false }; });
+    check('throws off: Catch + Back does nothing', !off.dead && off.a.sidearm && !off.ev.includes('throw'));
+  }
+
   // Sprint: double-tap forward runs even when close; a single press walks.
   {
     const dist = (taps: boolean) => {

@@ -15,7 +15,7 @@ interface Field { group: string; obj: () => Num; key: string; min: number; max: 
 const RULE_NUMS: [keyof Ruleset, number, number, number][] = [
   ['parryWindow', 0, 16, 1], ['dodgeRecovery', 0, 30, 1], ['stanceFrames', 0, 20, 1], ['crossReach', 0, 1.5, 0.05], ['startGap', 2, 8, 0.1],
 ];
-const RULE_BOOLS: (keyof Ruleset)[] = ['perfectDodge', 'catches', 'knockback', 'guardBlocks', 'legWounds', 'chargedCuts', 'swordArmSwitch', 'disabledLimbsPassThrough', 'armPassThrough'];
+const RULE_BOOLS: (keyof Ruleset)[] = ['perfectDodge', 'catches', 'knockback', 'guardBlocks', 'legWounds', 'chargedCuts', 'throws', 'swordArmSwitch', 'disabledLimbsPassThrough', 'armPassThrough'];
 
 export function openTunePanel(rules: () => Ruleset[]): void {
   const fields: Field[] = [];

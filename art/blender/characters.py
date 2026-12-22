@@ -314,11 +314,13 @@ def katana(p, wrap='#1f2433', wrap_light='#c9c0a8', guard='#2c2c30', steel='#c9c
     p.cone((0, 0.768, -0.03), (0, 0.82, -0.045), 0.011, hexrgb(steel), sides=4)               # kissaki
 
 
-def scabbard(p, start, end, r, color, handle=None, handle_len=0.2):
+def scabbard(p, start, end, r, color, handle=None, handle_len=0.2, hilt_part=None):
+    """A sheathed sword through the sash. hilt_part: put the hilt (tsuba, wrap, pommel) on another Part."""
     sx, sy, sz = start
     ex, ey, ez = end
     pts = [(sx + (ex - sx) * t, sy + (ey - sy) * t - 0.03 * math.sin(math.pi * t), sz + (ez - sz) * t) for t in (0, 0.33, 0.66, 1)]
     p.tube(pts, r, color, sides=6, flat=0.7)
+    p = hilt_part or p
     if handle:
         dx, dy, dz = sx - ex, sy - ey, sz - ez
         ln = math.sqrt(dx * dx + dy * dy + dz * dz)
@@ -535,8 +537,12 @@ def musashi(atlas, c):
             pv.cone((x, -0.25, z), (x * 1.05, -0.25 - rnd_t.uniform(0.04, 0.11), z * 1.05), 0.035, shade(kimono, 0.8), sides=3)
     # Worn through the sash at the left hip: handles forward and a little up, tips dropping toward the back.
     scabbard(pv, (-0.17, 0.05, 0.15), (-0.21, -0.4, -0.44), 0.024, hexrgb('#141414'), handle=hexrgb('#1f2433'), handle_len=0.22)
-    scabbard(pv, (-0.19, 0.03, 0.12), (-0.22, -0.22, -0.24), 0.02, hexrgb('#2b1d14'), handle=hexrgb('#1f2433'), handle_len=0.13)
+    # The wakizashi's hilt is its own part (authored in pelvis space, the game puts it on the pelvis
+    # bone) so it can leave the empty scabbard once it has been thrown (Ruleset.throws).
+    wk = Part('wakizashi')
+    scabbard(pv, (-0.19, 0.03, 0.12), (-0.22, -0.22, -0.24), 0.02, hexrgb('#2b1d14'), handle=hexrgb('#1f2433'), handle_len=0.13, hilt_part=wk)
     parts.append(pv)
+    parts.append(wk)
 
     # Head, after Mifune: heavy low brows and a scowl, stubble, a strong jaw; thick untidy hair swept
     # back into a bound topknot (chasen) with loose strands, held by the headband.

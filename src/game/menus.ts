@@ -312,6 +312,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
           { label: 'Parry window', value: () => `${r.parryWindow} frames`, sub: 'How early a counter-swing can meet a cut.', change: (d) => { r.parryWindow = Math.max(0, Math.min(14, r.parryWindow + d * 2)); } },
           { label: 'Dodge recovery', value: () => `${r.dodgeRecovery} frames`, change: (d) => { r.dodgeRecovery = Math.max(0, Math.min(24, r.dodgeRecovery + d * 2)); } },
           { label: 'Catch / shove', value: () => (r.catches ? 'On' : 'Off'), change: () => { r.catches = !r.catches; } },
+          { label: 'Throws', value: () => (r.throws ? 'On' : 'Off'), sub: 'Catch + back throws your wakizashi, then your katana.', change: () => { r.throws = !r.throws; } },
           { label: 'Dead arms', value: () => (r.disabledLimbsPassThrough ? 'Cuts pass through' : 'Still block'), sub: 'Once an arm is out of action, does it still stop a cut?', change: () => { r.disabledLimbsPassThrough = !r.disabledLimbsPassThrough; } },
           { label: 'Knockback', value: () => (r.knockback ? 'On' : 'Off'), sub: 'Clashes, blocks and wounds push fighters apart a little.', change: () => { r.knockback = !r.knockback; } },
           { label: 'Perfect dodge', value: () => (r.perfectDodge ? 'On' : 'Off'), sub: 'Dodge through a cut at the last moment to freeze the attacker.', change: () => { r.perfectDodge = !r.perfectDodge; } },

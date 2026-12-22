@@ -22,6 +22,7 @@ export const VARIANTS: Record<string, Ruleset> = {
   'dead arms still block':         { ...DEFAULT_RULES, disabledLimbsPassThrough: false },
   'sword arm disarms (BB)':        { ...DEFAULT_RULES, swordArmSwitch: false },
   'no charged cuts':               { ...DEFAULT_RULES, chargedCuts: false },
+  'no throws':                     { ...DEFAULT_RULES, throws: false },
 };
 export const MATCHUPS: [number, number][] = [[5, 5], [8, 8], [9, 5], [7, 3]];
 
@@ -50,6 +51,7 @@ export interface Summary {
   headKills: number; torsoKills: number;          // share of decided rounds
   armCuts: number; disarmRounds: number;           // per round / share of rounds
   clashes: number; perfects: number; blocks: number; evades: number; catches: number; shoves: number;   // per round
+  throws: number; throwKills: number; deflects: number;   // per round
   doubleKills: number; timeouts: number;           // share of rounds
   skill95: number; skill73: number;                // share: L9 beats L5, L7 beats L3
 }
@@ -72,6 +74,7 @@ export function summarize(rs: Row[]): Summary {
     armCuts: avg(rs.map((r) => (r.hits.armL ?? 0) + (r.hits.armR ?? 0))), disarmRounds: share(rs.filter((r) => r.disarms > 0).length, rs.length),
     clashes: avg(rs.map((r) => r.clashes)), perfects: avg(rs.map((r) => r.perfects)), blocks: avg(rs.map((r) => r.blocks)),
     evades: avg(rs.map((r) => r.evades)), catches: avg(rs.map((r) => r.catches)), shoves: avg(rs.map((r) => r.shoves)),
+    throws: avg(rs.map((r) => r.throws)), throwKills: avg(rs.map((r) => r.throwKills)), deflects: avg(rs.map((r) => r.deflects)),
     doubleKills: share(rs.filter((r) => r.how === 'trade').length, rs.length), timeouts: share(rs.filter((r) => r.how === 'timeout').length, rs.length),
     skill95: skill(9, 5), skill73: skill(7, 3),
   };

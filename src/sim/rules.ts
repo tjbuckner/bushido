@@ -88,8 +88,12 @@ export interface Ruleset {
    *  clashes against uncharged blades and breaks catches; it loses to being cut while charging, to a
    *  perfect dodge (longer freeze) and to a Perfect Defense thrown in a tight window. */
   chargedCuts: boolean;
+  /** Catch + Back throws: the weapon's sidearm first (you keep your sword), then the sword itself
+   *  (you're disarmed). Thrown blades fly straight at your stance's height; guards and blades deflect
+   *  them, a catch at that height snatches them, a dodge lets them pass. See ThrowDef. */
+  throws: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short
@@ -113,6 +117,9 @@ export const SPRINT = { window: 14, speedMul: 0.85 } as const;   // speedMul x t
 /** Back-step: double-tap back while engaged. A quick hop `dist` m away over `move` frames (fastest
  *  at the start), then `recovery` frames before you can act. Gets you out of range of a lunge. */
 export const BACKSTEP = { dist: 1.0, move: 12, recovery: 8 } as const;
+
+/** Thrown blades leave the hand at the thrower's stance height: head, chest, belt (throws.ts). */
+export const THROW_HEIGHT = { high: 1.6, mid: 1.25, low: 0.9 } as const;   // low = the belt: at the knees it would pass between the legs
 
 export const CATCH = { startup: 2, active: 8, recovery: 20, critical: 3, deflectStagger: 30 } as const;
 export const SHOVE = { startup: 7, active: 3, recovery: 22, reach: 0.95, push: 0.7, knockdown: 36 } as const;

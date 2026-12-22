@@ -161,6 +161,8 @@ export class Puppet {
   readonly model: TransformNode;    // scaled per character; tilt this for falls
   readonly bones: Record<Bone, TransformNode>;
   readonly meshes: Mesh[];
+  /** The wakizashi hilt at the hip (models with a 'wakizashi' part); hidden once it's thrown. */
+  private sidearm: Mesh[] = [];
 
   constructor(scene: Scene, readonly look: CharacterLook, readonly costume: Costume = look.costumes[0]!, alt = false) {
     this.root = new TransformNode(`fighter-${look.id}`, scene);
@@ -192,13 +194,14 @@ export class Puppet {
         this.ownMaterial = own;
       }
       for (const [name, mesh] of tpl.parts) {
-        const bone = bones[name as Bone];
+        const bone = bones[name as Bone] ?? (name === 'wakizashi' ? bones.pelvis : undefined);   // the hilt is authored in pelvis space
         if (!bone) continue;
         const m = mesh.clone(`${look.id}-${name}`, bone)!;
         m.position.setAll(0); m.rotationQuaternion = null; m.rotation.setAll(0); m.scaling.setAll(1);
         m.setEnabled(true);
         m.material = name === 'head' ? headMat : mat;
         this.meshes.push(m);
+        if (name === 'wakizashi') this.sidearm.push(m);
       }
       for (const spec of look.ribbons?.[ci] ?? []) this.meshes.push(...new Ribbon(scene, bones[spec.bone], spec, bones.head).meshes);
       // A katana edge-on is thinner than a pixel at 240 lines and flickers in and out. A line down its
@@ -309,6 +312,8 @@ export class Puppet {
 
   /** A fresh wound on zone z: a bright red flash that fades. */
   flashZone(z: Zone): void { this.flash[z] = 1; }
+  /** Show or hide the sidearm at the hip (Fighter.sidearm). */
+  showSidearm(on: boolean): void { for (const m of this.sidearm) if (m.isEnabled() !== on) m.setEnabled(on); }
 
   /** Which zones are out of action (they keep a faint red pulse). */
   setDisabled(zones: Zone[]): void { this.out = new Set(zones); }

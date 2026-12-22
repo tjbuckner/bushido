@@ -169,7 +169,11 @@ export class Bot {
   private nextThink = 0;
   private desired = 1.2;                    // preferred distance to the target
   private wantStance: Stance = 'mid';
-  private queued: AttackKind | 'dodge' | 'catch' | 'shove' | null = null;
+  private queued: AttackKind | 'dodge' | 'catch' | 'shove' | 'throw' | null = null;
+  private guardStance: Stance | null = null;   // holding guard against a throw: the height to guard at
+  private sawWindup = false;                    // already reacted to the target's current throw wind-up
+  /** Experiments: scale every bot's throw rate (Ruleset.throws). */
+  static throwRate = 0.15;   // npx tsx logs/throwtune.ts sweep, 2026-12-22: keeps round length and skill gaps near throws-off
   private charging: { kind: AttackKind; left: number; fresh: boolean } | null = null;   // holding an attack button to charge it
   private retreatUntil = -1;
   private stepSeq = -1;        // >= 0: tapping back twice for a back-step (tick of the sequence)
@@ -218,6 +222,26 @@ export class Bot {
     const canAct = me.state.t === 'idle' && grounded(me);
     const swingId = `${target.startTick}:${target.x.toFixed(2)}`;
 
+    // 0) A thrown blade is flying at us (seen `reaction` ticks after it left the hand): guard at its
+    //    height if there's time to get there, else dodge.
+    if (target?.state !== 'throw') this.sawWindup = false;
+    if (canAct && w.rules.throws) {
+      // The wind-up gives the height away: get into that guard before the blade arrives.
+      if (target?.state === 'throw' && !this.sawWindup) {
+        this.sawWindup = true;
+        if (this.rng() < T.read) { this.guardStance = target.stance; this.holdUntil = w.tick + 40; this.queued = null; }
+      }
+      for (const p of w.projectiles) {
+        const key = `p${p.id}`;
+        if (p.team === me.team || (p.x - me.pos.x) * p.dir > 0 || this.judged.has(key) || Math.floor(p.id / 16) > w.tick - T.reaction) continue;
+        this.judged.add(key);
+        if (this.rng() >= T.read) continue;
+        const eta = (Math.abs(p.x - me.pos.x) - 0.3) / (p.def.speed / 60);
+        if (me.stance === p.stance || eta > w.rules.stanceFrames + 3) { this.guardStance = p.stance; this.holdUntil = w.tick + Math.ceil(eta) + 6; this.queued = null; }
+        else this.queued = 'dodge';
+      }
+    }
+
     if (canAct && !this.queued) {
       // 1) An enemy swing is coming and we'd be in range of it: maybe react. The bot asks the sim
       //    which response works from here (counter-swing, hold guard, dodge, back off) and, if it
@@ -248,7 +272,15 @@ export class Bot {
         if (this.rng() < 0.25) this.wantStance = STANCES[Math.floor(this.rng() * STANCES.length)]!;
         const k: AttackKind = this.rng() < 0.5 ? 'normal' : 'reverse';
         const shoveable = w.rules.catches && dist <= SHOVE.reach && (target.state === 'idle' || target.state === 'catch') && !target.kneeling && legsOut(me) < 2;
-        if (shoveable && this.rng() < T.aggression * 1.5) this.queued = 'shove';
+        // Out of sword range: sometimes throw, at a height the target isn't guarding. The katana itself
+        // (disarming) only rarely, once the wakizashi is gone.
+        const throwable = w.rules.throws && !me.disarmed && dist > 2.6 && dist < 7 && (me.sidearm ? !!me.weapon.sidearm : !!me.weapon.throwable && this.rng() < 0.15);
+        if (throwable && this.rng() < T.aggression * Bot.throwRate) {
+          const open = STANCES.filter((s) => s !== target.stance);
+          this.wantStance = open[Math.floor(this.rng() * open.length)] ?? 'mid';
+          this.queued = 'throw';
+        }
+        else if (shoveable && this.rng() < T.aggression * 1.5) this.queued = 'shove';
         else if (inRange(k) && target.state !== 'attack' && this.rng() < T.aggression) this.queued = k;
         else if (this.rng() < T.mistake) this.queued = k;
         // Crowded: hop back out to our spacing instead of walking.
@@ -257,7 +289,11 @@ export class Bot {
     }
 
     // Movement: hold the preferred distance (or back off after a scare).
-    if (canAct && w.tick < this.holdUntil) return this.finish(out);   // stand firm: let the guard block it
+    if (canAct && w.tick < this.holdUntil) {                          // stand firm: let the guard block it
+      if (this.guardStance && me.stance !== this.guardStance) out.moveY = STANCES.indexOf(this.guardStance) > STANCES.indexOf(me.stance) ? 1 : -1;
+      return this.finish(out);
+    }
+    this.guardStance = null;
     if (canAct) {
       let mx = 0;
       if (w.tick < this.retreatUntil) mx = -toward;
@@ -266,7 +302,7 @@ export class Bot {
       out.moveX = mx * T.moveScale;
 
       if (me.crouching) out.moveY = 1;
-      else if (me.stance !== this.wantStance && !this.queued) {
+      else if (me.stance !== this.wantStance && (!this.queued || this.queued === 'throw')) {
         out.moveY = STANCES.indexOf(this.wantStance) > STANCES.indexOf(me.stance) ? 1 : -1;
       }
     }
@@ -280,6 +316,10 @@ export class Bot {
     // Fire queued actions as fresh presses (a button held from last tick wouldn't register).
     if (this.queued && canAct) {
       if (this.queued === 'dodge') { if (!this.last.dodge) { out.dodge = true; this.queued = null; } }
+      else if (this.queued === 'throw') {
+        // Wait until we're in the chosen stance, then Catch + Back.
+        if (me.stance === this.wantStance && me.stanceT === 0 && !this.last.catch) { out.catch = true; out.moveX = -me.facing; out.moveY = 0; this.queued = null; }
+      }
       else if (this.queued === 'catch' || this.queued === 'shove') {
         if (!this.last.catch) { out.catch = true; out.moveX = this.queued === 'shove' ? me.facing : 0; this.queued = null; }
       }

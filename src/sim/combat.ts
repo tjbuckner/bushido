@@ -116,13 +116,16 @@ function sweepAt(sw: Sweep, k: number, n: number): Seg {
 
 /** Things that happened this tick, for the renderer (sparks, blood, sound) and the game rules. */
 export type SimEvent =
-  | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3; blunt?: boolean }
+  | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3; blunt?: boolean; thrown?: 'side' | 'main' }
   | { type: 'clash'; a: number; b: number; perfect: boolean; by?: number; at: Vec3; block?: boolean; charged?: number }  // block: a = attacker, b = guard; charged: a full charge won it
   | { type: 'evade'; attacker: number; defender: number; at: Vec3 }                       // a perfect dodge
   | { type: 'catch'; catcher: number; attacker: number; critical: boolean; at: Vec3 }     // a caught cut
   | { type: 'shove'; shover: number; target: number; at: Vec3 }                           // a knockdown
   | { type: 'disarm'; fighter: number; at: Vec3 }                                         // weapon knocked out of the hand
-  | { type: 'pickup'; fighter: number; at: Vec3 };                                        // weapon picked back up
+  | { type: 'pickup'; fighter: number; at: Vec3 }
+  | { type: 'throw'; fighter: number; kind: 'side' | 'main'; at: Vec3 }                    // a blade leaves the hand (throws.ts)
+  | { type: 'deflect'; owner: number; by: number; kind: 'side' | 'main'; caught: boolean; at: Vec3 }   // a thrown blade stopped by a blade or caught
+  | { type: 'land'; owner: number; kind: 'side' | 'main'; at: Vec3 };                      // a thrown blade fell short or hit a wall                                        // weapon picked back up
 
 interface Hit { attacker: Fighter; defender: Fighter; zone: Zone; clean: boolean; k: number; d2: number; at: Vec3 }
 

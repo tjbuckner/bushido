@@ -34,6 +34,7 @@ for (const variant of Object.keys(VARIANTS)) {
   console.log(`  killing cut      head ${pct(s.headKills)}  torso ${pct(s.torsoKills)}`);
   console.log(`  arm cuts/round   ${s.armCuts.toFixed(2)}   rounds with a disarm ${pct(s.disarmRounds)}`);
   console.log(`  clashes/round    ${s.clashes.toFixed(2)}  perfect defenses ${s.perfects.toFixed(2)}  guard blocks ${s.blocks.toFixed(2)}  perfect dodges ${s.evades.toFixed(2)}  catches ${s.catches.toFixed(2)}  shoves ${s.shoves.toFixed(2)}`);
+  console.log(`  throws/round     ${s.throws.toFixed(2)}  throw kills ${s.throwKills.toFixed(2)}  stopped ${s.deflects.toFixed(2)}`);
   console.log(`  double kills ${pct(s.doubleKills)}   timeouts ${pct(s.timeouts)}`);
   console.log(`  skill shows?     L9 beats L5 ${pct(s.skill95)}   L7 beats L3 ${pct(s.skill73)}\n`);
 }

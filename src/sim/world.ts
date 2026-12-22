@@ -6,6 +6,8 @@ import { DEFAULT_RULES, MIN_SEPARATION, PICKUP } from './rules';
 import { FISTS } from './data/fists';
 import type { Ruleset } from './rules';
 import type { Intent, WeaponDef } from './types';
+import type { Projectile } from './throws';
+import { resolveThrows } from './throws';
 import { NO_INTENT } from './types';
 
 export interface World {
@@ -19,6 +21,8 @@ export interface World {
   tug?: { runner: number };
   /** Weapons lying on the floor (knocked out of a hand). Replaced, never mutated. */
   drops: readonly Drop[];
+  /** Thrown blades in flight (throws.ts). Replaced, never mutated. */
+  projectiles: readonly Projectile[];
 }
 
 export interface Drop { weapon: WeaponDef; owner: number; x: number; z: number }
@@ -33,6 +37,7 @@ export function createWorld(setups: readonly FighterSetup[], bounds = { min: -7,
     tick: 0,
     events: [],
     drops: [],
+    projectiles: [],
   };
 }
 
@@ -92,6 +97,7 @@ export function stepWorld(w: World, intents: readonly Intent[]): void {
 
   resolveCombat(fs, w.events, w.rules);
   resolveShoves(fs, w.events);
+  if (w.rules.throws || w.projectiles.length) resolveThrows(w, w.events);
   // Weapons knocked out of a hand land at the fighter's feet, a little in front; bare hands from now on.
   for (const e of w.events) {
     if (e.type !== 'disarm') continue;

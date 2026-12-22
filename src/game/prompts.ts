@@ -37,12 +37,14 @@ export interface PromptPlayer {
   keys: KeyMap;
   pad: boolean;          // last input came from a gamepad: hide the key overlays
   catches: boolean;      // rules.catches
+  throws?: boolean;      // rules.throws
   nearDrop: boolean;     // disarmed and standing over a dropped weapon
 }
 
 function verbs(p: PromptPlayer): Record<Btn, Label> {
   const f = p.fighter;
-  const fwd = p.intent.moveX * f.facing > 0.5;
+  const fwd = p.intent.moveX * f.facing > 0.5, back = p.intent.moveX * f.facing < -0.5;
+  const thrown = f.sidearm ? f.weapon.sidearm : f.weapon.throwable;
   // The cut you'd throw from this stance, named by the weapon's data.
   const cut = (kind: 'normal' | 'reverse'): Label => {
     const m = f.weapon.moves.find((mv) => mv.stance === f.stance && mv.kind === kind);
@@ -53,7 +55,7 @@ function verbs(p: PromptPlayer): Record<Btn, Label> {
     tri: cut('reverse'),
     ci: { text: 'Sidestep' },
     x: { text: 'Jump' },
-    l1: p.nearDrop ? { text: 'Pick up' } : !p.catches ? null : fwd ? { text: 'Shove' } : f.disarmed ? null : { text: `Catch ${f.stance}` },
+    l1: p.nearDrop ? { text: 'Pick up' } : back && p.throws && !f.disarmed && thrown ? { text: `Throw ${thrown.name.toLowerCase()}` } : !p.catches ? null : fwd ? { text: 'Shove' } : f.disarmed ? null : { text: `Catch ${f.stance}` },
   };
 }
 

@@ -78,4 +78,19 @@ export interface WeaponDef {
   staggerFrames: number;                // long stagger (you lost the clash / got hit)
   recoilFrames: number;                 // short recoil (you won the clash)
   moves: MoveDef[];
+  /** Throwing this weapon itself (Catch + Back once the sidearm is gone): you're disarmed after. */
+  throwable?: ThrowDef;
+  /** A second, shorter blade carried with it and thrown first (Musashi's wakizashi). */
+  sidearm?: ThrowDef;
+}
+
+/** A thrown blade: frame data for the throw and how it flies. Flies straight, point first. */
+export interface ThrowDef {
+  name: string;
+  startup: number;                      // frames from the press to the release
+  recovery: number;                     // frames after the release before you can act
+  speed: number;                        // m/s
+  range: number;                        // metres before it drops to the floor
+  radius: number;                       // metres, for hit tests (a point swept along its flight)
+  zoneDamage: Record<Zone, number>;     // wound per zone (2 = a head/body kill, a limb out)
 }

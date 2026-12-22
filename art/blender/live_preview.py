@@ -60,6 +60,7 @@ def show(model='musashi-0', repo=r'C:\Users\teeja\Desktop\bushido', offset_x=0.0
     hips = Vector((0, 0.92, 0))
     neck = hips + Vector((0, LIMB['torso'], 0))
     put('pelvis', hips)
+    put('wakizashi', hips)
     put('torso', hips)
     put('head', neck + Vector((0, 0.17, 0)))
     put('root', Vector((0, 0, 0)))

@@ -114,6 +114,8 @@ def place(j):
         if name in parts:
             h = hints.get(name)
             parts[name].matrix_world = aim_matrix(a, b, (h['x'], h['y'], h['z']) if h else (0, 0, 1))
+    if 'wakizashi' in parts and 'pelvis' in parts:
+        parts['wakizashi'].matrix_world = parts['pelvis'].matrix_world.copy()
     if 'weapon' in parts:
         parts['weapon'].matrix_world = aim_matrix(j['handR'], hand_dir, (1, 0, 0))
     for s in 'LR':

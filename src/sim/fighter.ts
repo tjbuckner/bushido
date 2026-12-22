@@ -3,7 +3,7 @@ import {
   BACKSTEP, CATCH, CHARGE, KNOCK, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
 import type { Ruleset } from './rules';
-import type { AttackKind, Intent, MoveDef, Seg, Stance, Vec3, WeaponDef, Zone } from './types';
+import type { AttackKind, Intent, MoveDef, Seg, Stance, ThrowDef, Vec3, WeaponDef, Zone } from './types';
 import { NO_INTENT, STANCES, ZONES, v3 } from './types';
 
 export { TICK_RATE };
@@ -19,9 +19,10 @@ export type FState =
   | { t: 'shove'; frame: number }
   | { t: 'pickup'; frame: number }                  // bending to grab a dropped weapon
   | { t: 'backstep'; frame: number }                // double-tap back: a quick hop away
+  | { t: 'throw'; frame: number; kind: 'side' | 'main'; stance: Stance }   // Catch + Back (throws.ts releases it)
   | { t: 'dead' };
 
-type Action = 'normal' | 'reverse' | 'jump' | 'dodge' | 'catch' | 'shove';
+type Action = 'normal' | 'reverse' | 'jump' | 'dodge' | 'catch' | 'shove' | 'throw';
 
 export interface Fighter {
   id: number;
@@ -39,6 +40,7 @@ export interface Fighter {
   state: FState;
   wounds: Record<Zone, number>;
   disarmed: boolean;
+  sidearm: boolean;                    // still carrying the weapon's sidearm (thrown first)
   hitstop: number;                     // frames left frozen (see rules.ts HITSTOP)
   push: number;                        // knockback still to slide, metres along world x (see KNOCK)
   sprint: boolean;                     // double-tapped forward: running (see SPRINT)
@@ -55,12 +57,14 @@ export function createFighter(id: number, team: number, weapon: WeaponDef, x: nu
   for (const zone of ZONES) wounds[zone] = 0;
   return {
     id, team, weapon, sword: weapon, pos: v3(x, 0, 0), vy: 0, facing, stance: 'mid', stanceFrom: 'mid', stanceDur: 0, stanceT: 0, crouching: false,
-    state: { t: 'idle' }, wounds, disarmed: false, hitstop: 0, push: 0, sprint: false, lastFwd: -999, lastBack: -999, buffer: null,
+    state: { t: 'idle' }, wounds, disarmed: false, sidearm: !!weapon.sidearm, hitstop: 0, push: 0, sprint: false, lastFwd: -999, lastBack: -999, buffer: null,
     prev: NO_INTENT, lastBlade: null, lastClashBlade: null,
   };
 }
 
 export const isAlive = (f: Fighter) => f.state.t !== 'dead';
+/** Frame data for a throw in progress (the sword's own data even once it has left the hand). */
+export const throwDef = (f: Fighter, kind: 'side' | 'main'): ThrowDef | undefined => kind === 'side' ? f.sword.sidearm : f.sword.throwable;
 export const grounded = (f: Fighter) => f.pos.y <= 0 && f.vy <= 0;
 
 export function zoneDisabled(f: Fighter, zone: Zone): boolean {
@@ -140,6 +144,14 @@ function tryAction(f: Fighter, a: Action, tick: number): boolean {
       f.crouching = false;
       f.state = { t: 'shove', frame: 0 };
       return true;
+    case 'throw': {
+      if (!grounded(f) || f.disarmed || f.stanceT > 0) return false;
+      const kind = f.sidearm && f.weapon.sidearm ? 'side' : f.weapon.throwable ? 'main' : null;
+      if (!kind) return false;
+      f.crouching = false;
+      f.state = { t: 'throw', frame: 0, kind, stance: f.stance };
+      return true;
+    }
     case 'jump':
       if (!grounded(f) || legsOut(f) > 0) return false;
       f.crouching = false;
@@ -160,6 +172,7 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
   const pressed: Action | null =
     intent.attackNormal && !prev.attackNormal ? 'normal'
     : intent.attackReverse && !prev.attackReverse ? 'reverse'
+    : intent.catch && !prev.catch && rules?.throws && intent.moveX * f.facing < -0.5 ? 'throw'
     : intent.catch && !prev.catch && rules?.catches ? (intent.moveX * f.facing > 0.5 ? 'shove' : 'catch')
     : intent.dodge && !prev.dodge ? 'dodge'
     : intent.jump && !prev.jump ? 'jump' : null;
@@ -184,7 +197,7 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
       const dx = foe ? foe.pos.x - f.pos.x : 0;
       const engaged = foe !== null && Math.abs(dx) <= ENGAGE_RANGE;
       if (engaged && dx !== 0) f.facing = dx > 0 ? 1 : -1;
-      else if (!engaged && intent.moveX !== 0) f.facing = intent.moveX > 0 ? 1 : -1;
+      else if (!engaged && intent.moveX !== 0 && f.buffer?.action !== 'throw') f.facing = intent.moveX > 0 ? 1 : -1;   // Catch + Back throws, it doesn't turn you
 
       const mx = Math.max(-1, Math.min(1, intent.moveX));
       // Sprint: double-tap forward; held forward keeps it going.
@@ -246,6 +259,14 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
       s.frame += 1;
       if (s.frame >= SHOVE.startup + SHOVE.active + SHOVE.recovery) f.state = { t: 'idle' };
       break;
+    case 'throw': {
+      // The blade leaves the hand on frame `startup` (throws.ts); the katana's throw is read from
+      // the sword, which is gone by then, so its numbers come from the thrower's own sword.
+      const td = throwDef(f, s.kind);
+      s.frame += 1;
+      if (!td || s.frame >= td.startup + td.recovery) f.state = { t: 'idle' };
+      break;
+    }
     case 'stagger': {
       s.frame += 1;
       if (s.frame >= s.duration) f.state = { t: 'idle' };
