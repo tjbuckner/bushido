@@ -5,15 +5,19 @@ export interface KeyMap {
   normal: string; reverse: string; jump: string; dodge: string; catch: string;
 }
 
-/** Solo / online keyboard layout. Left hand moves and changes stance, right hand fights. */
+/**
+ * Solo / online keyboard layout. Left hand moves and changes stance; the right hand's IJKL is the
+ * pad's face-button diamond (I = top △, J = left □, L = right ○, K = bottom ✕), so the on-screen
+ * prompts match the keys; the left thumb's Space is L1, catch: the reaction button.
+ */
 export const P1_KEYS: KeyMap = {
   left: 'KeyA', right: 'KeyD', up: 'KeyW', down: 'KeyS',
-  normal: 'KeyJ', reverse: 'KeyK', jump: 'Space', dodge: 'KeyL', catch: 'KeyI',
+  normal: 'KeyJ', reverse: 'KeyI', jump: 'KeyK', dodge: 'KeyL', catch: 'Space',
 };
 /** Second player on the same keyboard (local only). No numpad needed, for laptops and the Deck. */
 export const P2_KEYS: KeyMap = {
   left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown',
-  normal: 'Comma', reverse: 'Period', jump: 'Slash', dodge: 'ShiftRight', catch: 'Semicolon',
+  normal: 'Comma', reverse: 'Semicolon', jump: 'Slash', dodge: 'Period', catch: 'ShiftRight',
 };
 
 const DEADZONE = 0.25;

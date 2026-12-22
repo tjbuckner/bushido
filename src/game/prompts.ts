@@ -11,15 +11,16 @@ import type { KeyMap } from '../input/input';
  */
 
 type Btn = 'tri' | 'sq' | 'ci' | 'x' | 'l1';
+type Label = { text: string; kanji?: string } | null;
 const GLYPH: Record<Btn, string> = { tri: '△', sq: '□', ci: '○', x: '✕', l1: 'L1' };
 const COLOR: Record<Btn, string> = { tri: '#4fc29a', sq: '#e07ab3', ci: '#e2605a', x: '#6f9ee6', l1: '#c9c2b4' };
-/** Button centre (px) inside a 300 x 175 box; each label sits under its button. */
+/** Button centre (px) inside a 350 x 195 box; each label sits under its button. */
 const POS: Record<Btn, { x: number; y: number }> = {
-  l1: { x: 66, y: 22 },
-  tri: { x: 210, y: 30 },
-  sq: { x: 148, y: 80 },
-  ci: { x: 272, y: 80 },
-  x: { x: 210, y: 130 },
+  l1: { x: 50, y: 24 },
+  tri: { x: 235, y: 28 },
+  sq: { x: 165, y: 88 },
+  ci: { x: 305, y: 88 },
+  x: { x: 235, y: 148 },
 };
 
 const KEY_NAMES: Record<string, string> = {
@@ -38,16 +39,21 @@ export interface PromptPlayer {
   catches: boolean;      // rules.catches
 }
 
-function verbs(p: PromptPlayer): Record<Btn, string | null> {
+function verbs(p: PromptPlayer): Record<Btn, Label> {
   const f = p.fighter;
   const fwd = p.intent.moveX * f.facing > 0.5;
-  const armed = !f.disarmed;
+  // The cut you'd throw from this stance, named by the weapon's data.
+  const cut = (kind: 'normal' | 'reverse'): Label => {
+    if (f.disarmed) return null;
+    const m = f.weapon.moves.find((mv) => mv.stance === f.stance && mv.kind === kind);
+    return m ? { text: m.name ?? (kind === 'normal' ? 'Cut' : 'Reverse'), kanji: m.kanji } : null;
+  };
   return {
-    sq: armed ? 'Cut' : null,
-    tri: armed ? 'Reverse' : null,
-    ci: 'Dodge',
-    x: 'Jump',
-    l1: !p.catches ? null : fwd ? 'Shove' : `Catch ${f.stance}`,
+    sq: cut('normal'),
+    tri: cut('reverse'),
+    ci: { text: 'Sidestep' },
+    x: { text: 'Jump' },
+    l1: !p.catches ? null : fwd ? { text: 'Shove' } : { text: `Catch ${f.stance}` },
   };
 }
 
@@ -66,9 +72,14 @@ export function promptsHtml(p: PromptPlayer): string {
     const on = verb !== null;
     const cls = `pbtn${b === 'l1' ? ' shoulder' : ''}${on ? '' : ' off'}${HELD[b](p.intent) ? ' held' : ''}`;
     const key = p.pad ? '' : `<span class="pkey">${keyName(p.keys[KEY_OF[b]])}</span>`;
-    const text = `<span class="pverb" style="left:${x}px;top:${y + (b === 'l1' ? 22 : 30)}px">${verb}</span>`;
+    const text = verb ? `<span class="pverb" style="left:${x}px;top:${y + (b === 'l1' ? 22 : verb?.kanji ? 37 : 30)}px">${verb.text}${verb.kanji ? `<em>${verb.kanji}</em>` : ''}</span>` : '';
     return `<div class="${cls}" style="left:${x}px;top:${y}px;--c:${COLOR[b]}"><span class="pglyph">${GLYPH[b]}</span>${key}</div>${on ? text : ''}`;
   });
+  // The stick: stance up/down, and crouch while at low.
+  const up = p.pad ? '' : `<span class="pkey">${keyName(p.keys.up)}</span>`;
+  const dn = p.pad ? '' : `<span class="pkey low">${keyName(p.keys.down)}</span>`;
+  const stickLabel = f.stance === 'low' ? (f.crouching ? 'Rise' : 'Crouch ↓') : 'Stance';
+  parts.push(`<div class="pstick" style="left:50px;top:100px">✚${up}${dn}</div><span class="pverb" style="left:50px;top:134px">${stickLabel}</span>`);
   return `<div class="prompts${free ? '' : ' busy'}">${parts.join('')}</div>`;
 }
 
@@ -80,7 +91,7 @@ export function stanceHtml(f: Fighter, color: string): string {
 }
 
 export const PROMPTS_CSS = `
-.hud .prompt-wrap { position: absolute; bottom: 14px; width: 300px; height: 175px; }
+.hud .prompt-wrap { position: absolute; bottom: 10px; width: 350px; height: 195px; }
 .hud .prompt-wrap { transform: scale(0.7); }
 .hud .prompt-wrap.right { right: 6px; transform-origin: bottom right; } .hud .prompt-wrap.left { left: 6px; transform-origin: bottom left; }
 .hud .prompts { position: relative; width: 100%; height: 100%; transition: opacity 120ms; font-family: 'Trebuchet MS', sans-serif; }
@@ -98,6 +109,10 @@ export const PROMPTS_CSS = `
 .hud .pverb { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; color: #f6efdc; font-size: 15px;
   font-weight: bold; letter-spacing: 1px; text-transform: uppercase; padding: 1px 6px 2px; border-radius: 3px;
   background: rgba(12, 10, 8, 0.78); text-shadow: 0 1px 0 #000; }
+.hud .pverb em { display: block; font-style: normal; font-size: 12px; line-height: 1.1; text-align: center; color: #d8b56a; letter-spacing: 1px; }
+.hud .pstick { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; display: grid; place-items: center;
+  color: #2a2a2e; font-size: 40px; line-height: 1; text-shadow: 0 0 0 #000, 1px 1px 0 #5a5a60, -1px -1px 0 #0b0b0d; }
+.hud .pstick .pkey { right: -12px; top: -8px; } .hud .pstick .pkey.low { top: auto; bottom: -6px; }
 .hud .stance { display: flex; flex-direction: column; gap: 2px; align-self: center; margin-left: 6px; font: bold 11px/1 serif; }
 .hud .stance i { font-style: normal; width: 18px; text-align: center; padding: 2px 0; color: #6b655a; border-radius: 2px; }
 .hud .stance i.on { color: #111; background: var(--c); }

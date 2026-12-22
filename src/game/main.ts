@@ -775,10 +775,12 @@ engine.runRenderLoop(() => {
 // ------------------------------------------------------------------------------------------
 // Menus: the screens get the game through this context (see menus.ts for the flow).
 
-const CONTROLS = `Keyboard P1  A/D move · W/S stance (S at low = crouch) · J normal cut · K reverse cut · I catch (+ forward: shove) · Space jump · L dodge
-Keyboard P2  ←/→ move · ↑/↓ stance · , normal · . reverse · ; catch · / jump · RShift dodge
-Gamepad     stick/d-pad move+stance · □/X normal · △/Y reverse · L1 catch (+ forward: shove) · ✕/A jump · ○/B or R1 dodge · Start: pause
-Menus       ↑↓ choose · ←→ change · Enter/J/✕ confirm · Esc/K/○ back
+const CONTROLS = `Keyboard P1  A/D move · W/S stance (S at low = crouch)
+             IJKL = the pad's buttons:  I reverse (△) · J cut (□) · L sidestep (○) · K jump (✕)
+             Space catch (L1) · Space + forward: shove
+Keyboard P2  ←/→ move · ↑/↓ stance · , cut · ; reverse · . sidestep · / jump · RShift catch
+Gamepad     stick/d-pad move+stance · □/X cut · △/Y reverse · ○/B or R1 sidestep · ✕/A jump · L1 catch (+ forward: shove) · Start: pause
+Menus       ↑↓ choose · ←→ change · Enter/K/✕ confirm · Esc/L/○ back
 Anytime     H hitboxes · P PS1 filter · C CRT · \\ pause · . (while paused) step one frame`;
 let crtOn = true;
 const menuCtx: MenuCtx = {

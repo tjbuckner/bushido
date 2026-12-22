@@ -127,8 +127,8 @@ export class Screens {
       case 'ArrowDown': case 'KeyS': this.move(1); return true;
       case 'ArrowLeft': case 'KeyA': this.change(-1); return true;
       case 'ArrowRight': case 'KeyD': this.change(1); return true;
-      case 'Enter': case 'Space': case 'KeyJ': if (!e.repeat) this.confirm(); return true;
-      case 'Escape': case 'Backspace': case 'KeyK': if (!e.repeat) this.back(); return true;
+      case 'Enter': case 'Space': case 'KeyK': if (!e.repeat) this.confirm(); return true;
+      case 'Escape': case 'Backspace': case 'KeyL': if (!e.repeat) this.back(); return true;
     }
     return false;
   }

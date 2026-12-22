@@ -38,6 +38,8 @@ export interface BladeKey { base: Vec3; tip: Vec3 }
 
 export interface MoveDef {
   id: string;
+  name?: string;        // what the button prompt calls it ("Overhead")
+  kanji?: string;       // shown small beside the name (唐竹)
   kind: AttackKind;
   stance: Stance;
   startup: number;      // frames @60Hz before the blade is live
