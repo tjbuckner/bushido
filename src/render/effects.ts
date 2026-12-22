@@ -10,7 +10,7 @@ import { flat, makeDecal } from './ps1';
  * Render code may use Math.random; none of this feeds back into the sim.
  */
 
-interface Particle { mesh: Mesh; vel: Vector3; life: number; kind: 'blood' | 'spark'; landed: boolean; len?: number }
+interface Particle { mesh: Mesh; vel: Vector3; life: number; kind: 'blood' | 'spark' | 'steel'; landed: boolean; len?: number; max?: number }
 interface Jet { follow: () => Vector3; dir: () => Vector3; t: number; dur: number; rate: number; acc: number }
 
 const MAX_DECALS = 260;
@@ -29,7 +29,7 @@ export class Effects {
     this.bloodMats = ['#b01018', '#c8141e', '#8e0c12'].map((c) => { const m = unlit(c, 'blood'); makeDecal(m, 0); m.disableDepthWrite = false; return m; });
     this.poolMats = ['#86090f', '#9a0c13', '#740810'].map((c) => makeDecal(unlit(c, 'pool')));
     this.sparkMat = new StandardMaterial('spark', scene);
-    this.sparkMat.emissiveColor = Color3.FromHexString('#fff2b0');
+    this.sparkMat.emissiveColor = Color3.FromHexString('#fffbea');
     this.sparkMat.diffuseColor = Color3.Black();
     this.sparkMat.disableLighting = true;
   }
@@ -68,14 +68,22 @@ export class Effects {
   }
 
 
+  /**
+   * Steel sparks: white-hot streaks like the blood spray, stretched along their flight, falling
+   * under gravity and skipping off the floor, then dying out. Mostly fast and short-lived, a few
+   * slower ones that arc to the ground.
+   */
   sparks(at: Vector3, amount = 14): void {
-    for (let i = 0; i < amount; i++) {
-      const m = MeshBuilder.CreateBox('spark', { width: 0.012, height: 0.012, depth: 0.06 }, this.scene);
+    for (let i = 0; i < Math.round(amount * 1.6); i++) {
+      const m = MeshBuilder.CreateBox('spark', { width: 0.014, height: 0.014, depth: 1 }, this.scene);
       m.material = this.sparkMat;
       m.position.copyFrom(at);
-      const vel = new Vector3(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).normalize().scale(3 + Math.random() * 3);
+      const fast = Math.random() < 0.75;
+      const vel = new Vector3(Math.random() - 0.5, 0.15 + Math.random() * 0.85, Math.random() - 0.5).normalize()
+        .scale(fast ? 4 + Math.random() * 4 : 1.5 + Math.random() * 2);
       m.lookAt(at.add(vel));
-      this.live.push({ mesh: m, vel, life: 0.18 + Math.random() * 0.15, kind: 'spark', landed: false });
+      const life = fast ? 0.25 + Math.random() * 0.25 : 0.6 + Math.random() * 0.5;
+      this.live.push({ mesh: m, vel, life, max: life, kind: 'steel', landed: false });
     }
   }
 
@@ -156,6 +164,14 @@ export class Effects {
       p.life -= dt;
       if (p.kind === 'blood') p.vel.y -= 9.8 * dt;
       p.mesh.position.addInPlace(p.vel.scale(dt));
+      if (p.kind === 'steel') {
+        p.vel.y -= 7 * dt;
+        if (p.mesh.position.y <= 0.01 && p.vel.y < 0) { p.mesh.position.y = 0.01; p.vel.y *= -0.35; p.vel.x *= 0.5; p.vel.z *= 0.5; }
+        const sp = p.vel.length();
+        const fade = Math.max(0, p.life / (p.max ?? 0.3));
+        p.mesh.scaling.set(0.5 + fade * 0.7, 0.5 + fade * 0.7, Math.max(0.01, Math.min(0.16, sp * 0.018)) * (0.4 + fade * 0.6));
+        if (sp > 0.01) p.mesh.lookAt(p.mesh.position.add(p.vel));
+      }
       if (p.kind === 'blood' && p.len !== undefined) {
         // Stretch each drop along its flight: long streaks when fast, beads when slow.
         const sp = p.vel.length();

@@ -960,7 +960,6 @@ engine.runRenderLoop(() => {
       p.root.position.set(v.prev.x + (f.pos.x - v.prev.x) * alpha, v.prev.y + (f.pos.y - v.prev.y) * alpha, v.prev.z + (f.pos.z - v.prev.z) * alpha);
       if (f.hitstop > 0 && (f.state.t === 'stagger' || f.state.t === 'dead')) p.root.position.x += renderFrame % 2 ? 0.025 : -0.025;
       p.root.rotation.y = (f.facing * Math.PI) / 2;
-      p.updateShadow();
       p.bones.weapon.setEnabled(!f.disarmed && !v.swordFlung);   // the sword is on the floor (drops) or flying (flyers)
       // After the slow-mo, the round's winner does their victory pose (presentation only).
       const won = m.structure === 'tug' ? m.phase === 'over' && m.matchWinner === i
@@ -1011,6 +1010,7 @@ engine.runRenderLoop(() => {
         p.setJoints(v.rag.toJoints());
         p.model.rotation.x = 0;
       } else { v.deathT = 0; v.rag = null; v.killZone = null; v.killBack = -1; v.swordFlung = false; p.model.rotation.x = 0; }
+      p.updateShadow();   // after the pose (and ragdoll), so the shadow sits under the body
       v.hitboxes.enabled = settings.hitboxes && !(blindOn() && i === BLIND_TARGET);
       if (settings.hitboxes) v.hitboxes.update(bodyParts(f), bladeSegment(f));
       if (blindOn() && i === BLIND_TARGET) {
@@ -1215,6 +1215,19 @@ applyMono();
   // Dev: fast-forward a match (no rendering) to just after the first kill, e.g. to inspect the
   // kill cam. &seed= makes it repeatable.
   const started = match as Match | null;   // assigned inside start(); TS can't see that
+  if (started && q.get('until') === 'clash') {
+    // Dev: stop just after the first blade clash (e.g. to look at sparks with &speed=0.1).
+    const m = started;
+    let since = -1;
+    const after = Number(q.get('after') ?? 2);
+    for (let t = 0; t < 60 * 120 && since < after; t++) {
+      m.world.fighters.forEach((f, i) => views[i]?.prev.set(f.pos.x, f.pos.y, f.pos.z));
+      m.step(humanIntents());
+      if (since >= 0) since++;
+      else if (m.world.events.some((e) => e.type === 'clash')) since = 0;
+      if (since < after) afterTick(m);
+    }
+  }
   if (started && q.get('until') === 'kill') {
     const m = started;
     let since = -1;                                   // tug of war has no outcome phase: count ticks since the kill

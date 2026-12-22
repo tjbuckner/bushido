@@ -196,9 +196,19 @@ export class Puppet {
 
   /** Keep the shadow on the floor (y = 0) while the fighter jumps, shrinking with height. */
   updateShadow(): void {
-    const h = this.root.position.y;
-    this.shadow.position.y = 0.03 - h;
-    this.shadow.scaling.setAll(Math.max(0.4, 1 - h * 0.6));
+    // Under the body, not the feet's spot: follows the pelvis-to-head midpoint on the floor, so
+    // knockback, ragdolls and falls carry the shadow with them. Lying down stretches it along the body.
+    this.root.computeWorldMatrix(true);
+    const inv = this.root.getWorldMatrix().clone().invert();
+    const pel = Vector3.TransformCoordinates(this.bones.pelvis.getAbsolutePosition(), inv);
+    const head = Vector3.TransformCoordinates(this.bones.head.getAbsolutePosition(), inv);
+    const mid = pel.add(head).scale(0.5);
+    const h = this.root.position.y + Math.max(0, pel.y - 1.0) * 0.5;
+    this.shadow.position.set(mid.x, 0.03 - this.root.position.y, mid.z);
+    const lie = Math.hypot(head.x - pel.x, head.z - pel.z);              // body length along the floor
+    const k = Math.max(0.4, 1 - h * 0.6);
+    this.shadow.scaling.set(k, k * (1 + lie * 1.4), 1);                   // disc is in x-y before its rotation
+    this.shadow.rotation.y = Math.atan2(head.x - pel.x, head.z - pel.z);
   }
 
   setJoints(j: Joints): void {
