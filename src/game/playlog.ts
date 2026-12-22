@@ -37,6 +37,11 @@ export function logTick(m: Match): void {
     else if (e.type === 'shove') cur.events.push({ ...base, type: 'shove', by: e.shover, on: e.target });
     else if (e.type === 'disarm') cur.events.push({ ...base, type: 'disarm', on: e.fighter });
     else if (e.type === 'pickup') cur.events.push({ ...base, type: 'pickup', by: e.fighter });
+    else if (e.type === 'throw') cur.events.push({ ...base, type: 'throw', by: e.fighter, note: e.kind });
+    else if (e.type === 'deflect') cur.events.push({ ...base, type: e.caught ? 'throw-caught' : 'throw-deflected', by: e.by, on: e.owner, note: e.kind });
+    else if (e.type === 'kick') cur.events.push({ ...base, type: e.caught ? 'kick-caught' : 'kick', by: e.kicker, on: e.target });
+    else if (e.type === 'hazard') cur.events.push({ ...base, type: `hazard-${e.kind}`, note: e.hit.length ? `hit ${e.hit.join(',')}` : 'missed' });
+    else if (e.type === 'ringout') cur.events.push({ ...base, type: 'ringout', on: e.fighter, fatal: true });
   }
   if (m.log.length > savedRounds) {
     savedRounds = m.log.length;

@@ -1094,7 +1094,7 @@ function drawHazardSigns(hz: HazardView): void {
   if (key !== lastGust) {
     if (g && g.phase === 'warn' && !lastGust.startsWith('warn')) play('wind', { volume: 0.9, rate: 1.15 });
     gustSign.style.display = g ? 'block' : 'none';
-    gustSign.innerHTML = g ? `<b>風</b><span>${g.dir > 0 ? '→→' : '←←'}</span>` : '';
+    gustSign.innerHTML = g ? `<b>風</b><span>${g.dir > 0 ? 'WIND →→' : '←← WIND'}</span>` : '';   // a gust (grass stage hazard) about to push everyone that way
     gustSign.classList.toggle('blow', g?.phase === 'blow');
     lastGust = key;
   }
@@ -1878,13 +1878,14 @@ engine.runRenderLoop(() => {
   // Every round-ending kill replays by itself, shortly after the blow (offline duels and the attract demo).
   if (m && !killReplay && m.phase === 'outcome' && m.phaseTick >= KILL_REPLAY.delay && (autoReplayed.m !== m || autoReplayed.seq !== m.roundSeq) && (mode === 'bot' || mode === 'local' || mode === 'demo')) {
     autoReplayed = { m, seq: m.roundSeq };
-    const why = net ? 'online' : m.structure !== 'duel' ? `structure ${m.structure}` : menuOpen ? 'menu open' : !history.some((h) => h.kill) ? 'no death recorded (timeout?)' : !canKillReplay(m) ? 'no killer (double kill?)' : '';
+    const why = net ? 'online' : m.structure !== 'duel' ? `structure ${m.structure}` : menuOpen && mode !== 'demo' ? 'menu open' : !history.some((h) => h.kill) ? 'no death recorded (timeout?)' : !canKillReplay(m) ? 'no killer (double kill?)' : '';
     if (why) noteReplay(m, 'replay-skipped', why); else startKillReplay();
   }
   replayHint(canKillReplay(m) && !menuOpen && mode !== 'demo');
 
   // Kill callout: follows the wound on screen through the slow motion, then fades.
-  if (killShot && m && m.phase === 'outcome' && !menuOpen) {
+  const labelOk = !menuOpen || mode === 'demo';   // the attract demo runs behind the title menu
+  if (killShot && m && m.phase === 'outcome' && labelOk) {
     if (m.timeScale === 1) killShot.fade += dt;
     const a = 1 - killShot.fade / 0.6;
     const cv = engine.getRenderingCanvas()!;
@@ -1897,7 +1898,7 @@ engine.runRenderLoop(() => {
     if (a > 0 && Number.isFinite(p.x) && Number.isFinite(p.y)) killCall.update(p.x, p.y, a); else if (a <= 0) killCall.hide();
   } else {
     // Between the blow and the round being decided (phase still 'fight' for a tick or two) keep it as it is.
-    if (!killShot || !m || m.phase === 'intro' || m.phase === 'over' || menuOpen) { killCall.hide(); if (!m || m.phase === 'intro' || m.phase === 'over') killShot = null; }
+    if (!killShot || !m || m.phase === 'intro' || m.phase === 'over' || !labelOk) { killCall.hide(); if (!m || m.phase === 'intro' || m.phase === 'over') killShot = null; }
   }
 
   // Countdown clicks and the start call (from the match's deterministic intro ticks).

@@ -89,7 +89,10 @@ function clutch(p: Partial<Record<P, V>>, base: Record<P, V>): Partial<Record<P,
 }
 
 const UPPER: P[] = ['neck', 'head', 'shoulderL', 'shoulderR'];
-const fall = (v: number): Phase['push'] => ({ pts: UPPER, v: { x: 0, y: 0, z: v } });
+// The arms go with the upper body: left behind on the floor, they ended up trailing behind the back
+// once the body fell past them (the owner saw it on the kneeling deaths).
+const FALLING: P[] = [...UPPER, 'elbowL', 'elbowR', 'handL', 'handR'];
+const fall = (v: number): Phase['push'] => ({ pts: FALLING, v: { x: 0, y: 0, z: v * 1.15 } });
 /** After the face-first fall starts, the hips go forward over the knees so the legs lay out instead of staying folded. */
 const LAYOUT: Phase = { dur: 0.7, k: 0.035, targets: (p) => ({
   hips: { x: p.hips.x, y: 0.13, z: p.hips.z + 0.28 }, hipL: { x: p.hipL.x, y: 0.1, z: p.hipL.z + 0.28 }, hipR: { x: p.hipR.x, y: 0.1, z: p.hipR.z + 0.28 } }) };
