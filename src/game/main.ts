@@ -7,6 +7,7 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { KillCallout } from './killcam';
 import { downloadLogs, logTick, startLog } from './playlog';
+import { keyName } from './prompts';
 import { Ragdoll } from '../render/ragdoll';
 import { PICKUP } from '../sim/rules';
 import type { Zone } from '../sim/types';
@@ -431,6 +432,33 @@ function drawDrops(m: Match | null): void {
     n.rotation.y = (Math.random() - 0.5) * 0.8;
     return n;
   });
+}
+
+/** "PICK UP [button]" floating over dropped weapons near a disarmed local player (Metal Slug style). */
+const pickLabels: HTMLDivElement[] = [];
+function drawPickLabels(m: Match | null): void {
+  const view = m && !menuOpen && mode !== 'demo' ? hudView(m) : null;
+  const drops = m?.world.drops ?? [];
+  const cv = engine.getRenderingCanvas()!;
+  drops.forEach((d, k) => {
+    let el = pickLabels[k];
+    if (!el) {
+      el = document.createElement('div');
+      Object.assign(el.style, { position: 'fixed', zIndex: '5', pointerEvents: 'none', transform: 'translate(-50%, -100%)', whiteSpace: 'nowrap',
+        font: "bold 14px/1 'Trebuchet MS', sans-serif", letterSpacing: '2px', color: '#fff4d8', textShadow: '2px 2px 0 #000' });
+      document.body.appendChild(el); pickLabels[k] = el;
+    }
+    const p = view?.players.find((q) => q.fighter.disarmed && Math.abs(q.fighter.pos.x - d.x) < 2);
+    if (!p || !m) { el.style.display = 'none'; return; }
+    const near = Math.abs(p.fighter.pos.x - d.x) <= PICKUP.reach;
+    const btn = p.pad ? '<span style="display:inline-block;padding:2px 6px;border-radius:7px 7px 4px 4px;background:#2a2a2e;color:#c9c2b4;font-size:11px">L1</span>'
+      : `<span style="display:inline-block;padding:2px 5px;border-radius:3px;background:#efe8d8;color:#1a1712;font:bold 11px monospace">${keyName(p.keys.catch)}</span>`;
+    el.innerHTML = `PICK UP ${btn}<div style="text-align:center;font-size:18px;line-height:1;margin-top:2px">▼</div>`;
+    const s = Vector3.Project(new Vector3(d.x, 0.55 + 0.06 * Math.sin(performance.now() / 160), d.z), Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(cv.clientWidth, cv.clientHeight));
+    if (!Number.isFinite(s.x)) return;
+    el.style.display = ''; el.style.left = `${s.x}px`; el.style.top = `${s.y}px`; el.style.opacity = near ? '1' : '0.55';
+  });
+  for (let k = drops.length; k < pickLabels.length; k++) pickLabels[k]!.style.display = 'none';
 }
 
 /** Swords knocked flying by a killing blow (presentation only): spin out of the hand, bounce, settle. */
@@ -923,6 +951,7 @@ engine.runRenderLoop(() => {
     }
   }
   drawDrops(m);
+  drawPickLabels(m);
   if (m?.phase === 'intro' && flyers.length) clearFlyers();     // new round: tidy the floor
   updateFlyers(dt * (m?.timeScale ?? 1));
   hideOccluders();
