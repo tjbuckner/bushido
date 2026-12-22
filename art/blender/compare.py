@@ -119,3 +119,23 @@ for t in tiles:
 p = out_png.replace('.png', '-heads.png')
 save(np.concatenate(heads[:-1], axis=1), p)
 print('HEADS', p)
+
+# Head close-up of the silhouette overlays (top of each figure at 4x), and for the side view the
+# front/back edge of target and ours per row, in cm (figure height taken as sheet.FIG_H metres).
+if overlays:
+    HEAD = 120
+    hz = [np.repeat(np.repeat(o[-HEAD:, 150:450], 4, 0), 4, 1) for o in overlays]
+    p = out_png.replace('.png', '-headov.png')
+    save(np.concatenate(sum([[o, np.ones((HEAD * 4, 12, 4), np.float32)] for o in hz], [])[:-1], axis=1), p)
+    print('HEADOV', p)
+    si = list(sheet.VIEWS).index('side') if 'side' in sheet.VIEWS else None
+    if si is not None and si < len(overlays):
+        o = overlays[si]
+        tgt = (np.abs(o[:, :, 0] - 0.9) < 0.01) | (np.abs(o[:, :, 0] - 0.62) < 0.01)
+        our = (np.abs(o[:, :, 0] - 0.2) < 0.01) | (np.abs(o[:, :, 0] - 0.62) < 0.01)
+        cm = getattr(sheet, 'FIG_H', 1.75) * 100 / H
+        print('ROW side (cm from top): target back..front | ours back..front | dfront dback')
+        for y in range(0, HEAD, 4):
+            a, b = np.nonzero(tgt[H - 1 - y])[0], np.nonzero(our[H - 1 - y])[0]
+            if len(a) and len(b):
+                print(f'ROW {y * cm:5.1f}  {a.min() * cm:5.1f}..{a.max() * cm:5.1f} | {b.min() * cm:5.1f}..{b.max() * cm:5.1f} | {(b.max() - a.max()) * cm:+5.1f} {(a.min() - b.min()) * cm:+5.1f}')

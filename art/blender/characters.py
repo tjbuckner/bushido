@@ -37,45 +37,51 @@ def face_wrap_uv(gx, gy, gz):
     return (u * 0.5, 0.75 + (gy / lib.FY) * 0.25)
 
 
-def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False, hair=None, hairline=0.075):
+def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False, hair=None, hairline=0.055, unit=1.0):
     """
     Head as a lofted ellipsoid with a chin, cheekbones and a brow ridge, a wedge nose and ears.
     Front-facing faces sample the painted face texture; the rest use the skin vertex colour.
     wrap: the face texture wraps round the front and both sides, mirrored (for projected paint).
     """
-    # The bulges give the profile its landmarks: chin, lips, a set-back eye line under a brow ridge.
-    secs = [
-        ring(-0.135, 0.030, 0.030, skin, cz=0.045),
-        ring(-0.120, 0.050 * jaw, 0.055, skin, cz=0.035, bulge=0.012),   # chin
-        ring(-0.100, 0.066 * jaw, 0.076, skin, cz=0.024, bulge=0.006),   # lower lip
-        ring(-0.085, 0.074 * jaw, 0.082, skin, cz=0.018),                # jaw
-        ring(-0.060, 0.080, 0.088, skin, cz=0.013, bulge=0.01),          # upper lip
-        ring(-0.040, 0.086, 0.095, skin, cz=0.008),                      # cheeks / nose base
-        ring(-0.024, 0.089, 0.097, skin, cz=0.006),                      # nose tip level
-        ring(0.010, 0.092, 0.098, skin),                                 # eyes, set back
-        ring(0.030, 0.094, 0.1, skin, cz=-0.001, bulge=0.011),           # brow ridge, just under the headband
-        ring(0.065, 0.093, 0.1, skin, cz=-0.006),                        # forehead / temples
-        ring(0.095, 0.082, 0.094, skin, cz=-0.010),
-        ring(0.118, 0.055, 0.066, skin, cz=-0.012),
-        ring(0.132, 0.015, 0.020, skin, cz=-0.012),
+    # The silhouette is drawn as profiles, then lofted: in side view a head reads by its centre line
+    # (brow, nose, lips, chin), so that line is set explicitly, column by column, rather than left to
+    # ellipses. 16 sides: k=4 is the centre front, k=3/5 the eye/cheek columns, k=2/6 the face edge.
+    #   y        width  centre  eyes/cheeks  face edge  back      (z forward, metres, head origin)
+    # Final metres, fitted to the PS1 target's side and front silhouettes (art/blender/headfit.py);
+    # unit undoes the costume's head_scale, applied to the whole head afterwards.
+    P = [
+        (-0.100, 0.026, 0.036, 0.033, 0.022, -0.024),   # under the jaw, meeting the throat
+        (-0.096, 0.036, 0.082, 0.076, 0.058, -0.040),   # chin underside: a hard edge, so the chin reads
+        (-0.088, 0.046, 0.086, 0.080, 0.064, -0.060),   # chin
+        (-0.080, 0.055, 0.083, 0.080, 0.066, -0.072),   # crease under the lip
+        (-0.070, 0.060, 0.091, 0.084, 0.068, -0.080),   # lower lip
+        (-0.062, 0.062, 0.089, 0.084, 0.069, -0.086),   # mouth line
+        (-0.052, 0.063, 0.095, 0.087, 0.070, -0.090),   # upper lip
+        (-0.041, 0.065, 0.097, 0.091, 0.072, -0.094),   # under the nose
+        (-0.030, 0.068, 0.111, 0.094, 0.074, -0.097),   # nose tip, cheekbones
+        (-0.012, 0.069, 0.106, 0.095, 0.075, -0.099),   # nose bridge
+        (0.008, 0.070, 0.102, 0.090, 0.076, -0.100),    # eyes (set back), nose root
+        (0.026, 0.070, 0.107, 0.101, 0.078, -0.101),    # brow ridge, just under the headband
+        (0.052, 0.068, 0.099, 0.095, 0.075, -0.101),    # forehead
+        (0.064, 0.067, 0.097, 0.093, 0.073, -0.102),    # the headband's lower edge (hair above it)
+        (0.085, 0.062, 0.086, 0.082, 0.065, -0.099),
+        (0.110, 0.048, 0.062, 0.058, 0.046, -0.090),
+        (0.128, 0.020, 0.020, 0.018, 0.014, -0.040),
     ]
-    rings = p.loft(secs, sides=12, cap_start=True, cap_end=True)
-    # The nose is sculpted out of the face (a ridge on the front column of the loft), not a separate
-    # cone: that way the face texture runs over it and there's no odd triangle on the face.
-    def nose(gy):
-        prof = [(-0.062, 0.0), (-0.044, 0.010), (-0.026, 0.021), (-0.004, 0.012), (0.012, 0.004), (0.03, 0.0)]
-        for (y0, d0), (y1, d1) in zip(prof, prof[1:]):
-            if y0 <= gy <= y1:
-                return d0 + (d1 - d0) * (gy - y0) / (y1 - y0)
-        return 0.0
-    for v in p.bm.verts:
-        gx, gy, gz = -v.co.x, v.co.z, -v.co.y          # Blender -> game
-        if gz > 0.05:
-            w = max(0.0, 1.0 - abs(gx) / 0.045)
-            v.co.y -= w * nose(gy)                       # forward in game = -y in Blender
-            # Shallow eye sockets either side of the bridge, under the brow ridge.
-            if 0.0 < gy < 0.02 and 0.02 < abs(gx) < 0.06:
-                v.co.y += 0.004
+    P = [tuple(v * unit for v in row) for row in P]
+    SIDES = 16
+    secs = []
+    for i, (y, w, zc, zs, ze, zb) in enumerate(P):
+        rx = w * (jaw if y < -0.06 * unit else 1.0)
+        zf = ze / 0.7071                                 # the ellipse that puts the 45 deg columns at ze
+        secs.append(ring(y, rx, (zf - zb) / 2, skin, cz=(zf + zb) / 2))
+    rings = p.loft(secs, sides=SIDES, cap_start=True, cap_end=True)
+    for i, (y, w, zc, zs, ze, zb) in enumerate(P):
+        rg = rings[i]
+        rg[4].co.y = -zc                                 # game z forward = -y in Blender
+        for k in (3, 5):
+            rg[k].co.y = -zs
+            rg[k].co.x *= 0.85                           # pull the eye columns in a little: a narrower face plane
     # Faces pointing forward get face-texture UVs and a white vertex colour (the texture has the skin).
     if face_on_front:
         for f in p.bm.faces:
@@ -85,8 +91,7 @@ def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False, hair=None, hairl
             # Only faces turned toward the camera: a planar front texture smears on the head's sides,
             # so those stay plain skin, as on PS1 heads.
             f.normal_update()
-            # At the temples the band rides lower than at the front, so the hairline drops there too.
-            if hair is not None and (gy > hairline or (gy > 0.04 and abs(gx) > 0.06)):
+            if hair is not None and gy > hairline:
                 # Above the headband line the scalp is hair, not painted forehead (the projected
                 # painting had a higher band in it, which showed above ours).
                 for loop in f.loops:
@@ -106,9 +111,10 @@ def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False, hair=None, hairl
     for sx in (-1, 1):
         # Ears: a small rounded shell (lofted), not a slab; lobe at the bottom, rim wider at the top.
         ec = shade(skin, 0.9)
-        p.loft([ring(-0.038, 0.004, 0.006, ec, cx=sx * 0.091, cz=-0.024), ring(-0.030, 0.009, 0.012, ec, cx=sx * 0.093, cz=-0.025),
-                ring(-0.012, 0.011, 0.017, ec, cx=sx * 0.095, cz=-0.027), ring(0.006, 0.011, 0.018, ec, cx=sx * 0.095, cz=-0.029),
-                ring(0.016, 0.006, 0.01, ec, cx=sx * 0.093, cz=-0.03)], sides=6)
+        u = unit
+        p.loft([ring(-0.032 * u, 0.004 * u, 0.005 * u, ec, cx=sx * 0.066 * u, cz=-0.012 * u), ring(-0.026 * u, 0.007 * u, 0.010 * u, ec, cx=sx * 0.068 * u, cz=-0.013 * u),
+                ring(-0.010 * u, 0.009 * u, 0.014 * u, ec, cx=sx * 0.070 * u, cz=-0.015 * u), ring(0.008 * u, 0.009 * u, 0.015 * u, ec, cx=sx * 0.070 * u, cz=-0.017 * u),
+                ring(0.018 * u, 0.005 * u, 0.008 * u, ec, cx=sx * 0.068 * u, cz=-0.018 * u)], sides=6)
     return rings
 
 
@@ -330,7 +336,7 @@ MUSASHI_COSTUMES = {
     # tucked into gaiters, white headband, neat topknot.
     0: dict(name='Duelist', style='hakama', kimono='#dccdae', crest='#5a3a26', hakama='#354b7d', obi='#b08a4a',
             collar='#f0e8d4', hair='#15110e', band='#ece7da', wraps='#354b7d', tabi='#2a2a33', vest='#6b3f22', yoke='#efe8d8',
-            lapel='#c8952e', cord='#3a2a24', neat=True, skin='#b07e42', head_scale=0.86, painted=True),
+            lapel='#c8952e', cord='#3a2a24', neat=True, skin='#b07e42', head_scale=0.86, head_lift=0.018, painted=True),
     # Bodyguard (Yojimbo / Sanjuro): faded grey kimono to below the knee, no hakama, bare shins, scruffy.
     1: dict(name='The Bodyguard', style='robe', kimono='#6f7178', crest='#d8d2c2', hakama='#6f7178', obi='#3a3833',
             collar='#2e2d2b', hair='#141210'),
@@ -431,7 +437,10 @@ def musashi(atlas, c):
         for (x, y, z) in spots:
             zz = z * 0.136
             t.tube([(x, y, zz - z * 0.006), (x, y, zz + z * 0.006)], 0.032 if style != 'robe' else 0.024, crest, sides=8)  # kamon
-    t.loft([ring(0.50, 0.064, 0.066, skin, cz=0.004), ring(0.64, 0.056, 0.06, skin, cz=0.006)], sides=8)   # neck: thick, a fighter's
+    # Neck: thick, a fighter's; its back continues the flat back of the head (head origin is 0.17 above
+    # the torso top, so 0.64 here is 8 cm under the head centre).
+    t.loft([ring(0.50, 0.070, 0.078, skin, cz=-0.022), ring(0.60, 0.058, 0.060, skin, cz=-0.020),
+            ring(0.66, 0.046, 0.046, skin, cz=-0.016)], sides=8)                # top tucked inside the jaw and hair
     # Crossed collar (left over right): an inner white collar and the kimono's dark edge band.
     for side, col, off in [] if 'vest' in c else ((1, collar, 0.0), (-1, collar, 0.0), (1, shade(kimono, 0.6), 0.03), (-1, shade(kimono, 0.6), 0.03)):
         pts = [(side * (0.055 + off), 0.53, 0.06), (side * (0.02 + off * 0.5), 0.40, 0.125), (-side * (0.05 - off), 0.17, 0.135)]
@@ -512,18 +521,20 @@ def musashi(atlas, c):
     atlas.fill(0, 64, 64, 64, skin)                          # the face region starts as plain skin
     paint_face(atlas, skin, brow='#120e0b', stubble='#7a5a44', scowl=1.1)
     h = Part('head')
-    head_base(h, skin, jaw=1.12, wrap=bool(c.get('painted')), hair=hair if 'band' in c else None)
+    U = 1.0 / c.get('head_scale', 1.0)                      # head numbers below are final metres
+    head_base(h, skin, jaw=1.0, wrap=bool(c.get('painted')), hair=hair if 'band' in c else None, unit=U, hairline=0.070 * U)
+    # A section given by its front and back edge (final metres), so silhouettes can be typed in.
+    R = lambda y, rx, front, back, col, **kw: ring(y * U, rx * U, (front - back) / 2 * U, col, cz=(front + back) / 2 * U, **{k: v * U for k, v in kw.items()})
     rnd = lib.seeded(7)
     # Hair: a cap hugging the skull (the mockup's is close-cropped at the sides), fuller at the back,
     # with the hairline behind the brow so the face reads in profile.
     # Behind the ears at the sides (the profile shows cheek, ear and sideburn), a low crown on top.
-    h.loft([ring(-0.07, 0.06, 0.05, hair, cz=-0.066), ring(-0.04, 0.083, 0.064, hair, cz=-0.06),
-            ring(0.0, 0.097, 0.078, hair, cz=-0.05), ring(0.05, 0.101, 0.098, hair, cz=-0.018),
-            ring(0.09, 0.09, 0.1, hair, cz=-0.014), ring(0.118, 0.062, 0.074, hair, cz=-0.016),
-            ring(0.136, 0.022, 0.026, hair, cz=-0.018)], sides=12, cap_start=False)
-    # Nape: the hair tapers down into the neck at the back instead of ending in a hard edge.
-    h.loft([ring(-0.10, 0.042, 0.022, shade(hair, 0.9), cz=-0.068), ring(-0.07, 0.06, 0.05, hair, cz=-0.066)], sides=12,
-           cap_start=False, cap_end=False)
+    # Flat at the back and on top, as on the target: the back of the head drops straight into the neck.
+    h.loft([R(-0.090, 0.036, -0.066, -0.088, shade(hair, 0.9)), R(-0.065, 0.050, -0.040, -0.092, hair),
+            R(-0.035, 0.063, -0.012, -0.096, hair), R(0.000, 0.071, 0.025, -0.100, hair),
+            R(0.045, 0.072, 0.074, -0.103, hair), R(0.080, 0.067, 0.082, -0.104, hair),
+            R(0.105, 0.060, 0.098, -0.103, hair), R(0.122, 0.050, 0.075, -0.101, hair),
+            R(0.133, 0.036, 0.050, -0.095, hair)], sides=12, cap_start=False)
     if not c.get('neat'):                                    # swept-back clumps: an untidy, hand-cut silhouette
         for i in range(12):
             a = rnd.uniform(-1.9, 1.9) + 3.14159             # top and back
@@ -534,23 +545,31 @@ def musashi(atlas, c):
                    tip_color=shade(hair, 1.35))
     # The topknot: a round bun on the crown, leaning back, tied at its base with a pale cord.
     # Smaller than it was and set back on the crown, as in the films and the PS1 target.
-    h.tube([(0, 0.118, -0.04), (0, 0.14, -0.048), (0, 0.16, -0.062), (0, 0.17, -0.082), (0, 0.166, -0.098)],
-           [0.02, 0.028, 0.031, 0.026, 0.014], hair, sides=7)
-    h.tube([(0, 0.124, -0.042), (0, 0.134, -0.045)], 0.024, hexrgb('#cfc4a8'), sides=6)          # cord binding
+    h.tube([(0, 0.126 * U, -0.040 * U), (0, 0.136 * U, -0.045 * U), (0, 0.146 * U, -0.055 * U), (0, 0.152 * U, -0.070 * U), (0, 0.149 * U, -0.086 * U)],
+           [0.022 * U, 0.031 * U, 0.034 * U, 0.029 * U, 0.014 * U], hair, sides=7)
+    h.tube([(0, 0.128 * U, -0.041 * U), (0, 0.134 * U, -0.043 * U)], 0.021 * U, hexrgb('#cfc4a8'), sides=6)          # cord binding
     if 'band' in c:                                          # hachimaki: low across the brow, knotted behind
         band = hexrgb(c['band'])
         # Hugging the head, sloping down to the knot at the back. The tails are not modelled: the game
         # animates them as cloth (see src/render/ribbons.ts), anchored at the knot.
         # A rolled cloth band: low on the forehead just above the brows, rising toward the back (drop > 0
         # puts the front lower), and closing onto the head top and bottom so no gap or inside shows.
-        h.loft([ring(0.046, 0.099, 0.104, shade(band, 0.8), cz=-0.010, drop=0.013),
-                ring(0.056, 0.106, 0.111, band, cz=-0.010, drop=0.013),
-                ring(0.074, 0.107, 0.112, band, cz=-0.011, drop=0.013),
-                ring(0.086, 0.098, 0.103, shade(band, 0.85), cz=-0.012, drop=0.013)], sides=12, cap_start=False, cap_end=False)
-        h.box((0, 0.078, -0.124), (0.05, 0.04, 0.03), shade(band, 0.85))        # the knot the tails hang from
+        # Sloping down from the brow to a low knot at the back, as on the target (drop < 0).
+        h.loft([R(0.042, 0.067, 0.103, -0.107, shade(band, 0.8), drop=-0.024),
+                R(0.049, 0.073, 0.109, -0.112, band, drop=-0.024),
+                R(0.070, 0.074, 0.109, -0.112, band, drop=-0.024),
+                R(0.080, 0.068, 0.101, -0.106, shade(band, 0.85), drop=-0.024)], sides=12, cap_start=False, cap_end=False)
+        # The knot at the back of the band: a wrapped centre and two short bow loops; the game hangs the
+        # animated tails from it (CharacterLook.ribbons anchor).
+        k = shade(band, 0.88)
+        h.box((0, 0.034 * U, -0.114 * U), (0.026 * U, 0.024 * U, 0.018 * U), k)
+        for sx in (-1, 1):
+            h.tube([(sx * 0.008 * U, 0.034 * U, -0.116 * U), (sx * 0.024 * U, 0.043 * U, -0.120 * U), (sx * 0.031 * U, 0.037 * U, -0.116 * U)],
+                   [0.010 * U, 0.011 * U, 0.007 * U], band, sides=5, flat=0.6)
     # (No modelled sideburns: the face painting has them; a box on top made a second pair.)
-    for v in h.bm.verts:                                     # heroic proportions: a smaller head
-        v.co *= c.get('head_scale', 1.0)
+    for v in h.bm.verts:
+        v.co.z += c.get('head_lift', 0.0) * U                # the face sits higher on the neck (blender z = game y)
+        v.co *= c.get('head_scale', 1.0)                     # heroic proportions: a smaller head
     parts.append(h)
 
     for s in ('L', 'R'):
