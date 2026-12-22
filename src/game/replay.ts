@@ -24,6 +24,7 @@ export interface ReplayData {
   inputs: number[];                           // packed, tick-major: inputs[t * slots + slot]
   analog: [number, number, number, number][]; // [tick, slot, moveX, moveY] where packing would round
   hashes: [number, number][];                 // [tick, world hash] every HASH_EVERY ticks, to catch drift
+  meta?: { rounds: number[]; stage?: string }; // rounds that ended in a kill; where it was fought
 }
 const HASH_EVERY = 300;
 const exact = (v: number) => v === 0 || v === 1 || v === -1;

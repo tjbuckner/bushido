@@ -172,9 +172,47 @@ function replayTag(on: boolean): void {
 /** Replays (replay.ts): every bot / local match is recorded; ?replay=last plays the latest back. */
 let recorder: ReplayRecorder | null = null, player: ReplayPlayer | null = null, savedRounds = -1;
 const REPLAY_KEY = 'chanbara.replay.last';
+const LIBRARY_KEY = 'chanbara.replays', LIBRARY_SIZE = 6;
+/** Saves the match being recorded as the "last" replay, and keeps it in a small library of real
+ *  fights (those with a decided round) that attract mode replays. */
 function saveReplay(): void {
-  if (!recorder || recorder.ticks < 60) return;
-  try { localStorage.setItem(REPLAY_KEY, JSON.stringify(recorder.data)); } catch { /* storage full or blocked: replays are a nicety */ }
+  if (!recorder || recorder.ticks < 60 || !match) return;
+  const data = recorder.data;
+  data.meta = { rounds: match.log.filter((r) => r.winner >= 0).map((r) => r.round), stage: curStageId() ?? undefined };
+  try {
+    localStorage.setItem(REPLAY_KEY, JSON.stringify(data));
+    if (!data.meta.rounds.length) return;
+    const lib = replayLibrary().filter((d) => d.date !== data.date);
+    lib.push(data);
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify(lib.slice(-LIBRARY_SIZE)));
+  } catch { /* storage full or blocked: replays are a nicety */ }
+}
+function replayLibrary(): ReplayData[] {
+  try { return JSON.parse(localStorage.getItem(LIBRARY_KEY) ?? '[]') as ReplayData[]; } catch { return []; }
+}
+/** Attract mode: play one real round from the library (fast-forwarded to its start), names on screen. */
+function startReplayBout(data: ReplayData): boolean {
+  const r = pick(data.meta?.rounds ?? []);
+  if (!r) return false;
+  const p = new ReplayPlayer(data, (id) => ROSTER.find((l) => l.id === id) ?? MUSASHI);
+  while (p.match.round < r && !p.done) p.step();
+  if (p.match.round !== r) return false;
+  player = p;
+  match = p.match;
+  const st = STAGES.find((s) => s.id === data.meta?.stage);
+  if (st) setStage(st.id);
+  buildViews(match);
+  lastRound = match.roundSeq;
+  lastScreen = match.tug.seq;
+  replayNames(`${data.sides[0].name}  vs  ${data.sides[1].name}`, new Date(data.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
+  return true;
+}
+function replayNames(names: string | null, when = ''): void {
+  let el = document.querySelector<HTMLElement>('.replay-names');
+  if (!el && !names) return;
+  if (!el) { el = document.createElement('div'); el.className = 'replay-names'; document.body.appendChild(el); }   // on the page: the HUD is hidden in attract mode
+  el.style.display = names ? '' : 'none';
+  if (names) el.innerHTML = `<small>REAL FIGHT · ${when}</small>${names}`;
 }
 addEventListener('beforeunload', saveReplay);
 let menuOpen = true;
@@ -327,6 +365,9 @@ function start(m: Mode, keepMenu = false): void {
   lastScreen = match.tug.seq;
   paused = false;
   applyBlindLighting(m === 'bot' && settings.blind);
+  replayNames(null);
+  // Attract mode alternates bot bouts with real fights from the replay library.
+  if (m === 'demo' && demoBouts % 2 === 0) { const lib = replayLibrary(); if (lib.length) startReplayBout(pick(lib)); }
   if (!keepMenu) showMenu(false);
 }
 
