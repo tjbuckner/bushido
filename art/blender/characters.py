@@ -20,8 +20,8 @@ from lib import Part, hexrgb, mix, shade
 LIMB = dict(torso=0.55, upperArm=0.28, foreArm=0.27, thigh=0.43, shin=0.43)
 
 
-def ring(t, rx, rz, color, cx=0.0, cz=0.0):
-    return dict(t=t, rx=rx, rz=rz, cx=cx, cz=cz, color=color)
+def ring(t, rx, rz, color, cx=0.0, cz=0.0, drop=0.0):
+    return dict(t=t, rx=rx, rz=rz, cx=cx, cz=cz, color=color, drop=drop)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -110,14 +110,22 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
     rz = (0.07, 0.10, 0.14, 0.15) if wide else (0.06, 0.06, 0.055, 0.05)
     sc = (1.0, 1.0, 1.0) if sleeve_uv else sleeve
     # Shoulder dome first (buried in the torso, so the joint never shows a seam), then the sleeve.
-    up.loft([ring(-0.07, 0.02, 0.02, sc), ring(-0.05, 0.06, 0.06, sc), ring(-0.01, 0.08, 0.085, sc),
-             ring(0.06, 0.085, rz[1], sc), ring(0.20, 0.088, rz[2], sc, cz=-0.02), ring(0.30, 0.088, rz[3], sc, cz=-0.03)],
-            sides=10, uv_rect=sleeve_uv)
+    if wide:
+        # Soft cloth: a rounded shoulder, fullness that grows toward the back (the sleeve bag hangs
+        # behind the arm) and a hem slanted lower at the back, never a straight-sided bell.
+        up.loft([ring(-0.07, 0.02, 0.02, sc), ring(-0.055, 0.055, 0.055, sc), ring(-0.03, 0.075, 0.078, sc),
+                 ring(0.0, 0.086, 0.09, sc), ring(0.07, 0.092, 0.106, sc, cz=-0.006), ring(0.16, 0.097, 0.126, sc, cz=-0.016),
+                 ring(0.30, 0.099, 0.142, sc, cz=-0.03, drop=0.018)], sides=12, uv_rect=sleeve_uv)
+    else:
+        up.loft([ring(-0.07, 0.02, 0.02, sc), ring(-0.05, 0.06, 0.06, sc), ring(-0.01, 0.08, 0.085, sc),
+                 ring(0.06, 0.085, rz[1], sc), ring(0.20, 0.088, rz[2], sc, cz=-0.02), ring(0.30, 0.088, rz[3], sc, cz=-0.03)],
+                sides=10, uv_rect=sleeve_uv)
     fo = Part('foreArm' + name_suffix)
     if wide and short:   # sleeve ends just below the elbow (tied back for fighting)
-        fo.loft([ring(-0.02, 0.088, 0.14, sc, cz=-0.025), ring(0.03, 0.082, 0.125, shade(sc, 0.7), cz=-0.02)], sides=10, cap_end=False,
-                uv_rect=sleeve_uv)
-        fo.loft([ring(0.025, 0.06, 0.09, sleeve_inner), ring(0.03, 0.035, 0.035, sleeve_inner)], sides=8, cap_start=False, cap_end=False)
+        fo.loft([ring(-0.02, 0.099, 0.142, sc, cz=-0.03, drop=0.018), ring(0.035, 0.094, 0.138, sc, cz=-0.032, drop=0.045),
+                 ring(0.045, 0.084, 0.126, shade(sc, 0.62), cz=-0.03, drop=0.05)], sides=12, cap_end=False, uv_rect=sleeve_uv)
+        fo.loft([ring(0.04, 0.07, 0.105, sleeve_inner, cz=-0.025, drop=0.045), ring(0.045, 0.035, 0.035, sleeve_inner)],
+                sides=12, cap_start=False, cap_end=False)
     elif wide:   # the sleeve continues past the elbow and opens wide; the bare forearm comes out of it
         fo.loft([ring(-0.02, 0.085, 0.15, sleeve, cz=-0.03), ring(0.08, 0.08, 0.13, sleeve, cz=-0.02),
                  ring(0.10, 0.075, 0.12, shade(sleeve, 0.55), cz=-0.02)], sides=8, cap_end=False)
@@ -314,8 +322,9 @@ def musashi(atlas, c):
             a = 2 * math.pi * k / 11
             x, z = 0.19 * math.cos(a), 0.15 * math.sin(a)
             pv.cone((x, -0.25, z), (x * 1.05, -0.25 - rnd_t.uniform(0.04, 0.11), z * 1.05), 0.035, shade(kimono, 0.8), sides=3)
-    scabbard(pv, (-0.17, 0.02, 0.22), (-0.24, -0.08, -0.55), 0.024, hexrgb('#141414'), handle=hexrgb('#1f2433'), handle_len=0.24)
-    scabbard(pv, (-0.19, 0.0, 0.16), (-0.23, -0.05, -0.30), 0.02, hexrgb('#2b1d14'), handle=hexrgb('#1f2433'), handle_len=0.14)
+    # Worn through the sash at the left hip: handles forward and a little up, tips dropping toward the back.
+    scabbard(pv, (-0.17, 0.05, 0.15), (-0.21, -0.32, -0.5), 0.024, hexrgb('#141414'), handle=hexrgb('#1f2433'), handle_len=0.22)
+    scabbard(pv, (-0.19, 0.03, 0.12), (-0.22, -0.17, -0.27), 0.02, hexrgb('#2b1d14'), handle=hexrgb('#1f2433'), handle_len=0.13)
     parts.append(pv)
 
     # Head, after Mifune: heavy low brows and a scowl, stubble, a strong jaw; thick untidy hair swept
@@ -338,7 +347,7 @@ def musashi(atlas, c):
         h.cone((bx * 0.9, by, bz * 0.9), tip, rnd.uniform(0.035, 0.05), shade(hair, rnd.uniform(0.85, 1.1)), sides=4,
                tip_color=shade(hair, 1.35))
     # The topknot: a thick bound tuft rising from the crown and falling back, tied with a pale cord.
-    h.tube([(0, 0.15, -0.05), (0, 0.205, -0.085), (0, 0.235, -0.13), (0, 0.22, -0.18)], [0.042, 0.036, 0.03, 0.018], hair, sides=6)
+    h.tube([(0, 0.15, -0.055), (0, 0.182, -0.09), (0, 0.192, -0.125), (0, 0.176, -0.16)], [0.04, 0.034, 0.028, 0.016], hair, sides=6)
     h.tube([(0, 0.158, -0.052), (0, 0.172, -0.06)], 0.046, hexrgb('#cfc4a8'), sides=6)          # cord binding
     # A few loose strands over the forehead and temples.
     for (x, y, z, dx, dy) in ((0.075, 0.07, 0.06, 0.015, -0.06), (-0.078, 0.068, 0.058, -0.015, -0.055)):   # at the temples, off the face

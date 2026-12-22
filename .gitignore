@@ -7,3 +7,4 @@ logs/
 
 reference/
 public/sfx/
+__pycache__/

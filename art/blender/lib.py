@@ -75,7 +75,9 @@ class Part:
     def loft(self, sections, sides=8, cap_start=True, cap_end=True, color_fn=None, axis='y', origin=(0, 0, 0), uv_rect=None):
         """
         A tube through elliptical cross-sections, the basic shape of PS1 limbs.
-        sections: list of dicts {t, rx, rz, cx?, cz?, color} along `axis` ('y' or 'z').
+        sections: list of dicts {t, rx, rz, cx?, cz?, drop?, color} along `axis` ('y' or 'z').
+        drop slants a 'y' section: its back (-z) edge sits `drop` further along t and its front edge `drop`
+        less, so a sleeve hem hangs like cloth instead of ending in a flat ring.
         color_fn(ring_index, side_index, section) -> colour, for stripes such as hakama pleats.
         """
         ox, oy, oz = origin
@@ -86,7 +88,7 @@ class Part:
                 a = 2 * math.pi * k / sides
                 u, w = s['rx'] * math.cos(a), s['rz'] * math.sin(a)
                 if axis == 'y':
-                    p = (ox + s.get('cx', 0) + u, oy + s['t'], oz + s.get('cz', 0) + w)
+                    p = (ox + s.get('cx', 0) + u, oy + s['t'] - s.get('drop', 0) * math.sin(a), oz + s.get('cz', 0) + w)
                 else:  # along z (feet)
                     p = (ox + s.get('cx', 0) + u, oy + s.get('cy', 0) + w, oz + s['t'])
                 ring.append(self.bm.verts.new(to_blender(*p)))
