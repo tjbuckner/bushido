@@ -9,7 +9,7 @@ import type { Vec3, Zone } from '../sim/types';
  * space (x right, y up, z forward, floor at y = 0), so the puppet just draws toJoints().
  */
 
-type P = 'hips' | 'neck' | 'head' | 'shoulderL' | 'elbowL' | 'handL' | 'shoulderR' | 'elbowR' | 'handR'
+export type P = 'hips' | 'neck' | 'head' | 'shoulderL' | 'elbowL' | 'handL' | 'shoulderR' | 'elbowR' | 'handR'
   | 'hipL' | 'kneeL' | 'footL' | 'hipR' | 'kneeR' | 'footR';
 const POINTS: P[] = ['hips', 'neck', 'head', 'shoulderL', 'elbowL', 'handL', 'shoulderR', 'elbowR', 'handR', 'hipL', 'kneeL', 'footL', 'hipR', 'kneeR', 'footR'];
 const BONES: [P, P][] = [
@@ -28,7 +28,21 @@ const HIT_POINTS: Record<Zone, P[]> = {
   armL: ['elbowL', 'shoulderL'], armR: ['elbowR', 'shoulderR'], legL: ['kneeL', 'hipL'], legR: ['kneeR', 'hipR'],
 };
 
-interface V { x: number; y: number; z: number }
+export interface V { x: number; y: number; z: number }
+
+/**
+ * A scripted death is the same ragdoll on strings: each phase pulls some joints toward target positions
+ * (stagger, kneel, clutch the throat...) while the solver keeps bone lengths, joint limits and the floor.
+ * When the script runs out the strings are cut and the body falls for real. See deaths.ts.
+ */
+export interface Phase {
+  dur: number;                                                   // seconds (Infinity = hold forever)
+  targets?: (pose: Record<P, V>) => Partial<Record<P, V>>;       // from the pose when the phase starts
+  k?: number;                                                    // pull per 120 Hz step (0..1)
+  push?: { pts: P[]; v: V };                                     // velocity added when the phase starts
+  event?: string;                                                // reported once when the phase starts
+  dir?: V;                                                       // sword direction while scripted (e.g. planted)
+}
 const len = (a: V, b: V) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 export class Ragdoll {
@@ -38,20 +52,29 @@ export class Ragdoll {
   private mins: { a: P; b: P; d: number }[] = [];
   private acc = 0;
   private dir: Vec3;
+  private script: Phase[];
+  private phase = -1;
+  private phaseT = 0;
+  private targets: Partial<Record<P, V>> = {};
+  private freeT = 0;
+  private dirOverride: V | null = null;
+  /** Events from script phases since the last read (e.g. 'spray' when the death blow's wound gushes). */
+  readonly events: string[] = [];
 
   /**
    * @param j       the pose at the moment of death
    * @param back    local z direction to throw the body (-1 = backwards)
    * @param zone    where the killing blow landed (gets the strongest kick)
    */
-  constructor(j: Joints, back: number, zone: Zone | null) {
-    const step = 1 / 60;
+  constructor(j: Joints, back: number, zone: Zone | null, opts: { kick?: number; script?: Phase[] } = {}) {
+    const step = 1 / 60, kick = opts.kick ?? 1;
+    this.script = opts.script ?? [];
     for (const k of POINTS) {
       const p = j[k];
       // Everyone gets a little backward drift; the hit part a real shove, plus some sideways scatter.
       const hit = zone && HIT_POINTS[zone].includes(k) ? 1 : 0;
       // Thrown back like a fighting-game KO: the whole body lifts and flies, the hit part hardest.
-      const vz = back * (2.0 + 2.4 * hit), vy = 1.6 + 0.9 * hit, vx = (Math.random() - 0.5) * 0.6 * (0.3 + hit);
+      const vz = back * (2.0 + 2.4 * hit) * kick, vy = (1.6 + 0.9 * hit) * kick, vx = (Math.random() - 0.5) * 0.6 * (0.3 + hit) * kick;
       this.pos[k] = { x: p.x, y: p.y, z: p.z };
       this.old[k] = { x: p.x - vx * step, y: p.y - vy * step, z: p.z - vz * step };
     }
@@ -64,6 +87,24 @@ export class Ragdoll {
       this.mins.push({ a, b, d: straight * share });
     }
     this.dir = j.dir;
+    if (this.script.length) this.enter(0);
+  }
+
+  /** Still following the script (not yet cut loose). */
+  get scripted(): boolean { return this.phase >= 0 && this.phase < this.script.length; }
+  /** The body has been free for a while: the death has played out. */
+  get settled(): boolean { return !this.scripted && this.freeT > 0.9; }
+
+  private enter(i: number): void {
+    this.phase = i; this.phaseT = 0;
+    const ph = this.script[i];
+    if (!ph) { this.targets = {}; this.dirOverride = null; return; }
+    const snap = {} as Record<P, V>;
+    for (const k of POINTS) snap[k] = { ...this.pos[k] };
+    this.targets = ph.targets ? ph.targets(snap) : {};
+    this.dirOverride = ph.dir ?? null;
+    if (ph.event) this.events.push(ph.event);
+    if (ph.push) for (const k of ph.push.pts) { const o = this.old[k]; o.x -= ph.push.v.x / 60; o.y -= ph.push.v.y / 60; o.z -= ph.push.v.z / 60; }
   }
 
   /** Advance by dt seconds (already scaled for slow motion). Fixed 120 Hz steps. */
@@ -74,12 +115,27 @@ export class Ragdoll {
   }
 
   private step(h: number): void {
+    if (this.scripted) {
+      const ph = this.script[this.phase]!;
+      this.phaseT += h;
+      if (this.phaseT >= ph.dur) this.enter(this.phase + 1);
+    } else this.freeT += h;
     const g = -9.8 * h * h;
     for (const k of POINTS) {
       const p = this.pos[k], o = this.old[k];
       const vx = (p.x - o.x) * 0.995, vy = (p.y - o.y) * 0.995, vz = (p.z - o.z) * 0.995;
       o.x = p.x; o.y = p.y; o.z = p.z;
       p.x += vx; p.y += vy + g; p.z += vz;
+    }
+    // Strings: pull scripted joints toward their targets and bleed off their speed (muscle, not a spring).
+    if (this.scripted) {
+      const k = this.script[this.phase]!.k ?? 0.1;
+      for (const key of POINTS) {
+        const t = this.targets[key]; if (!t) continue;
+        const p = this.pos[key], o = this.old[key];
+        p.x += (t.x - p.x) * k; p.y += (t.y - p.y) * k; p.z += (t.z - p.z) * k;
+        o.x = p.x - (p.x - o.x) * 0.6; o.y = p.y - (p.y - o.y) * 0.6; o.z = p.z - (p.z - o.z) * 0.6;
+      }
     }
     for (let it = 0; it < 8; it++) {
       for (const c of this.rest) this.solve(c.a, c.b, c.d, false);
@@ -173,7 +229,7 @@ export class Ragdoll {
     };
     // The sword stays in the hand, carried along with the forearm's turn.
     const fa = norm(P.handR.x - P.elbowR.x, P.handR.y - P.elbowR.y, P.handR.z - P.elbowR.z);
-    const d = this.dir, mix = norm(d.x * 0.3 + fa.x, d.y * 0.3 + fa.y, d.z * 0.3 + fa.z);
+    const d = this.dirOverride ?? this.dir, mix = this.dirOverride ? norm(d.x, d.y, d.z) : norm(d.x * 0.3 + fa.x, d.y * 0.3 + fa.y, d.z * 0.3 + fa.z);
     return {
       hips: v('hips'), neck: v('neck'), head: v('head'),
       shoulderL: v('shoulderL'), elbowL: v('elbowL'), handL: v('handL'),

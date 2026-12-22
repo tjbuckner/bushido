@@ -14,6 +14,7 @@ import { LOOK, LOOKS, playerColors, type LookId } from '../render/ps1';
 import { downloadLogs, logTick, startLog } from './playlog';
 import { keyName } from './prompts';
 import { Ragdoll } from '../render/ragdoll';
+import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
 import { PICKUP } from '../sim/rules';
 import type { Zone } from '../sim/types';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
@@ -169,6 +170,9 @@ interface View {
   runPhase: number; runAmt: number;
   rag: Ragdoll | null; killZone: Zone | null; killBack: number;   // death ragdoll and the blow that started it
   swordFlung: boolean;
+  deathKind: DeathKind;                   // how this fighter dies (deaths.ts)
+  wound: (() => Vector3) | null;          // world position of the killing wound (follows the body)
+  holdT: number; holdPose: ReturnType<typeof jointsOf> | null;   // killer frozen in the follow-through ('still' deaths)
 }
 let views: View[] = [];
 
@@ -198,7 +202,7 @@ function buildViews(m: Match): void {
       puppet: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), hitboxes: new HitboxOverlay(scene),
       ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
-      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false,
+      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null,
     };
   });
 }
@@ -655,11 +659,11 @@ function swordMesh(): TransformNode {
   part(0.72, 0.012, 0.03, 0.12, '#cfd4d8'); part(0.025, 0.03, 0.07, -0.25, '#3a2f22'); part(0.24, 0.028, 0.032, -0.38, '#2a2320');
   return n;
 }
-function flingSword(from: Vector3, back: number): void {
+function flingSword(from: Vector3, back: number, power = 1): void {
   const node = swordMesh();
   node.position.copyFrom(from);
   node.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-  flyers.push({ node, v: new Vector3(back * (1.2 + Math.random()), 3.2 + Math.random(), (Math.random() - 0.3) * 1.2),
+  flyers.push({ node, v: new Vector3(back * (1.2 + Math.random()) * power, (3.2 + Math.random()) * power, (Math.random() - 0.3) * 1.2 * power),
     spin: new Vector3(Math.random() * 6 - 3, Math.random() * 4 - 2, 14 + Math.random() * 8), bounced: 0, resting: false });
 }
 function updateFlyers(dt: number): void {
@@ -676,6 +680,20 @@ function updateFlyers(dt: number): void {
   }
 }
 function clearFlyers(): void { for (const f of flyers) f.node.dispose(); flyers = []; }
+
+/** Dev: ?death=knees|throat|gut|stumble|plant|still|ragdoll forces every death to one kind. */
+const forcedDeath = ((): DeathKind | null => {
+  const d = new URLSearchParams(location.search).get('death');
+  return d && ['ragdoll', 'knees', 'throat', 'gut', 'stumble', 'plant', 'still'].includes(d) ? d as DeathKind : null;
+})();
+/** Every dead fighter's death has played out (the camera stays on it until then). */
+function deathsDone(m: Match): boolean {
+  return m.world.fighters.every((f, i) => {
+    const v = views[i];
+    if (f.state.t !== 'dead' || !v?.rag) return true;
+    return v.rag.settled || v.deathT > 3.2 || (v.deathKind === 'plant' && v.deathT > 1.4);
+  });
+}
 
 /** Kill cam: the killing blow's world point, and the callout pointing at it. */
 const killCall = new KillCallout(document.body);
@@ -707,8 +725,16 @@ function afterTick(m: Match): void {
       const vd = views[e.defender], att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
       if (vd) {
         vd.killZone = e.zone; vd.killBack = (att.pos.x - def.pos.x) * def.facing >= 0 ? -1 : 1;
-        // The sword flies out of the dead hand (if they still held one).
-        if (!def.disarmed && !vd.swordFlung) {
+        const va = views[e.attacker];
+        vd.deathKind = chooseDeath({
+          zone: e.zone, moveId: att.state.t === 'attack' ? att.state.move.id : undefined, fromBehind: vd.killBack > 0,
+          riposte, running: (va?.runAmt ?? 0) > 0.3, armed: !def.disarmed, tick: w.tick,
+        });
+        if (forcedDeath) vd.deathKind = forcedDeath;
+        if (vd.deathKind === 'still' && va) { va.holdT = 1.05; va.holdPose = null; }
+        // The killing blow knocks the sword out of the hand (if they still held one). Not when they
+        // plant it and die kneeling on it; in the delayed death it slips from the hand as they fall.
+        if (!def.disarmed && !vd.swordFlung && vd.deathKind !== 'plant' && vd.deathKind !== 'still') {
           vd.swordFlung = true;
           const hand = vd.puppet.bones.weapon.getAbsolutePosition();
           flingSword(hand.clone(), Math.sign(def.pos.x - att.pos.x) || -def.facing);
@@ -737,8 +763,10 @@ function afterTick(m: Match): void {
         const bone = (v?.puppet.bones as Record<string, TransformNode> | undefined)?.[bn];
         const local = bone ? Vector3.TransformCoordinates(at, bone.getWorldMatrix().clone().invert()) : null;
         const side = dir.x;
-        effects.jet(() => (bone && local ? Vector3.TransformCoordinates(local, bone.getWorldMatrix()) : at),
-          () => new Vector3(side * 0.8, 0.9, 0).normalize(), 1.6, 70);
+        const wound = () => (bone && local ? Vector3.TransformCoordinates(local, bone.getWorldMatrix()) : at);
+        if (v) v.wound = wound;
+        // The delayed death holds the gush until the body gives way (the 'spray' event below).
+        if (v?.deathKind !== 'still') effects.jet(wound, () => new Vector3(side * 0.8, 0.9, 0).normalize(), 1.6, 70);
       }
       play(e.fatal ? 'kill' : 'cut', { volume: e.fatal ? 1 : 0.8 });
       shake = Math.max(shake, e.fatal ? 0.22 : 0.08);
@@ -1035,9 +1063,12 @@ engine.runRenderLoop(() => {
       } else {
         v.winT = 0;
         const intro = m.phase === 'intro' && (m.structure === 'duel' || m.round <= 1);
-        p.setJoints(intro
+        // Delayed death: the killer holds the end of the swing, frozen, until the loser falls.
+        if (v.holdT > 0 && !v.holdPose && !(f.state.t === 'attack' && f.state.frame < f.state.move.startup + f.state.move.active + 4)) v.holdPose = jointsOf(f);
+        if (v.holdPose) { v.holdT -= dt * ts; if (v.holdT <= 0) v.holdPose = null; }
+        p.setJoints(v.holdPose ?? (intro
           ? solvePose(m.phaseTick < INTRO.bow ? bowPose(p.look.weapon, f.stance, m.phaseTick / INTRO.bow) : idlePose(p.look.weapon, f.stance, performance.now() / 1000 + i), p.look.weapon.offHand)
-          : walkJoints(v, f, dt));
+          : walkJoints(v, f, dt)));
       }
       // Dodge afterimage: a faint copy stays on the fighting line, so a side view can tell a dodge
       // from a step; it flashes on a perfect dodge.
@@ -1069,11 +1100,24 @@ engine.runRenderLoop(() => {
       if (f.state.t === 'dead') {
         // Ragdoll from the pose at the moment of death (presentation only).
         v.deathT += dt * ts;
-        v.rag ??= new Ragdoll(jointsOf(f), v.killBack, v.killZone);
+        v.rag ??= new Ragdoll(jointsOf(f), v.killBack, v.killZone, { kick: v.deathKind === 'ragdoll' ? 1 : 0, script: deathScript(v.deathKind, v.killBack) });
         v.rag.update(dt * ts);
+        for (const ev of v.rag.events.splice(0)) {
+          if (ev === 'spray' && v.wound) {
+            // The wound gives way as the body does: a fresh gush (the big one in a delayed death).
+            const big = v.deathKind === 'still';
+            const up = new Vector3(-f.facing * 0.5, 1, 0).normalize();
+            effects.jet(v.wound, () => up, big ? 1.8 : 0.9, big ? 90 : 35);
+            if (big) { play('kill', { volume: 0.5, rate: 0.7 }); shake = Math.max(shake, 0.1); }
+            if (v.deathKind === 'still' && !f.disarmed && !v.swordFlung) {      // the sword slips from the limp hand
+              v.swordFlung = true;
+              flingSword(p.bones.weapon.getAbsolutePosition().clone(), -f.facing, 0.3);
+            }
+          }
+        }
         p.setJoints(v.rag.toJoints());
         p.model.rotation.x = 0;
-      } else { v.deathT = 0; v.rag = null; v.killZone = null; v.killBack = -1; v.swordFlung = false; p.model.rotation.x = 0; }
+      } else { v.deathT = 0; v.rag = null; v.killZone = null; v.killBack = -1; v.swordFlung = false; v.wound = null; v.deathKind = 'ragdoll'; p.model.rotation.x = 0; }
       p.updateShadow();   // after the pose (and ragdoll), so the shadow sits under the body
       p.setDisabled(f.state.t === 'dead' ? [] : (['armL', 'armR', 'legL', 'legR'] as const).filter((z) => zoneDisabled(f, z)));
       p.updateWounds(dt, performance.now() / 1000);
@@ -1125,12 +1169,19 @@ engine.runRenderLoop(() => {
     const last = m.log[m.log.length - 1];
     const champ = m.phase === 'outcome' && m.timeScale === 1 && last && last.winner >= 0 ? fs[last.winner] : undefined;
     let offX = 0;
-    if (champ && champ.state.t !== 'dead' && m.structure === 'duel') {
+    const dying = m.phase === 'outcome' && !deathsDone(m);
+    const vv = victim ? views[fs.indexOf(victim)] : undefined;
+    if (champ && champ.state.t !== 'dead' && m.structure === 'duel' && !dying) {
       const push = Math.min(1, m.phaseTick / 200);
       midX = champ.pos.x; offX = champ.facing * (1.15 - 0.25 * push); z = -2.6 + 0.4 * push; y = 1.3; lookY = 1.12;
-    } else if (m.phase === 'outcome' && killShot && m.timeScale < 1) {
-      // Kill cam: close in on the wound itself.
-      midX = killShot.at.x; z = killShot.at.z - 2.3; y = killShot.at.y + 0.1; lookY = killShot.at.y;
+    } else if (m.phase === 'outcome' && killShot && (m.timeScale < 1 || dying)) {
+      // Kill cam, by kind of death: the delayed death is a wide still frame of both standing; the
+      // kneeling deaths are shot low; otherwise close in on the wound itself.
+      const kind = vv?.deathKind ?? 'ragdoll';
+      if (kind === 'still') { z = -Math.max(4.6, dist * 0.9 + 3.2); y = 1.2; lookY = 1.0; }
+      else if (kind === 'knees' || kind === 'plant' || kind === 'throat' || kind === 'gut') {
+        midX = killShot.at.x; z = killShot.at.z - 2.5; y = Math.max(0.45, killShot.at.y - 0.4); lookY = Math.max(0.5, killShot.at.y - 0.1);
+      } else { midX = killShot.at.x; z = killShot.at.z - 2.3; y = killShot.at.y + 0.1; lookY = killShot.at.y; }
     } else if (m.phase === 'outcome' && victim && m.timeScale < 1) { midX = victim.pos.x; z = -2.9; y = 1.15; }
     camLookY += (lookY - camLookY) * (1 - Math.exp(-dt * 5));
     const k = 1 - Math.exp(-dt * 5);
