@@ -81,7 +81,7 @@ export const CANE_SWORD_LOOK: WeaponLook = {
   },
 };
 
-/** Snow Avenger: a straight blade hidden in a parasol's handle. The canopy is in her left hand. */
+/** Kashima Yuki (Lady Snowblood): a straight blade hidden in a parasol's handle. The canopy is in her left hand. */
 export const PARASOL_SWORD_LOOK: WeaponLook = {
   id: 'parasol', name: 'Parasol sword', twoHanded: false, offHand: 0,
   guard: {
@@ -100,7 +100,7 @@ export const PARASOL_SWORD_LOOK: WeaponLook = {
   },
 };
 
-/** Fog Warlord: a tall asymmetric yumi, gripped a third of the way up. Arrows are drawn in the left hand. */
+/** Washizu Taketoki: a tall asymmetric yumi, gripped a third of the way up. Arrows are drawn in the left hand. */
 export const YUMI_LOOK: WeaponLook = {
   id: 'yumi', name: 'Yumi (longbow)', twoHanded: false, offHand: 0,
   guard: {

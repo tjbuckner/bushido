@@ -140,7 +140,7 @@ export const BENKEI: CharacterLook = {
 };
 
 export const WANDERER: CharacterLook = {
-  id: 'wanderer', name: 'The Blind Wanderer', title: 'Name TBD',
+  id: 'wanderer', name: 'Zatoichi', title: 'The Blind Swordsman',
   blurb: 'A blind masseur with a cane that is secretly a sword. His player sees the fight only ' +
     'through sound; in exchange he has the fastest draw in the game and a counter stance that ' +
     'catches anything that enters his reach.',
@@ -185,7 +185,7 @@ function crest(d: Dresser, at: [number, number, number], color: string): void {
 }
 
 export const EXILE: CharacterLook = {
-  id: 'exile', name: 'The Exile', title: 'Name TBD · pushes his son in a cart of weapons',
+  id: 'exile', name: 'Ogami Ittō', title: 'Lone Wolf, with his son Daigorō in a cart of weapons',
   blurb: 'A disgraced executioner on the road with his son. Slow while pushing the cart, but he can ' +
     'park it and draw a different weapon from it mid-round (spear, short blade...), and the boy ' +
     'tosses things at enemies on a cooldown.',
@@ -219,7 +219,7 @@ export const EXILE: CharacterLook = {
 };
 
 export const SNOW: CharacterLook = {
-  id: 'snow', name: 'The Snow Avenger', title: 'Name TBD · born in prison to take revenge',
+  id: 'snow', name: 'Kashima Yuki', title: 'Lady Snowblood · born in prison to take revenge',
   blurb: 'Pale, calm and fast. Her parasol hides a straight blade: the open canopy in her left ' +
     'hand blocks thrown weapons and bullets, and she can snap it shut to stab with both.',
   scale: 0.94, weapon: PARASOL_SWORD_LOOK,
@@ -243,7 +243,7 @@ export const SNOW: CharacterLook = {
 };
 
 export const WARLORD: CharacterLook = {
-  id: 'warlord', name: 'The Fog Warlord', title: 'Name TBD · a general undone by prophecy',
+  id: 'warlord', name: 'Washizu Taketoki', title: 'Lord of Spider\'s Web Castle · undone by prophecy',
   blurb: 'Armoured lord with a longbow. Deadly at range and slow up close; he has to keep you ' +
     'out of reach. His second costume wears the arrows of his own archers.',
   scale: 1.06, weapon: YUMI_LOOK,
