@@ -339,6 +339,7 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
       const h = findHit(att, onLine, sw, n, rules);
       if (!h) continue;
       ds.evaded = true;
+      att.state.hasHit = true;            // the dodged swing is spent: after the freeze it can't catch the dodger back on the line
       att.hitstop = Math.max(att.hitstop, EVADE_FREEZE);
       events.push({ type: 'evade', attacker: att.id, defender: def.id, at: h.at });
     }
