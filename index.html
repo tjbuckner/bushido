@@ -29,7 +29,9 @@
       .status { color: #e07a2c; font-size: 11px; letter-spacing: 0.08em; }
       .doll { width: 26px; height: 39px; }
       .banner { position: absolute; left: 0; right: 0; top: 30%; text-align: center; transition: opacity 120ms; }
-      .banner .big { font-size: clamp(28px, 7vw, 64px); font-weight: 800; letter-spacing: 0.12em; text-shadow: 0 3px 0 #000, 0 0 18px rgba(0,0,0,0.8); }
+      .banner .big { position: relative; display: inline-grid; place-items: center; min-height: 1em; }
+      .banner .big .jp { grid-area: 1 / 1; font: clamp(80px, 17vw, 190px)/1 'Dela Gothic One', 'Yu Gothic', sans-serif; color: #d0101a; letter-spacing: -0.02em; }
+      .banner .big .en { grid-area: 1 / 1; font: clamp(24px, 5vw, 56px)/1 'Dela Gothic One', Anton, Impact, sans-serif; letter-spacing: 0.16em; color: #fbf7ee; text-shadow: 0 3px 0 #000, 0 0 14px rgba(0,0,0,.85); white-space: nowrap; }
       .banner .small { color: #d6cdb4; margin-top: 6px; text-shadow: 0 2px 0 #000; }
       .flash { position: absolute; inset: 0; background: #fff; opacity: 0; }
       @media (max-width: 640px) { .cname, .doll { display: none; } }

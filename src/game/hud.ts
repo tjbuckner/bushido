@@ -165,7 +165,8 @@ export class Hud {
       if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
     }
 
-    let big = '', small = extraSub;
+    let big = '', jp = '', small = extraSub;
+    const KANJI_NUM = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
     if (m.structure === 'tug') {
       // Tug of war: the map, and a RUN! sign while the runner has an open road.
       const run = m.runner, f = run >= 0 ? m.world.fighters[run] : undefined;
@@ -176,16 +177,18 @@ export class Hud {
     if (m.phase === 'intro') {
       const c = countdownAt(m.phaseTick);
       big = c > 0 ? String(c) : m.structure === 'tug' ? 'TUG OF WAR' : `ROUND ${m.round}`;
+      jp = c > 0 ? KANJI_NUM[c] ?? '' : m.structure === 'tug' ? '綱引き' : `第${KANJI_NUM[m.round] ?? m.round}戦`;
       if (c === 0) small = '礼  —  bow';
-    } else if (m.phase === 'fight' && m.phaseTick < 45 && (m.structure === 'duel' || m.round <= 1)) big = '始め!  BEGIN';
-    else if (m.phase === 'outcome' && m.timeScale === 1 && m.phaseTick < 150) { big = m.lastResult.startsWith('DOUBLE') ? 'DOUBLE KILL' : 'CUT DOWN'; small = m.lastResult; }   // after the kill cam's callout
+    } else if (m.phase === 'fight' && m.phaseTick < 45 && (m.structure === 'duel' || m.round <= 1)) { big = 'BEGIN'; jp = '始め'; }
+    else if (m.phase === 'outcome' && m.timeScale === 1 && m.phaseTick < 150) { const dbl = m.lastResult.startsWith('DOUBLE'); big = dbl ? 'DOUBLE KILL' : 'CUT DOWN'; jp = dbl ? '相討ち' : '斬'; small = m.lastResult; }   // after the kill cam's callout
     else if (m.phase === 'over') {
       const w = m.sides[m.matchWinner] ?? (m.sides[0].wins > m.sides[1].wins ? m.sides[0] : m.sides[1]);
-      big = `${w.name} WINS`; small = 'attack: rematch · Esc: menu';
+      big = `${w.name} WINS`; jp = '勝利'; small = 'attack: rematch · Esc: menu';
     }
-    const key = big + small;
+    const key = jp + big + small;
     if (key !== this.lastKey) {
-      this.banner.textContent = big;
+      // Logo style: chunky red Japanese behind, white English over it.
+      this.banner.innerHTML = big || jp ? `${jp ? `<span class="jp">${jp}</span>` : ''}<span class="en">${big}</span>` : '';
       this.sub.textContent = small;
       this.banner.parentElement!.style.opacity = big || small ? '1' : '0';
       this.lastKey = key;
