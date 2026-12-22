@@ -253,12 +253,13 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
         # Hakama ballooning over the knee and sagging into a rounded blouse, gathered tight a third of
         # the way down the shin; below it, slim wrapped gaiters to the ankle.
         tc = (1.0, 1.0, 1.0) if uv_rect else cloth
-        sh.loft([ring(-0.02, 0.152, 0.196, tc), ring(0.035, 0.152, 0.194, tc, cz=-0.006), ring(0.075, 0.142, 0.176, tc, cz=-0.01, drop=0.012),
-                 ring(0.105, 0.12, 0.14, tc, cz=-0.008, drop=0.016), ring(0.125, 0.088, 0.084, shade(tc, 0.72), drop=0.008),
-                 ring(0.135, 0.068, 0.066, shade(tc, 0.6))], sides=10, color_fn=pleat, cap_end=False, uv_rect=shin_uv or uv_rect)
+        # The blouse hangs toward the back of the leg (target side view), not centred on the shin.
+        sh.loft([ring(-0.02, 0.152, 0.196, tc, cz=-0.01), ring(0.035, 0.152, 0.194, tc, cz=-0.022), ring(0.06, 0.142, 0.176, tc, cz=-0.032, drop=0.01),
+                 ring(0.085, 0.12, 0.14, tc, cz=-0.03, drop=0.012), ring(0.10, 0.088, 0.084, shade(tc, 0.72), cz=-0.012, drop=0.006),
+                 ring(0.11, 0.068, 0.066, shade(tc, 0.6))], sides=10, color_fn=pleat, cap_end=False, uv_rect=shin_uv or uv_rect)
         wr = hexrgb(wraps)
         if wrap_uv:   # banded wrap painted in the atlas
-            secs = [ring(0.125 + 0.026 * i, 0.068 - 0.0015 * i - (0.006 if i == 11 else 0), 0.066 - 0.0014 * i - (0.006 if i == 11 else 0), (1.0, 1.0, 1.0)) for i in range(12)]
+            secs = [ring(0.10 + 0.028 * i, 0.068 - 0.0015 * i - (0.006 if i == 11 else 0), 0.066 - 0.0014 * i - (0.006 if i == 11 else 0), (1.0, 1.0, 1.0)) for i in range(12)]
         else:
             secs = [ring(0.20 + 0.025 * i, 0.06 - 0.0021 * i, 0.058 - 0.0019 * i, shade(wr, 0.85) if i % 3 == 1 else wr) for i in range(10)]
         sh.loft(secs, sides=8, uv_rect=wrap_uv, uv_by_t=bool(wrap_uv))
