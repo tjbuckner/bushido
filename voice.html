@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chanbara Clash · voice lab</title>
+    <style>
+      body { margin: 0; padding: 16px 20px 40px; background: #0b0b0d; color: #e8e2d0; font: 13px/1.45 ui-monospace, Consolas, monospace; }
+      h1 { font-size: 16px; color: #fbf7ee; margin: 0 0 4px; } h1 small { color: #8a8273; font-weight: normal; }
+      h2 { font-size: 13px; color: #d0101a; margin: 22px 0 6px; letter-spacing: 2px; }
+      .note { color: #8a8273; max-width: 900px; } a { color: #d0101a; }
+      .row { display: flex; gap: 10px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
+      label { color: #b9b09c; min-width: 110px; display: inline-block; }
+      select, button, input[type=text] { font: inherit; background: #1b1916; color: #e8e2d0; border: 1px solid #3a352d; padding: 4px 10px; }
+      button { cursor: pointer; } button.red { border-color: #d0101a; }
+      input[type=range] { width: 260px; accent-color: #d0101a; } output { color: #fbf7ee; min-width: 50px; display: inline-block; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; max-width: 1100px; }
+      .grid button { text-align: left; } .grid small { display: block; color: #8a8273; }
+      #sub { margin-top: 14px; background: #000; padding: 18px; max-width: 900px; text-align: center; font: 22px Georgia, serif; color: #f4ecd8; min-height: 32px; }
+      #sub b { color: #e8383f; font: 900 26px 'Yu Mincho', serif; margin-right: 12px; } #sub small { display: block; font: 12px ui-monospace, monospace; color: #b8ac94; margin-top: 4px; }
+      #warn { color: #e8a03a; }
+    </style>
+  </head>
+  <body>
+    <h1>Voice lab <small>· the kill call, spoken by the browser's Japanese voice</small></h1>
+    <p class="note">Uses your computer's installed Japanese voices, so it will sound different on each machine. Settings save in this browser;
+      tick <b>Use in game</b> to hear the call at each kill (or add <code>&amp;voice=1</code> to a game URL). <a href="./tools.html">← tools</a></p>
+    <p id="warn"></p>
+
+    <h2>VOICE</h2>
+    <div class="row"><label>Voice</label><select id="voice"></select> <label style="min-width:0"><input type="checkbox" id="all"> show non-Japanese voices too</label></div>
+    <div class="row"><label>Speed</label><input type="range" id="rate" min="0.4" max="2" step="0.05"><output id="rate-o"></output></div>
+    <div class="row"><label>Pitch</label><input type="range" id="pitch" min="0" max="2" step="0.05"><output id="pitch-o"></output></div>
+    <div class="row"><label>Volume</label><input type="range" id="volume" min="0" max="1" step="0.05"><output id="volume-o"></output></div>
+    <div class="row"><label>Gap between parts</label><input type="range" id="gap" min="0" max="1200" step="20"><output id="gap-o"></output></div>
+    <div class="row"><label>Delay after blow</label><input type="range" id="delay" min="0" max="2000" step="50"><output id="delay-o"></output> <span class="note">(in game only)</span></div>
+    <div class="row"><label>Style</label><select id="style">
+      <option value="referee">Referee: 面あり！ / 胴あり！ / 一本！</option>
+      <option value="phrase">Phrase: 突き、喉！</option>
+      <option value="narrator">Narrator: 切り上げ。腿を、斬った。</option>
+      <option value="shout">Shout: 見事！ / 斬！</option>
+    </select></div>
+    <div class="row"><label></label><label style="min-width:0"><input type="checkbox" id="enabled"> <b>Use in game</b></label>
+      <button id="reset">Reset to defaults</button> <button id="copy">Copy settings</button></div>
+
+    <h2>TRY A KILL</h2>
+    <div class="row"><button class="red" id="random">▶ Random kill</button> <button id="stop">■ Stop</button>
+      <label style="min-width:0">Cut</label><select id="move"></select>
+      <label style="min-width:0"><input type="checkbox" id="clean" checked> clean</label>
+      <label style="min-width:0"><input type="checkbox" id="riposte"> riposte</label>
+      <label style="min-width:0"><input type="checkbox" id="thrown"> thrown</label></div>
+    <div class="grid" id="spots"></div>
+    <div id="sub"></div>
+
+    <h2>SAY ANYTHING</h2>
+    <div class="row"><input type="text" id="free" size="50" value="勝負あり！"> <button class="red" id="say">▶ Say</button>
+      <span class="note">Kana reads most reliably. Separate parts with | to use the gap.</span></div>
+    <div class="grid" id="phrases"></div>
+
+    <script type="module" src="/src/voice/main.ts"></script>
+  </body>
+</html>

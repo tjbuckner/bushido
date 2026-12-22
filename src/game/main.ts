@@ -18,6 +18,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { IaiState } from './iai';
 import { reactionMs } from './iai';
 import { KillSubtitle, killSpot } from './killcam';
+import { callParts, loadVoice, speakParts } from '../render/voice';
 import { FilmGrain } from '../render/film';
 import { LOOK, LOOKS, playerColors, type LookId } from '../render/ps1';
 import { downloadLogs, logNote, logTick, startLog } from './playlog';
@@ -1254,6 +1255,8 @@ function deathsDone(m: Match): boolean {
 
 /** Kill cam: the killing blow's world point, and the callout pointing at it. */
 const killSub = new KillSubtitle(document.body);
+/** The spoken kill call (voice.html tunes it; &voice=1 turns it on for this visit). */
+const voiceOn = new URLSearchParams(location.search).get('voice') === '1';
 /** The kill the subtitle describes (its match and round), so it shows for that round only. */
 let killSubFor: { m: Match; seq: number } | null = null;
 let killShot: { at: Vector3; fade: number; bone: TransformNode | null; local: Vector3 | null } | null = null;
@@ -1402,6 +1405,12 @@ function afterTick(m: Match): void {
           thrown: e.thrown ? (e.thrown === 'side' ? att.sword.sidearm?.name : att.sword.throwable?.name) ?? 'blade' : undefined,
           sever: views[e.defender]?.severZone === 'head' ? 'head' : views[e.defender]?.severZone ? 'arm' : undefined });
         killSubFor = { m, seq: m.roundSeq };
+        const vs = loadVoice();
+        if ((vs.enabled || voiceOn) && !SOUND.muted && SOUND.volume > 0) {
+          const spot = killSpot(def, e.zone, e.at), mv = att.state.t === 'attack' ? att.state.move.name : undefined;
+          const sev = views[e.defender]?.severZone;
+          speakParts(callParts({ romaji: sev === 'head' ? 'kubi' : spot.romaji, move: mv, clean: e.clean, riposte, thrown: !!e.thrown, sever: sev === 'head' ? 'head' : sev ? 'arm' : undefined }, vs.style), vs, vs.delay);
+        }
       }
       if (!killReplay) noteReplay(m, 'callout', `${e.zone}${e.clean ? ' clean' : ''}`);
     } else if (e.type === 'hit' && e.fatal && !killReplay) {

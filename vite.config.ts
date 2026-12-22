@@ -50,6 +50,7 @@ export default defineConfig({
         tools: resolve(import.meta.dirname, 'tools.html'),
         frames: resolve(import.meta.dirname, 'frames.html'),
         experiment: resolve(import.meta.dirname, 'experiment.html'),
+        voice: resolve(import.meta.dirname, 'voice.html'),
       },
     },
   },

@@ -14,7 +14,7 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 ## Commands (PowerShell-friendly)
 - `npm run dev`: Vite dev server (`--host`, so other devices on the LAN can open it)
 - `npm run check`: typecheck + smoke + bot-vs-bot + round-flow tests. Run before every commit.
-- `npm run build`: typecheck + static build to `dist/` (pages: `index.html`, `characters.html`, `mockups.html`, `anims.html`, `frames.html`, `experiment.html`, `tools.html`)
+- `npm run build`: typecheck + static build to `dist/` (pages: `index.html`, `characters.html`, `mockups.html`, `anims.html`, `frames.html`, `experiment.html`, `voice.html`, `tools.html`)
 - `tools.html`: index of every tool page and dev URL; add new tools and dev params there
 - `npm run experiment [-- rounds]`: bot-vs-bot under each rule variant in `src/experiment/core.ts`; writes `logs/*.csv|json` (gitignored). `experiment.html` runs the same in the browser
 - Deploy: push to `main` → GitHub Actions → https://tjbuckner.github.io/bushido/
