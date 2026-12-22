@@ -498,6 +498,7 @@ function drawDrops(m: Match | null): void {
  * the direction. Hidden for the opponent when Options > Enemy stance is off.
  */
 const stanceEls: HTMLDivElement[] = [];
+const ladderEls: HTMLDivElement[] = [];
 function drawStanceMarkers(m: Match | null): void {
   const show = !!m && mode !== 'demo' && !menuOpen && (m.phase === 'fight' || m.phase === 'intro');
   const view = m ? hudView(m) : null;
@@ -513,7 +514,7 @@ function drawStanceMarkers(m: Match | null): void {
     }
     const mine = !view || view.players.some((p) => p.index === i);
     const v = views[i];
-    if (!show || !v || f.state.t === 'dead') { el.style.display = 'none'; return; }
+    if (!show || !v || f.state.t === 'dead') { el.style.display = 'none'; if (ladderEls[i]) ladderEls[i]!.style.display = 'none'; return; }
     const ladder = mine || hudOpts.foeStance || mode === 'botbot';
     const c = playerColors()[i] ?? '#d8a24a';
     const changing = f.stanceT > 0 && f.stanceFrom !== f.stance;
@@ -523,19 +524,33 @@ function drawStanceMarkers(m: Match | null): void {
     // Who's playing this fighter: small red name and a down chevron (online especially, after side swaps).
     const who = m!.sides[f.team]?.name ?? '';
     const tag = `<span style="font:11px/1 'Dela Gothic One',sans-serif;letter-spacing:.08em;color:#d0101a;text-shadow:0 1px 0 #000,0 0 4px #000;white-space:nowrap">${who.toUpperCase()}</span><span style="color:#d0101a;font-size:10px;line-height:.8;margin-bottom:3px;text-shadow:0 1px 0 #000">▼</span>`;
-    const html = tag + (!ladder ? '' : order.map((s) => {
+    let lad = ladderEls[i];
+    if (!lad) {
+      lad = document.createElement('div');
+      Object.assign(lad.style, { position: 'fixed', zIndex: '5', pointerEvents: 'none', transform: 'translate(-50%, -50%)',
+        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1px', font: 'bold 12px/1 serif' });
+      lad.className = 'ui-float';
+      document.body.appendChild(lad); ladderEls[i] = lad;
+    }
+    const ladHtml = !ladder ? '' : order.map((s) => {
       const on = s === f.stance;
       const bg = on ? (changing && !blink ? 'transparent' : c) : 'rgba(10,8,6,0.55)';
       const col = on ? (changing && !blink ? c : '#111') : '#8a8273';
-      return `<i style="font-style:normal;width:22px;padding:3px 0;text-align:center;border-radius:3px;background:${bg};color:${col};${on ? `box-shadow:0 0 6px ${c}` : ''}">${k[s]}</i>`;
-    }).join('') + (f.crouching ? `<b style="color:${c};font-size:11px">伏</b>` : '') + (arrow ? `<b style="color:${c};font-size:10px;position:absolute;right:-13px;top:50%;transform:translateY(-50%)">${arrow}</b>` : ''));
+      return `<i style="font-style:normal;width:17px;padding:2px 0;text-align:center;border-radius:2px;background:${bg};color:${col};${on ? `box-shadow:0 0 6px ${c}` : ''}">${k[s]}</i>`;
+    }).join('') + (f.crouching ? `<b style="color:${c};font-size:11px">伏</b>` : '') + (arrow ? `<b style="color:${c};font-size:10px;position:absolute;right:-13px;top:50%;transform:translateY(-50%)">${arrow}</b>` : '');
+    const html = tag;
+    if (lad.dataset.html !== ladHtml) { lad.innerHTML = ladHtml; lad.dataset.html = ladHtml; }
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; el.style.position = 'fixed'; }
     const head = v.puppet.bones.head.getAbsolutePosition();
-    const s = Vector3.Project(head.add(new Vector3(0, 0.3, 0)), Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(cv.clientWidth, cv.clientHeight));
-    if (!Number.isFinite(s.x)) return;
+    const vp = camera.viewport.toGlobal(cv.clientWidth, cv.clientHeight);
+    const s = Vector3.Project(head.add(new Vector3(0, 0.2, 0)), Matrix.Identity(), scene.getTransformMatrix(), vp);
+    // The ladder sits at head height just behind the fighter's back (out of the space between them).
+    const b = Vector3.Project(head.add(new Vector3(-f.facing * 0.42, -0.02, 0)), Matrix.Identity(), scene.getTransformMatrix(), vp);
+    if (!Number.isFinite(s.x) || !Number.isFinite(b.x)) return;
     el.style.display = 'flex'; el.style.left = `${s.x}px`; el.style.top = `${s.y}px`;
+    lad.style.display = ladHtml ? 'flex' : 'none'; lad.style.left = `${b.x}px`; lad.style.top = `${b.y}px`;
   });
-  for (let k = m?.world.fighters.length ?? 0; k < stanceEls.length; k++) stanceEls[k]!.style.display = 'none';
+  for (let k = m?.world.fighters.length ?? 0; k < stanceEls.length; k++) { stanceEls[k]!.style.display = 'none'; if (ladderEls[k]) ladderEls[k]!.style.display = 'none'; }
 }
 
 /** "PICK UP [button]" floating over dropped weapons near a disarmed local player (Metal Slug style). */
