@@ -37,7 +37,7 @@ try {
     cards: [...document.querySelectorAll('.card')].map((c) => (c as HTMLElement).innerText.replace(/\s+/g, ' ').trim()),
     menu: (document.getElementById('menu') as HTMLElement).style.display !== 'none',
   }));
-  const h = await read(host), g = await read(guest);
+  const [h, g] = await Promise.all([read(host), read(guest)]);   // read both at the same moment
   console.log('host :', JSON.stringify(h));
   console.log('guest:', JSON.stringify(g));
   await host.screenshot({ path: 'logs/online-host.png' });
