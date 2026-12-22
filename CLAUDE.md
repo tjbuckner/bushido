@@ -46,6 +46,7 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - `&death=knees|throat|gut|stumble|plant|still|ragdoll` force a death type (`src/render/deaths.ts`); `&charge=1` bots charge every attack
 - `?replay=last` plays back the latest bot/local match (`src/game/replay.ts`: setup + packed human inputs; bots re-think from the seed). `tests/replay.ts` checks replays match every tick
 - `?mode=howto` the How to Play video (`src/game/howto.ts`: chapters = scripted replays; `findTiming` searches the sim for the press frame that makes each big moment happen, and tests/replay.ts checks they still do)
+- `&tune=1` live feel panel (`src/game/tune.ts`, offline only): edits rules and the feel objects in rules.ts / katana.ts in place; Copy changes gives JSON to paste back
 - Headless screenshots: Chrome `--headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --screenshot=...` against `vite preview`
 
 ## Online

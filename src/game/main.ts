@@ -1,3 +1,4 @@
+import { openTunePanel } from './tune';
 import { chapterReplay, chapters, firstEvent, type Chapter } from './howto';
 import { ReplayPlayer, ReplayRecorder, type ReplayData } from './replay';
 import { BOT_CHARGE } from '../bot/bot';
@@ -1611,6 +1612,8 @@ applyMono();
   else if (qm === 'bot' || qm === 'local' || qm === 'botbot' || qm === 'demo') start(qm);
   else screens.reset('title');
   dev.netbot = Number(q.get('netbot') ?? 0);
+  // Dev: ?tune=1 opens the live feel panel (offline only: online peers must agree on every number).
+  if (q.get('tune') === '1' && !q.get('room') && !q.get('host')) openTunePanel(() => [...new Set([settings.rules, match?.rules, match?.world.rules].filter((r): r is Ruleset => !!r))]);
   const room = q.get('room');
   if (room) { screens.reset('title', 'main', 'online', 'lobby'); void joinRoom(room); }              // invite link: ?room=KXQZ
   const hostCode = q.get('host');

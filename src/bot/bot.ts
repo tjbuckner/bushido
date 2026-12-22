@@ -316,3 +316,6 @@ export class Bot {
     return out;
   }
 }
+
+/** Forget cached reaches and reactions (after frame data or feel constants change: the ?tune=1 panel). */
+export function clearBotCaches(): void { reachCache.clear(); responseCache.clear(); }
