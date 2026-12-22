@@ -16,6 +16,7 @@ import { keyName } from './prompts';
 import { Ragdoll } from '../render/ragdoll';
 import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
 import { lockFeet, newFootLock, type FootLock } from '../render/footlock';
+import { applyFlinch, type Flinch } from '../render/flinch';
 import { PICKUP } from '../sim/rules';
 import type { Zone } from '../sim/types';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
@@ -176,6 +177,7 @@ interface View {
   holdT: number; holdPose: ReturnType<typeof jointsOf> | null;   // killer frozen in the follow-through ('still' deaths)
   feet: FootLock;                         // planted feet stay put (footlock.ts)
   look: Vector3 | null;                   // where the head looks (world, smoothed)
+  flinch: Flinch | null;                  // procedural hit reaction (flinch.ts)
 }
 let views: View[] = [];
 
@@ -205,7 +207,7 @@ function buildViews(m: Match): void {
       puppet: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), hitboxes: new HitboxOverlay(scene),
       ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
-      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null,
+      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null,
     };
   });
 }
@@ -738,6 +740,11 @@ function afterTick(m: Match): void {
       else if (e.type === 'hit' && !e.fatal && !e.blunt) hud.callout(e.attacker, ZONE_HIT[e.zone], e.clean ? 'clean' : 'shallow', '#6a2a2a', 0.9);
     }
     if (e.type === 'hit' && !e.blunt) views[w.fighters.findIndex((f) => f.id === e.defender)]?.puppet.flashZone(e.zone);   // the cut limb flashes red
+    if (e.type === 'hit' && !e.fatal) {
+      // The part that was hit jerks away from the blow (punches too).
+      const vd = views[e.defender], att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
+      if (vd) vd.flinch = { zone: e.zone, t: 0, away: (att.pos.x - def.pos.x) * def.facing >= 0 ? -1 : 1 };
+    }
     if (e.type === 'hit' && e.fatal) {
       // The ragdoll is thrown away from the killer, hardest at the part that was hit.
       const vd = views[e.defender], att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
@@ -1112,7 +1119,9 @@ engine.runRenderLoop(() => {
         // Planted feet stay on their spot through lunges, stance changes and shoves (not while walking,
         // which has its own footwork, or in the air).
         const planted = !intro && !v.holdPose && f.pos.y <= 0 && v.walkAmt < 0.1 && v.runAmt < 0.1;
-        p.setJoints(lockFeet(v.feet, { ...pose, footL: { ...pose.footL }, footR: { ...pose.footR }, kneeL: { ...pose.kneeL }, kneeR: { ...pose.kneeR } },
+        if (v.flinch) { v.flinch.t += dt * ts; if (v.flinch.t > 0.5) v.flinch = null; }
+        const reacted = applyFlinch(pose, v.flinch);
+        p.setJoints(lockFeet(v.feet, { ...reacted, footL: { ...reacted.footL }, footR: { ...reacted.footR }, kneeL: { ...reacted.kneeL }, kneeR: { ...reacted.kneeR } },
           p.root.position.x, f.facing, dt * ts, planted));
       }
       // Dodge afterimage: a faint copy stays on the fighting line, so a side view can tell a dodge
