@@ -189,6 +189,14 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
         fo.loft([ring(-0.02, 0.085, 0.15, sleeve, cz=-0.03), ring(0.08, 0.08, 0.13, sleeve, cz=-0.02),
                  ring(0.10, 0.075, 0.12, shade(sleeve, 0.55), cz=-0.02)], sides=8, cap_end=False)
         fo.loft([ring(0.09, 0.06, 0.1, sleeve_inner), ring(0.1, 0.03, 0.03, sleeve_inner)], sides=8, cap_start=False, cap_end=False)
+    if wide:
+        # Elbow cap: a rounded wad of sleeve centred on the joint. The upper sleeve and the cuff are
+        # rigid tubes; with the arm bent their ends part on the outside of the elbow and read as two
+        # cylinders. The cap fills that gap at any bend and hides inside them when the arm is straight.
+        ec = shade(sleeve, 0.9)
+        fo.loft([ring(-0.09, 0.02, 0.025, ec, cz=-0.012), ring(-0.06, 0.066, 0.085, ec, cz=-0.014),
+                 ring(0.0, 0.08, 0.103, ec, cz=-0.016), ring(0.06, 0.066, 0.085, ec, cz=-0.014),
+                 ring(0.09, 0.02, 0.025, ec, cz=-0.012)], sides=8)
     arm_col = forearm_cloth or skin
     fo.loft([ring(0.06, 0.036, 0.034, arm_col), ring(0.24, 0.030, 0.030, arm_col)], sides=7)
     # The fist: big, as in every 90s fighter, so a grip reads at 240p.
