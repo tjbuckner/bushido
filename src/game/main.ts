@@ -67,6 +67,7 @@ import { fallerAt, gustAt } from '../sim/hazards';
 import type { HazardView } from '../render/stages';
 import type { Side } from './match';
 import { Match, INTRO, INTRO_TICKS, countdownAt } from './match';
+import { installCrashScreen } from './crash';
 
 // ------------------------------------------------------------------------------------------
 // Scene
@@ -273,6 +274,10 @@ const REPLAY_KEY = 'chanbara.replay.last';
 const LIBRARY_KEY = 'chanbara.replays', LIBRARY_SIZE = 6;
 /** Saves the match being recorded as the "last" replay, and keeps it in a small library of real
  *  fights (those with a decided round) that attract mode replays. */
+// Safety net: any uncaught error shows a reload panel (crash.ts) instead of a frozen game; the match
+// so far is saved as the 'last' replay first, so ?replay=last can reproduce it.
+installCrashScreen({ onCrash: () => { try { saveReplay(); } catch { /* */ } if (net) leaveOnline(); }, downloadLogs: () => downloadLogs() });
+
 function saveReplay(): void {
   if (!recorder || recorder.ticks < 60 || !match) return;
   const data = recorder.data;
