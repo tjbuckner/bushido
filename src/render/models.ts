@@ -47,6 +47,10 @@ export function loadModel(scene: Scene, url: string): Promise<ModelTemplate> {
       for (const n of c.transformNodes) n.dispose();
       const mat = ps1Material(scene, `model-${url}`);
       mat.diffuseColor = Color3.White();
+      // Double-sided: sleeves, cuffs and hems are open tubes; with back faces culled you could look
+      // into an opening and straight out through the far side ("see-through arms").
+      mat.backFaceCulling = false;
+      mat.twoSidedLighting = true;
       mat.emissiveColor = new Color3(LIGHT.model, LIGHT.model, LIGHT.model);   // multiplied by the texture: a soft fill
       // Rim light: a pale glow on edges facing away from the camera, so the silhouette separates
       // from any background (vital in the black-and-white look, helps in colour too).
