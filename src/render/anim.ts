@@ -87,3 +87,30 @@ export function bowPose(weapon: WeaponLook, stance: Stance, t: number): Pose {
     hips: add(g.hips, v3(0, -0.02 * down, -0.05 * down)),
   };
 }
+
+/** Distance covered by one full step cycle (both feet), metres. */
+export const STRIDE = 0.42;
+/**
+ * Suriashi, the sliding footwork of Japanese swordsmanship, layered on a sim pose (presentation
+ * only). `phase` is distance travelled forward (local) divided by STRIDE, so feet never slide:
+ * each foot is planted for half a cycle (drifting back relative to the body exactly as fast as
+ * the body moves) and slides forward low for the other half; the feet are half a cycle apart.
+ * Walking backwards runs the phase backwards. `amount` 0..1 blends it in and out.
+ */
+export function walkPose(p: Pose, phase: number, amount: number): Pose {
+  if (amount <= 0.001) return p;
+  const foot = (ph: number) => {
+    const u = ph - Math.floor(ph);                                   // 0..1 in the cycle
+    if (u < 0.5) return { z: STRIDE / 4 - (u / 0.5) * (STRIDE / 2), y: 0 };          // planted
+    const s = ease((u - 0.5) / 0.5);                                 // sliding forward
+    return { z: -STRIDE / 4 + s * (STRIDE / 2), y: 0.035 * Math.sin(Math.PI * s) };
+  };
+  const r = foot(phase), l = foot(phase + 0.5);
+  const bob = 0.012 * Math.abs(Math.sin(Math.PI * 2 * phase));
+  return {
+    ...p,
+    footR: add(p.footR, v3(0, r.y * amount, r.z * amount)),
+    footL: add(p.footL, v3(0, l.y * amount, l.z * amount)),
+    hips: add(p.hips, v3(0, -bob * amount, 0)),
+  };
+}

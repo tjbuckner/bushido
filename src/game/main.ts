@@ -7,12 +7,12 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core';
 import { InputManager, P1_KEYS, P2_KEYS } from '../input/input';
-import { bowPose, idlePose, victoryPose } from '../render/anim';
+import { bowPose, idlePose, victoryPose, walkPose, STRIDE } from '../render/anim';
 import type { Stage, StageId } from '../render/stages';
 import { STAGES, applyEnv, buildStage } from '../render/stages';
 import { DEFAULT_RULES } from '../sim/rules';
 import type { Ruleset } from '../sim/rules';
-import { solvePose } from '../sim/skeleton';
+import { poseOf, solvePose } from '../sim/skeleton';
 import { hashWorld } from '../sim/snapshot';
 import { Link, newRoomCode, normalizeCode } from '../net/link';
 import type { StartSettings } from '../net/link';
@@ -138,8 +138,20 @@ interface View {
   prev: Vector3; deathT: number; winT: number; dripT: number;
   // blind prototype bookkeeping
   vis: number; lastX: number; moved: number; lastStance: string; lastState: string; lastAirborne: boolean;
+  walkPhase: number; walkAmt: number; walkX: number;   // footwork (presentation)
 }
 let views: View[] = [];
+
+/** Sim pose plus footwork while walking (idle state, on the ground). Presentation only. */
+function walkJoints(v: View, f: Fighter, dt: number) {
+  const dx = f.pos.x - v.walkX;
+  v.walkX = f.pos.x;
+  const walking = f.state.t === 'idle' && f.pos.y <= 0 && !f.crouching && Math.abs(dx) > 1e-4 && Math.abs(dx) < 0.2;
+  if (walking) v.walkPhase += (dx * f.facing) / STRIDE;
+  v.walkAmt = Math.max(0, Math.min(1, v.walkAmt + (walking ? 8 : -5) * dt));
+  if (v.walkAmt <= 0.001) return jointsOf(f);
+  return solvePose(walkPose(poseOf(f), v.walkPhase, v.walkAmt), f.weapon.offHand);
+}
 
 function buildViews(m: Match): void {
   for (const v of views) { v.puppet.dispose(); v.ghost.dispose(); v.hitboxes.enabled = false; }
@@ -149,7 +161,7 @@ function buildViews(m: Match): void {
       puppet: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), hitboxes: new HitboxOverlay(scene),
       ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
-      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false,
+      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x,
     };
   });
 }
@@ -670,7 +682,7 @@ engine.runRenderLoop(() => {
         const intro = m.phase === 'intro' && (m.structure === 'duel' || m.round <= 1);
         p.setJoints(intro
           ? solvePose(m.phaseTick < INTRO.bow ? bowPose(p.look.weapon, f.stance, m.phaseTick / INTRO.bow) : idlePose(p.look.weapon, f.stance, performance.now() / 1000 + i), p.look.weapon.offHand)
-          : jointsOf(f));
+          : walkJoints(v, f, dt));
       }
       // Dodge afterimage: a faint copy stays on the fighting line, so a side view can tell a dodge
       // from a step; it flashes on a perfect dodge.
