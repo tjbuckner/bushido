@@ -113,7 +113,7 @@ function renderButtons(): void {
     sep();
   }
   button(controlsEl, 'PS1', PS1.enabled, () => S.togglePs1(), 'P');
-  button(controlsEl, 'CRT', S.crt.style.display !== 'none', () => S.toggleCrt(), 'C');
+  button(controlsEl, 'CRT', S.crt.enabled, () => S.toggleCrt(), 'C');
   button(controlsEl, 'hitboxes', state.hitboxes, () => { state.hitboxes = !state.hitboxes; }, 'H');
   button(controlsEl, 'turntable', state.turntable, () => { state.turntable = !state.turntable; }, 'T');
   const hint = document.createElement('span');

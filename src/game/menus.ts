@@ -1,3 +1,4 @@
+import { CRT_PRESETS, DEFAULT_PRESET, type CrtScreen } from '../render/crt';
 import type { CharacterLook } from '../render/puppet';
 import type { Ruleset } from '../sim/rules';
 import type { Structure } from './match';
@@ -49,7 +50,7 @@ export interface MenuCtx {
     chat: { from: string; text: string }[];
     say(text: string): void;
   };
-  video: { ps1(): boolean; crt(): boolean; togglePs1(): void; toggleCrt(): void };
+  video: { ps1(): boolean; crt(): boolean; togglePs1(): void; toggleCrt(): void; screen: CrtScreen };
   sound: { volume(): number; setVolume(v: number): void };
   hud: { prompts(): boolean; foeStance(): boolean; togglePrompts(): void; toggleFoeStance(): void };
   controlsText: string;
@@ -209,11 +210,45 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'Sound volume', value: () => `${Math.round(ctx.sound.volume() * 10)}`, change: (d) => ctx.sound.setVolume(Math.max(0, Math.min(1, ctx.sound.volume() + d * 0.1))) },
         { label: 'PS1 filter', value: () => (ctx.video.ps1() ? 'On' : 'Off'), change: () => ctx.video.togglePs1() },
         { label: 'CRT filter', value: () => (ctx.video.crt() ? 'On' : 'Off'), change: () => ctx.video.toggleCrt() },
+        { label: 'CRT settings…', act: () => screens.push('crt') },
         { label: 'Button prompts', value: () => (ctx.hud.prompts() ? 'On' : 'Off'), change: () => ctx.hud.togglePrompts() },
         { label: 'Enemy stance', value: () => (ctx.hud.foeStance() ? 'Shown' : 'Hidden'), sub: 'Hidden makes catches a real read.', change: () => ctx.hud.toggleFoeStance() },
         { label: 'Rules…', act: () => screens.push('rules') },
         { label: 'Controls…', act: () => screens.push('controls') },
       ],
+    },
+    {
+      // Dial in the tube. Changes show live behind the menu.
+      id: 'crt', title: 'CRT SETTINGS', subtitle: 'Changes show live. Presets first, then fine-tune.', overlay: true,
+      items: () => {
+        const c = ctx.video.screen, s = () => c.settings;
+        const names = Object.keys(CRT_PRESETS);
+        const num = (label: string, k: 'scanlines' | 'grille' | 'vignette' | 'curve' | 'flicker' | 'blur' | 'saturation' | 'contrast' | 'brightness' | 'pitch',
+          step: number, min: number, max: number, fmt = (v: number) => v.toFixed(2), sub?: string): Item => ({
+          label, sub, value: () => fmt(s()[k]),
+          change: (d) => c.set(k, Math.round(Math.max(min, Math.min(max, s()[k] + d * step)) * 100) / 100),
+        });
+        return [
+          { label: 'Preset', value: () => c.preset, change: (d) => {
+            const i = names.indexOf(c.preset);
+            c.usePreset(names[((i < 0 ? 0 : i + d) + names.length) % names.length]!);
+          } },
+          { label: 'CRT filter', value: () => (ctx.video.crt() ? 'On' : 'Off'), change: () => ctx.video.toggleCrt() },
+          num('Scanlines', 'scanlines', 0.05, 0, 0.9),
+          { label: 'Lines', value: () => String(s().lines), sub: '240 = the PS1 picture', change: (d) => c.set('lines', Math.max(120, Math.min(480, s().lines + d * 30))) },
+          num('Aperture grille', 'grille', 0.05, 0, 1, undefined, 'The Trinitron\u2019s vertical RGB stripes.'),
+          num('Grille pitch', 'pitch', 1, 2, 6, (v) => `${v} px`),
+          num('Beam blur', 'blur', 0.05, 0, 2, (v) => `${v.toFixed(2)} px`),
+          num('Colour', 'saturation', 0.02, 0.5, 1.6),
+          num('Contrast', 'contrast', 0.02, 0.7, 1.4),
+          num('Brightness', 'brightness', 0.02, 0.7, 1.5),
+          num('Vignette', 'vignette', 0.05, 0, 1),
+          num('Tube shape', 'curve', 0.05, 0, 1, (v) => (v < 0.35 ? `flat-ish ${v.toFixed(2)}` : v < 0.7 ? `curved ${v.toFixed(2)}` : `bulging ${v.toFixed(2)}`)),
+          { label: 'Damper wires', value: () => (s().wires ? 'On' : 'Off'), sub: 'Two faint lines every Trinitron has.', change: () => c.set('wires', !s().wires) },
+          num('Flicker', 'flicker', 0.05, 0, 1),
+          { label: 'Reset to Trinitron', act: () => c.usePreset(DEFAULT_PRESET) },
+        ];
+      },
     },
     {
       id: 'rules', title: 'RULES', subtitle: 'Design switches. Online, the host\u2019s rules are used.', overlay: true,

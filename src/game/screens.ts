@@ -151,6 +151,8 @@ export class Screens {
   private render(): void {
     const top = this.stack[this.stack.length - 1];
     this.root.style.display = top ? '' : 'none';
+    const old = this.root.querySelector<HTMLElement>(".screen");
+    const keepScroll = old?.dataset.id === this.stack[this.stack.length - 1]?.s.id ? old?.scrollTop ?? 0 : 0;
     this.root.replaceChildren();
     this.onChange();
     if (!top) return;
@@ -188,6 +190,10 @@ export class Screens {
     }
     if (s.anyKey) scr.addEventListener('click', () => s.anyKey!());
     scr.appendChild(el('div', 'footer', s.footer ?? (s.anyKey ? '' : '↑↓ choose · ←→ change · Enter / ✕ confirm · Esc / ○ back')));
+    scr.dataset.id = s.id;
     this.root.appendChild(scr);
+    // Long screens scroll: keep the position across re-renders and the focused row in view.
+    scr.scrollTop = keepScroll;
+    scr.querySelector('.item.focus')?.scrollIntoView({ block: 'nearest' });
   }
 }

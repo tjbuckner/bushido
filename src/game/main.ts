@@ -794,7 +794,6 @@ Keyboard P2  ←/→ move · ↑/↓ stance · , cut · ; reverse · . sidestep 
 Gamepad     stick/d-pad move+stance · □/X cut · △/Y reverse · ○/B or R1 sidestep · ✕/A jump · L1 catch (+ forward: shove) · Start: pause
 Menus       ↑↓ choose · ←→ change · Enter/K/✕ confirm · Esc/L/○ back
 Anytime     H hitboxes · P PS1 filter · C CRT · \\ pause · . (while paused) step one frame`;
-let crtOn = true;
 const menuCtx: MenuCtx = {
   settings,
   stages: STAGES,
@@ -832,8 +831,8 @@ const menuCtx: MenuCtx = {
     say: (text) => { net?.link.send({ k: 'chat', text }); chatLog.push({ from: 'YOU', text }); renderMenu(); },
   },
   video: {
-    ps1: () => PS1.enabled, crt: () => crtOn,
-    togglePs1: () => S.togglePs1(), toggleCrt: () => { crtOn = !crtOn; S.toggleCrt(crtOn); },
+    ps1: () => PS1.enabled, crt: () => S.crt.enabled,
+    togglePs1: () => S.togglePs1(), toggleCrt: () => S.toggleCrt(), screen: S.crt,
   },
   sound: { volume: () => SOUND.volume, setVolume },
   hud: {

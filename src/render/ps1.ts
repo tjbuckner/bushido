@@ -14,7 +14,7 @@ import type { AbstractEngine, Camera, Scene, UniformBuffer } from '@babylonjs/co
  *  2. Vertex snapping: the PS1 had no sub-pixel precision, so vertices jumped between pixel
  *     positions and models "wobble" as they move. We round each vertex's screen position.
  *  3. Colour quantisation with ordered (Bayer) dithering, like its 15-bit framebuffer.
- * The CRT look (scanlines, vignette) is a CSS overlay on top, see crtOverlay().
+ * The CRT look is a stack of CSS layers over the whole page, see crt.ts.
  */
 
 export const PS1 = {
@@ -124,10 +124,3 @@ export function setupPs1(engine: AbstractEngine, camera: Camera): () => void {
   return apply;
 }
 
-/** CSS scanlines + vignette over the canvas. Cheap, and easy to toggle. */
-export function crtOverlay(parent: HTMLElement): HTMLDivElement {
-  const el = document.createElement('div');
-  el.className = 'crt';
-  parent.appendChild(el);
-  return el;
-}

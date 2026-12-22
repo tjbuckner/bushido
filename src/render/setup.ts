@@ -5,7 +5,8 @@ import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Scene } from '@babylonjs/core/scene';
 import type { Camera } from '@babylonjs/core';
-import { PS1, crtOverlay, setupPs1 } from './ps1';
+import { PS1, setupPs1 } from './ps1';
+import { CrtScreen } from './crt';
 
 /** Contrast: fill (ambient) down, key (sun) up. Every stage's light levels are multiplied by these. */
 // `model` is extra unlit fill on character models (their textures carry painted shading, so
@@ -32,12 +33,12 @@ export function createScene(canvas: HTMLCanvasElement, bg = '#17151a') {
   sun.diffuse = Color3.FromHexString('#fff2dc');
   sun.intensity = 0.8 * LIGHT.key;
 
-  const crt = crtOverlay(document.body);
+  const crt = new CrtScreen(document.body);
   let reapply = () => {};
   return {
     engine, scene, hemi, sun, crt,
     attach(camera: Camera) { reapply = setupPs1(engine, camera); },
     togglePs1(on = !PS1.enabled) { PS1.enabled = on; reapply(); },
-    toggleCrt(on = crt.style.display === 'none') { crt.style.display = on ? '' : 'none'; },
+    toggleCrt(on = !crt.enabled) { crt.enabled = on; },
   };
 }
