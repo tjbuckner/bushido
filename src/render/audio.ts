@@ -1,7 +1,7 @@
 /**
  * Sound effects. Files live in public/sfx/ (git-ignored: the library's licence forbids
- * redistributing the raw files, and this repo is public). Missing files are silently skipped, so
- * the deployed site simply has no sound until we host it privately.
+ * redistributing the raw files, and this repo is public). When a cue's files are missing (the public
+ * site), a synthesised stand-in from synth.ts plays instead.
  * Sources: 効果音ラボ (soundeffect-lab.info), free incl. commercial use, no credit required.
  */
 
@@ -19,7 +19,10 @@ const FILES: Record<Cue, string[]> = {
   wind: ['wind1'],
 };
 
+import { synthCues } from './synth';
+
 let ctx: AudioContext | null = null;
+let synth: Record<string, AudioBuffer[]> = {};
 const buffers = new Map<string, AudioBuffer | null>();
 let master: GainNode | null = null;
 export const SOUND = { volume: 0.7 };
@@ -31,6 +34,7 @@ export function unlockAudio(): void {
     master = ctx.createGain();
     master.gain.value = SOUND.volume;
     master.connect(ctx.destination);
+    synth = synthCues(ctx);
     for (const names of Object.values(FILES)) for (const n of names) void load(n);
   }
   if (ctx.state === 'suspended') void ctx.resume();
@@ -52,7 +56,9 @@ async function load(name: string): Promise<AudioBuffer | null> {
 export function play(cue: Cue, opts: { volume?: number; rate?: number; loop?: boolean } = {}): AudioBufferSourceNode | null {
   if (!ctx || !master) return null;
   const names = FILES[cue];
-  const buf = buffers.get(names[Math.floor(Math.random() * names.length)]!);
+  const real = names.map((n) => buffers.get(n)).filter((b): b is AudioBuffer => !!b);
+  const pool = real.length ? real : synth[cue] ?? [];
+  const buf = pool[Math.floor(Math.random() * pool.length)];
   if (!buf) return null;
   const src = ctx.createBufferSource();
   src.buffer = buf;

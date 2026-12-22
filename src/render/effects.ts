@@ -62,7 +62,34 @@ export class Effects {
     }
   }
 
+  private glints: { mesh: Mesh; follow: () => Vector3; t: number }[] = [];
+
+  /** A four-point star that follows a point (the sword tip) for a moment: an attack's tell. */
+  glint(follow: () => Vector3, color: string): void {
+    const mat = new StandardMaterial('glint', this.scene);
+    mat.emissiveColor = Color3.FromHexString(color);
+    mat.diffuseColor = Color3.Black();
+    mat.disableLighting = true;
+    const a = MeshBuilder.CreateBox('glint', { width: 0.32, height: 0.025, depth: 0.001 }, this.scene);
+    const b = MeshBuilder.CreateBox('glint2', { width: 0.025, height: 0.32, depth: 0.001 }, this.scene);
+    a.material = b.material = mat;
+    b.parent = a;
+    a.billboardMode = 7;                       // always face the camera
+    a.position.copyFrom(follow());
+    this.glints.push({ mesh: a, follow, t: 0 });
+  }
+
   update(dt: number): void {
+    this.glints = this.glints.filter((g) => {
+      g.t += dt;
+      const u = g.t / 0.3;
+      if (u >= 1) { g.mesh.material?.dispose(); g.mesh.dispose(); return false; }
+      g.mesh.position.copyFrom(g.follow());
+      const k = u < 0.25 ? u / 0.25 : 1 - (u - 0.25) / 0.75;   // pop in, fade out
+      g.mesh.scaling.setAll(0.2 + k);
+      g.mesh.rotation.z = u * 1.2;
+      return true;
+    });
     this.live = this.live.filter((p) => {
       p.life -= dt;
       if (p.kind === 'blood') p.vel.y -= 9.8 * dt;
@@ -83,6 +110,8 @@ export class Effects {
 
   clear(): void {
     for (const p of this.live) p.mesh.dispose();
+    for (const g of this.glints) { g.mesh.material?.dispose(); g.mesh.dispose(); }
+    this.glints = [];
     for (const d of this.decals) d.dispose();
     this.live = [];
     this.decals = [];

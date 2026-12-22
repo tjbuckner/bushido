@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
-import { BLOCKED_FRAMES, HITSTOP } from './rules';
+import { BLOCKED_FRAMES, EVADE_FREEZE, HITSTOP, PERFECT_DODGE_FRAMES } from './rules';
 import type { Ruleset } from './rules';
 import type { Capsule, Seg, Vec3, Zone } from './types';
 import { v3 } from './types';
@@ -116,7 +116,8 @@ function sweepAt(sw: Sweep, k: number, n: number): Seg {
 /** Things that happened this tick, for the renderer (sparks, blood, sound) and the game rules. */
 export type SimEvent =
   | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3 }
-  | { type: 'clash'; a: number; b: number; perfect: boolean; at: Vec3; block?: boolean };  // block: a = attacker, b = guard
+  | { type: 'clash'; a: number; b: number; perfect: boolean; at: Vec3; block?: boolean }  // block: a = attacker, b = guard
+  | { type: 'evade'; attacker: number; defender: number; at: Vec3 };                      // a perfect dodge
 
 interface Hit { attacker: Fighter; defender: Fighter; zone: Zone; clean: boolean; k: number; d2: number; at: Vec3 }
 
@@ -264,6 +265,21 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
     if (best && best.k < kClash[i]! && best.k < kBlock[i]!) hits.push(best);
   });
   for (const h of hits) applyHit(h, events, rules);
+  // Perfect dodges: a live blade passes through where a dodging enemy would be standing.
+  if (rules.perfectDodge) fighters.forEach((att, i) => {
+    const sw = sweeps[i];
+    if (!sw || att.state.t !== 'attack' || att.state.hasHit) return;
+    for (const def of fighters) {
+      const ds = def.state;
+      if (!enemies(att, def) || ds.t !== 'dodge' || ds.evaded || ds.frame > PERFECT_DODGE_FRAMES) continue;
+      const onLine: Fighter = { ...def, pos: { ...def.pos, z: 0 } };
+      const h = findHit(att, onLine, sw, n);
+      if (!h) continue;
+      ds.evaded = true;
+      att.hitstop = Math.max(att.hitstop, EVADE_FREEZE);
+      events.push({ type: 'evade', attacker: att.id, defender: def.id, at: h.at });
+    }
+  });
 
   clashes.sort((p, q) => p.k - q.k);
   for (const c of clashes) resolveClash(fighters[c.i]!, fighters[c.j]!, c.at, events);

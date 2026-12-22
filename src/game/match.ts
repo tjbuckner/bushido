@@ -42,13 +42,14 @@ export interface RoundLog {
   clashes: number;               // blade-on-blade while both swing
   perfects: number;
   blocks: number;                // swings stopped by a held guard
+  evades: number;                // perfect dodges
   disarms: number;
 }
 
 export interface MatchSnapshot {
   world: World; phase: Phase; phaseTick: number; round: number; roundTicks: number; lastResult: string;
   wins: number[]; log: RoundLog[]; fatalZone: string;
-  tally: { hits: Partial<Record<Zone, number>>; clashes: number; perfects: number; blocks: number; disarms: number };
+  tally: { hits: Partial<Record<Zone, number>>; clashes: number; perfects: number; blocks: number; evades: number; disarms: number };
 }
 
 export class Match {
@@ -61,7 +62,7 @@ export class Match {
   readonly log: RoundLog[] = [];
   private bots: (Bot | null)[] = [];
   private fatalZone = '';
-  private tally = { hits: {} as Partial<Record<Zone, number>>, clashes: 0, perfects: 0, blocks: 0, disarms: 0 };
+  private tally = { hits: {} as Partial<Record<Zone, number>>, clashes: 0, perfects: 0, blocks: 0, evades: 0, disarms: 0 };
 
   constructor(readonly sides: [Side, Side], readonly firstTo = 5, private seed = 1, readonly rules: Ruleset = DEFAULT_RULES) {
     this.nextRound();
@@ -70,7 +71,7 @@ export class Match {
   nextRound(): void {
     this.round++;
     this.world = createDuel(KATANA, KATANA, 3.2, this.rules);
-    this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, disarms: 0 };
+    this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, disarms: 0 };
     this.bots = this.sides.map((s, i) => (s.control.kind === 'bot' ? new Bot(i, s.control.level, this.seed * 1000 + this.round * 2 + i) : null));
     this.phase = 'intro';
     this.phaseTick = 0;
@@ -101,7 +102,8 @@ export class Match {
       if (e.type === 'hit') {
         this.tally.hits[e.zone] = (this.tally.hits[e.zone] ?? 0) + 1;
         if (e.fatal) this.fatalZone = e.zone;
-      } else if (e.block) this.tally.blocks++;
+      } else if (e.type === 'evade') this.tally.evades++;
+      else if (e.block) this.tally.blocks++;
       else { this.tally.clashes++; if (e.perfect) this.tally.perfects++; }
     }
     this.phaseTick++;

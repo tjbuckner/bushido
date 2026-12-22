@@ -42,6 +42,7 @@ export function hashWorld(w: World): number {
     mix(f.pos.x); mix(f.pos.y); mix(f.pos.z); mix(f.vy); mix(f.facing); mix(f.hitstop);
     mix(['idle', 'attack', 'dodge', 'stagger', 'dead'].indexOf(f.state.t));
     if (f.state.t === 'attack' || f.state.t === 'dodge' || f.state.t === 'stagger') mix(f.state.frame);
+    if (f.state.t === 'dodge' && f.state.evaded) mix(7);
     mix(['low', 'mid', 'high'].indexOf(f.stance)); mix(f.crouching ? 1 : 0); mix(f.disarmed ? 1 : 0);
     for (const v of Object.values(f.wounds)) mix(v);
   }

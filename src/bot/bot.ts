@@ -135,6 +135,7 @@ export function bestResponse(rules: Ruleset, mine: WeaponDef, stance: Stance, th
       for (const e of w.events) {
         if (e.type === 'clash' && e.block && e.b === me.id) score += 3;
         else if (e.type === 'clash' && e.perfect) score += 4;
+        else if (e.type === 'evade' && e.defender === me.id) score += 3;
         else if (e.type === 'clash') score -= 1;
       }
     }

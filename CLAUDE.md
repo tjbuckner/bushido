@@ -93,8 +93,8 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 
 ## Sound
 - `src/render/audio.ts` plays cues from `public/sfx/*.mp3`, which is git-ignored: 効果音ラボ's licence
-  allows use in games but forbids redistributing raw files, and this repo is public. The deployed site
-  is silent until hosting is private (e.g. Cloudflare Pages from a private repo). Missing files = silence.
+  allows use in games but forbids redistributing raw files, and this repo is public. Missing files fall
+  back to synthesised stand-ins (`src/render/synth.ts`), so the deployed site has (simpler) sound.
 - Never script around a site's bot protection (Cloudflare challenges etc.); the owner downloads those by hand.
 
 ## Tools

@@ -152,7 +152,7 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
         # Soft cloth: a rounded shoulder, fullness that grows toward the back (the sleeve bag hangs
         # behind the arm) and a hem slanted lower at the back, never a straight-sided bell.
         # Narrow where it leaves the vest's shoulder, widening to the hem: a trapezoid, not a puff.
-        up.loft([ring(-0.07, 0.02, 0.02, sc), ring(-0.05, 0.042, 0.046, sc), ring(-0.02, 0.05, 0.06, sc),
+        up.loft([ring(-0.07, 0.03, 0.03, sc), ring(-0.05, 0.052, 0.056, sc), ring(-0.02, 0.06, 0.068, sc),
                  ring(0.06, 0.066, 0.082, sc, cz=-0.006), ring(0.30, 0.082, 0.106, sc, cz=-0.016, drop=0.012)],
                 sides=8, uv_rect=sleeve_uv, uv_by_t=True)
     else:
@@ -348,7 +348,7 @@ def musashi(atlas, c):
         W = (1.0, 1.0, 1.0)
         # Hangs below the sash; the hem is cut lower at the back (drop).
         t.loft([ring(V_LO, 0.208, 0.162, W, drop=0.06), ring(0.0, 0.2, 0.155, W), ring(0.12, 0.196, 0.152, W),
-                ring(0.30, 0.232, 0.156, W), ring(0.40, 0.272, 0.152, W), ring(0.46, 0.285, 0.145, W), ring(0.525, 0.275, 0.13, W), ring(V_HI, 0.1, 0.085, W, cz=-0.01)],
+                ring(0.30, 0.232, 0.156, W), ring(0.40, 0.252, 0.152, W), ring(0.46, 0.248, 0.145, W), ring(0.525, 0.232, 0.13, W), ring(V_HI, 0.1, 0.085, W, cz=-0.01)],
                 sides=12, cap_start=False, cap_end=False, uv_rect=(0.5, 0.5, 1.0, 1.0), uv_by_t=True)
         # Vest collar: an ochre band standing round the back of the neck, sinking into the lapels at the front.
         t.loft([ring(0.515, 0.088, 0.082, lapel, cz=-0.012, drop=0.035), ring(0.555, 0.074, 0.07, lapel, cz=-0.014, drop=0.035)],

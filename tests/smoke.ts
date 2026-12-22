@@ -104,11 +104,29 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
   const d = createDuel(KATANA, KATANA, 10);
   stepWorld(d, [{ ...NO_INTENT, dodge: true }, NO_INTENT]);
   let maxZ = 0;
-  for (let t = 0; t < DODGE_FRAMES + 2; t++) {
+  let recovering = false;
+  for (let t = 0; t < DODGE_FRAMES + d.rules.dodgeRecovery + 2; t++) {
     stepWorld(d, [NO_INTENT, NO_INTENT]);
     maxZ = Math.max(maxZ, d.fighters[0]!.pos.z);
+    if (t === DODGE_FRAMES + 1) recovering = d.fighters[0]!.state.t === 'dodge' && d.fighters[0]!.pos.z === 0;
   }
   check('dodge steps out of the plane and returns', maxZ > 0.5 && d.fighters[0]!.pos.z === 0 && d.fighters[0]!.state.t === 'idle');
+  check('a dodge ends with a short recovery on the line', recovering);
+
+  // Perfect dodge: dodge just before a cut that would have landed; the attacker freezes.
+  {
+    const w = createDuel(KATANA, KATANA, 1.3);
+    const cut = KATANA.moves.find((m) => m.stance === 'mid' && m.kind === 'normal')!;
+    let evaded = false, frozen = 0;
+    for (let t = 0; t < 60; t++) {
+      const ia = t === 0 ? { ...NO_INTENT, attackNormal: true } : NO_INTENT;
+      const ib = t === cut.startup - 6 ? { ...NO_INTENT, dodge: true } : NO_INTENT;
+      stepWorld(w, [ia, ib]);
+      if (w.events.some((e) => e.type === 'evade' && e.defender === 1)) { evaded = true; frozen = w.fighters[0]!.hitstop; }
+    }
+    console.log(`perfect dodge: evaded ${evaded}, attacker frozen ${frozen} frames`);
+    check('a last-moment dodge through a cut is a perfect dodge', evaded && frozen > 10 && w.fighters[1]!.state.t !== 'dead');
+  }
 
   // Stance: up/down presses walk through low < mid < high; down at low crouches.
   const s = createDuel(KATANA, KATANA, 10);

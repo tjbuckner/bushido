@@ -25,7 +25,8 @@ import { Effects } from '../render/effects';
 import { HitboxOverlay, MODELS, Puppet, preloadLooks } from '../render/puppet';
 import { flat } from '../render/ps1';
 import { createScene } from '../render/setup';
-import { bladeSegment, bodyParts, jointsOf } from '../sim/combat';
+import { bladeSegment, bodyParts, jointsOf, toWorld } from '../sim/combat';
+import type { Fighter } from '../sim/fighter';
 import { TICK_RATE } from '../sim/rules';
 import type { Intent } from '../sim/types';
 import { NO_INTENT } from '../sim/types';
@@ -153,6 +154,8 @@ function showMenu(on: boolean): void {
 
 interface View {
   puppet: Puppet; hitboxes: HitboxOverlay;
+  ghost: Puppet; ghostFlash: number;      // dodge afterimage
+  lastFrame: number;                      // attack frame last tick (for telegraph sounds), -1 = not attacking
   prev: Vector3; deathT: number; winT: number; dripT: number;
   // blind prototype bookkeeping
   vis: number; lastX: number; moved: number; lastStance: string; lastState: string; lastAirborne: boolean;
@@ -160,11 +163,12 @@ interface View {
 let views: View[] = [];
 
 function buildViews(m: Match): void {
-  for (const v of views) { v.puppet.dispose(); v.hitboxes.enabled = false; }
+  for (const v of views) { v.puppet.dispose(); v.ghost.dispose(); v.hitboxes.enabled = false; }
   views = m.sides.map((s, i) => {
     const f = m.world.fighters[i]!;
     return {
       puppet: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), hitboxes: new HitboxOverlay(scene),
+      ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
       vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false,
     };
@@ -366,6 +370,24 @@ function renderOnline(): void {
 // Feel: screen shake, flashes, blood, sparks, the blind prototype's sound pings.
 
 let shake = 0;
+let punch = 0;                       // camera push toward the action on big moments (decays)
+const GLINT = { high: '#ffffff', mid: '#ffe08a', low: '#ff9a7a' } as const;
+
+/** World position of a fighter's sword tip (for the glint; presentation only). */
+function tipOf(f: Fighter): Vector3 {
+  const j = jointsOf(f), d = f.weapon.bladeStart + f.weapon.bladeLength;
+  const p = toWorld(f, { x: j.handR.x + j.dir.x * d, y: j.handR.y + j.dir.y * d, z: j.handR.z + j.dir.z * d });
+  return new Vector3(p.x, p.y, p.z);
+}
+
+/** An expanding ring at a perfect defense. */
+function shockwave(at: Vector3): void {
+  const ring = MeshBuilder.CreateTorus('shock', { diameter: 0.3, thickness: 0.015, tessellation: 24 }, scene);
+  ring.material = flat(scene, '#fff6d8');
+  ring.position.copyFrom(at);
+  ring.rotation.z = Math.PI / 2;
+  rings.push({ mesh: ring, t: 0 });
+}
 let renderFrame = 0;
 let lastRound = 0;
 const rings: { mesh: Mesh; t: number }[] = [];
@@ -403,18 +425,55 @@ function afterTick(m: Match): void {
       effects.blood(at, dir, e.fatal ? 70 : 18);
       play(e.fatal ? 'kill' : 'cut', { volume: e.fatal ? 1 : 0.8 });
       shake = Math.max(shake, e.fatal ? 0.22 : 0.08);
-      if (e.fatal) hud.pop(0.55);
+      if (e.fatal) { hud.pop(0.55); punch = Math.max(punch, 0.6); }
       if (blindOn()) ping(e.defender, 1);
+      if (!e.fatal) hud.pop(0.12);
+    } else if (e.type === 'evade') {
+      // Perfect dodge: the blade passes through where you were. The attacker freezes (in the sim);
+      // here, your afterimage flashes on the line and the swing whistles past.
+      play('swing', { volume: 0.9, rate: 1.5 });
+      play('parry', { volume: 0.35, rate: 1.8 });
+      const v = views[e.defender];
+      if (v) v.ghostFlash = 1;
+      hud.pop(0.2);
+      punch = Math.max(punch, 0.5);
+    } else if (e.block) {
+      effects.sparks(at, 10);
+      play('block', { volume: 0.8 });
+      shake = Math.max(shake, 0.05);
+    } else if (e.perfect) {
+      // Perfect Defense is the big moment: the longest freeze (in the sim), a burst of sparks, a
+      // shockwave ring, a white flash, a double clang and the camera punching in.
+      effects.sparks(at, 44);
+      shockwave(at);
+      play('parry', { volume: 1 });
+      play('clash', { volume: 0.6, rate: 0.7 });
+      shake = Math.max(shake, 0.16);
+      hud.pop(0.5);
+      punch = Math.max(punch, 1);
     } else {
-      effects.sparks(at, e.perfect ? 28 : 14);
-      play(e.block ? 'block' : e.perfect ? 'parry' : 'clash', { volume: e.perfect ? 1 : 0.85 });
-      shake = Math.max(shake, e.perfect ? 0.12 : 0.07);
-      if (e.perfect) hud.pop(0.3);
-      if (blindOn()) ping(BLIND_TARGET, 1);
+      effects.sparks(at, 16);
+      play('clash', { volume: 0.85 });
+      shake = Math.max(shake, 0.07);
+      hud.pop(0.1);
     }
+    if (e.type !== 'hit' && blindOn()) ping(BLIND_TARGET, 1);
   }
-  // Swing whooshes as attacks start, and the draw of the blade when a round begins.
-  for (const f of w.fighters) if (f.state.t === 'attack' && f.state.frame === 0) play('swing', { volume: 0.6 });
+  // Telegraphs: a glint on the blade and a "shing" the moment a swing starts (pitched by stance, so
+  // you can hear high from low), then the whoosh when it starts to cut. Something to react to.
+  w.fighters.forEach((f, i) => {
+    const v = views[i];
+    const fr = f.state.t === 'attack' ? f.state.frame : -1;
+    if (f.state.t === 'attack' && v) {
+      const m = f.state.move;
+      if (v.lastFrame < 0 || fr < v.lastFrame) {
+        play('draw', { volume: 0.4, rate: m.stance === 'high' ? 1.25 : m.stance === 'low' ? 0.8 : 1 });
+        effects.glint(() => tipOf(f), GLINT[m.stance]);
+      }
+      if (v.lastFrame < m.startup && fr >= m.startup) play('swing', { volume: 0.65 });
+    }
+    if (v) v.lastFrame = fr;
+  });
   if (m.phase === 'intro' && m.phaseTick === 20) play('draw', { volume: 0.7 });
   if (blindOn()) {
     // "Sound" from the opponent: footsteps, swings, stance shifts, jumps, dodges.
@@ -594,6 +653,16 @@ engine.runRenderLoop(() => {
         v.winT = 0;
         p.setJoints(m.phase === 'intro' ? solvePose(idlePose(p.look.weapon, f.stance, performance.now() / 1000 + i), p.look.weapon.offHand) : jointsOf(f));
       }
+      // Dodge afterimage: a faint copy stays on the fighting line, so a side view can tell a dodge
+      // from a step; it flashes on a perfect dodge.
+      v.ghostFlash = Math.max(0, v.ghostFlash - dt * 2.2);
+      const dodging = f.state.t === 'dodge' && f.pos.z > 0.02;
+      if (dodging || v.ghostFlash > 0) {
+        v.ghost.root.position.set(p.root.position.x, p.root.position.y, 0);
+        v.ghost.root.rotation.y = p.root.rotation.y;
+        v.ghost.setJoints(jointsOf(f));
+        v.ghost.setVisibility(Math.max(dodging ? 0.22 : 0, v.ghostFlash * 0.7));
+      } else v.ghost.setVisibility(0);
       // Wounds bleed: drips from cut limbs while alive, a slow pool once dead.
       const wounded = (Object.keys(f.wounds) as (keyof typeof f.wounds)[]).filter((z) => f.wounds[z] > 0);
       if (wounded.length && m.phase !== 'intro') {
@@ -654,6 +723,11 @@ engine.runRenderLoop(() => {
     camPos.x += (midX - camPos.x) * k; camPos.y += (y - camPos.y) * k; camPos.z += (z - camPos.z) * k;
     camTarget.x += (midX - camTarget.x) * k;
   }
+  if (punch > 0.001) {                // push the camera a little toward what it looks at
+    const k = punch * 0.28;
+    camPos.set(camPos.x + (camTarget.x - camPos.x) * k * 0.2, camPos.y, camPos.z + (camTarget.z - camPos.z) * k * 0.2);
+  }
+  punch *= Math.exp(-dt * 4);
   shake *= Math.exp(-dt * 9);
   const sx = (Math.random() - 0.5) * shake, sy = (Math.random() - 0.5) * shake;
   camera.position.set(camPos.x + sx, camPos.y + sy, camPos.z);

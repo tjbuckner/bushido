@@ -52,7 +52,7 @@ export function stepWorld(w: World, intents: readonly Intent[]): void {
   const fs = w.fighters;
   // Everyone picks their target from start-of-tick positions, so step order gives no advantage.
   const foes = fs.map((f) => nearestEnemy(f, fs));
-  fs.forEach((f, i) => stepFighter(f, intents[i] ?? NO_INTENT, w.tick, foes[i] ?? null));
+  fs.forEach((f, i) => stepFighter(f, intents[i] ?? NO_INTENT, w.tick, foes[i] ?? null, w.rules));
 
   // Enemies standing on the same plane can't overlap. Push both apart equally.
   for (let i = 0; i < fs.length; i++) {

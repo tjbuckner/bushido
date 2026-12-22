@@ -2,6 +2,7 @@ import { HUMAN_BODY } from './body';
 import {
   DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
+import type { Ruleset } from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, Vec3, WeaponDef, Zone } from './types';
 import { NO_INTENT, STANCES, ZONES, v3 } from './types';
 
@@ -12,7 +13,7 @@ export type FState =
   // startTick: world tick the swing began. Used to decide who attacked first in a clash.
   // hasHit: the swing is spent. cut: "defenderId:zone" already struck by a swing that kept going.
   | { t: 'attack'; move: MoveDef; frame: number; startTick: number; hasHit: boolean; cut?: string[] }
-  | { t: 'dodge'; frame: number }
+  | { t: 'dodge'; frame: number; evaded?: boolean }   // evaded: a perfect dodge (no recovery)
   | { t: 'stagger'; frame: number; duration: number }
   | { t: 'dead' };
 
@@ -109,7 +110,7 @@ function tryAction(f: Fighter, a: Action, tick: number): boolean {
  * Advance one fighter one tick. `foe` is the nearest living enemy as of the start of the tick
  * (the world computes it for everyone before anyone moves, so step order doesn't matter).
  */
-export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fighter | null): void {
+export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fighter | null, rules?: Ruleset): void {
   const prev = f.prev;
   f.prev = intent;
 
@@ -152,8 +153,9 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
     case 'dodge': {
       s.frame += 1;
       const u = s.frame / DODGE_FRAMES;
-      f.pos.z = DODGE_DEPTH * 4 * u * (1 - u);       // parabola out and back: no trig in the sim
-      if (s.frame >= DODGE_FRAMES) { f.pos.z = 0; f.state = { t: 'idle' }; }
+      f.pos.z = u < 1 ? DODGE_DEPTH * 4 * u * (1 - u) : 0;   // parabola out and back: no trig in the sim
+      // Back on the line, then a short recovery (skipped after a perfect dodge).
+      if (s.frame >= DODGE_FRAMES + (s.evaded ? 0 : rules?.dodgeRecovery ?? 0)) { f.pos.z = 0; f.state = { t: 'idle' }; }
       break;
     }
     case 'stagger': {

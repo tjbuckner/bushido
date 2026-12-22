@@ -11,6 +11,10 @@ export const JUMP_VELOCITY = 6.2;     // m/s, about a 0.85 m hop
 
 export const DODGE_FRAMES = 22;
 export const DODGE_DEPTH = 0.9;       // metres into the background at the peak
+/** A perfect dodge counts if a blade passes through where you were during these dodge frames. */
+export const PERFECT_DODGE_FRAMES = 14;
+/** ...and freezes the attacker this long (Bayonetta's Witch Time, in miniature): your opening. */
+export const EVADE_FREEZE = 22;
 
 /** Presses are remembered this long, so pressing slightly before you can act still counts. */
 export const INPUT_BUFFER_FRAMES = 6;
@@ -20,7 +24,7 @@ export const INPUT_BUFFER_FRAMES = 6;
  * heavy (Sakurai's term; every Smash hit does it). It lives in the sim, not the renderer,
  * so it is deterministic and identical for every player online.
  */
-export const HITSTOP = { hit: 8, kill: 24, clash: 7, perfect: 14 } as const;
+export const HITSTOP = { hit: 8, kill: 24, clash: 7, perfect: 22 } as const;
 
 /** Enemies on the same plane can't overlap closer than this. Allies pass through each other. */
 export const MIN_SEPARATION = 0.5;
@@ -43,8 +47,12 @@ export interface Ruleset {
    * needing both blades live on the exact same frames.
    */
   parryWindow: number;
+  /** Frames back on the fighting line after a dodge before you can act: a dodge read early can be punished. */
+  dodgeRecovery: number;
+  /** Dodging through a swing at the last moment freezes the attacker (EVADE_FREEZE) and skips the recovery. */
+  perfectDodge: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6 };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true };
 
 /** Frames an attacker is left open after being blocked by a guard. */
 export const BLOCKED_FRAMES = 22;

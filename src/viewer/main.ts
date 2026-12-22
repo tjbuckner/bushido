@@ -151,6 +151,14 @@ window.addEventListener('keydown', (e) => {
 
 const toLocal = (f: Fighter, p: Vec3): Vec3 => v3(-(p.z - f.pos.z) * f.facing, p.y - f.pos.y, (p.x - f.pos.x) * f.facing);
 
+// Dev: &move=mid.normal&frame=14 holds one frame of an attack (find clipping from any camera angle).
+const fq = new URLSearchParams(location.search);
+const freezeMove = slotsWeaponMove(fq.get('move'));
+const freeze = freezeMove ? { move: freezeMove, frame: Number(fq.get('frame') ?? 0) } : null;
+function slotsWeaponMove(id: string | null) {
+  return id ? KATANA.moves.find((m) => m.id.endsWith(id)) ?? null : null;
+}
+
 let time = 0;
 scene.onBeforeRenderObservable.add(() => {
   const dt = engine.getDeltaTime() / 1000;
@@ -161,7 +169,10 @@ scene.onBeforeRenderObservable.add(() => {
     if (s.sim) {
       const f = s.sim;
       f.stance = state.stance;
-      if (state.swing && i === state.index && !state.lineup) {
+      if (freeze && i === state.index) {
+        f.stance = freeze.move.stance;
+        f.state = { t: 'attack', move: freeze.move, frame: freeze.frame, startTick: 0, hasHit: false };
+      } else if (state.swing && i === state.index && !state.lineup) {
         state.swingFrame += dt * 60 * (state.slowmo ? 0.2 : 1);
         const m = state.swing;
         f.state = { t: 'attack', move: m, frame: Math.min(state.swingFrame, m.startup + m.active + m.recovery - 0.01), startTick: 0, hasHit: false };
@@ -217,3 +228,9 @@ for (const [k, set] of [['alpha', (v: number) => { camera.alpha = v; }], ['beta'
   if (v !== null) set(Number(v));
 }
 engine.runRenderLoop(() => scene.render());
+
+// Dev: &hide=torso,pelvis hides model parts by name (see what is behind them).
+const hide = (q.get('hide') ?? '').split(',').filter(Boolean);
+if (hide.length) scene.onBeforeRenderObservable.add(() => {
+  for (const m of scene.meshes) if (hide.some((h) => m.name.includes(h))) m.isVisible = false;
+});
