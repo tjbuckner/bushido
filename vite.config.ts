@@ -41,6 +41,7 @@ export default defineConfig({
         mockups: resolve(import.meta.dirname, 'mockups.html'),
         anims: resolve(import.meta.dirname, 'anims.html'),
         tools: resolve(import.meta.dirname, 'tools.html'),
+        frames: resolve(import.meta.dirname, 'frames.html'),
       },
     },
   },
