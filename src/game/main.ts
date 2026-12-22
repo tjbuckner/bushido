@@ -513,18 +513,22 @@ function drawStanceMarkers(m: Match | null): void {
     }
     const mine = !view || view.players.some((p) => p.index === i);
     const v = views[i];
-    if (!show || !v || f.state.t === 'dead' || (!mine && !hudOpts.foeStance && mode !== 'botbot')) { el.style.display = 'none'; return; }
+    if (!show || !v || f.state.t === 'dead') { el.style.display = 'none'; return; }
+    const ladder = mine || hudOpts.foeStance || mode === 'botbot';
     const c = playerColors()[i] ?? '#d8a24a';
     const changing = f.stanceT > 0 && f.stanceFrom !== f.stance;
     const blink = Math.floor(performance.now() / 70) % 2 === 0;
     const order = ['high', 'mid', 'low'] as const, k = { high: '上', mid: '中', low: '下' } as const;
     const arrow = changing ? (order.indexOf(f.stance) < order.indexOf(f.stanceFrom) ? '▲' : '▼') : '';
-    const html = order.map((s) => {
+    // Who's playing this fighter: small red name and a down chevron (online especially, after side swaps).
+    const who = m!.sides[f.team]?.name ?? '';
+    const tag = `<span style="font:11px/1 'Dela Gothic One',sans-serif;letter-spacing:.08em;color:#d0101a;text-shadow:0 1px 0 #000,0 0 4px #000;white-space:nowrap">${who.toUpperCase()}</span><span style="color:#d0101a;font-size:10px;line-height:.8;margin-bottom:3px;text-shadow:0 1px 0 #000">▼</span>`;
+    const html = tag + (!ladder ? '' : order.map((s) => {
       const on = s === f.stance;
       const bg = on ? (changing && !blink ? 'transparent' : c) : 'rgba(10,8,6,0.55)';
       const col = on ? (changing && !blink ? c : '#111') : '#8a8273';
       return `<i style="font-style:normal;width:22px;padding:3px 0;text-align:center;border-radius:3px;background:${bg};color:${col};${on ? `box-shadow:0 0 6px ${c}` : ''}">${k[s]}</i>`;
-    }).join('') + (f.crouching ? `<b style="color:${c};font-size:11px">伏</b>` : '') + (arrow ? `<b style="color:${c};font-size:10px;position:absolute;right:-13px;top:50%;transform:translateY(-50%)">${arrow}</b>` : '');
+    }).join('') + (f.crouching ? `<b style="color:${c};font-size:11px">伏</b>` : '') + (arrow ? `<b style="color:${c};font-size:10px;position:absolute;right:-13px;top:50%;transform:translateY(-50%)">${arrow}</b>` : ''));
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; el.style.position = 'fixed'; }
     const head = v.puppet.bones.head.getAbsolutePosition();
     const s = Vector3.Project(head.add(new Vector3(0, 0.3, 0)), Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(cv.clientWidth, cv.clientHeight));
