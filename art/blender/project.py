@@ -1,0 +1,173 @@
+"""
+Project a target turnaround's painting onto a built model's texture atlas, the way PS1 artists painted
+over projected reference. For every texel of the chosen parts: find its point on the posed model, ask
+each view (front / side / back, set up exactly as compare.py) whether it sees that point head-on and
+unoccluded, sample the target image there and blend the views by how squarely they face the surface.
+Texels no view can see keep their procedural paint. Run headless (scripts/models.ts runs it after a
+build when the character has a target):
+
+  blender --background --factory-startup --python art/blender/project.py -- <model> <refPrefix>
+
+Legs share one texture island per side, so they are projected from the left leg (the side view shows
+his left). The face takes the front view only. Sleeves keep their hand-painted crests: the arms' pose
+never lines up with the drawing well enough to project onto them.
+"""
+import os
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sheet  # noqa: E402
+
+model, ref_prefix = sys.argv[sys.argv.index('--') + 1:][:2]
+atlas_path = os.path.join(sheet.REPO, 'public', 'models', model + '.png')
+
+# Part -> views it takes paint from, and an optional UV window (u0, v0, u1, v1) to restrict it to.
+FACE = (0.0, 0.5, 0.5, 1.0)
+PARTS = {
+    'torso': (('front', 'side', 'back'), None),
+    'pelvis': (('front', 'side', 'back'), None),
+    'thighL': (('front', 'side', 'back'), None),
+    'shinL': (('front', 'side', 'back'), None),
+    'head': (('front',), FACE, 0.05),   # the face is a front projection already: take it all
+}
+MIN_FACING = 0.35
+EDGE = 3   # target pixels this close to the background are skipped (the blur mixes white into them)
+# Texture islands (paint units, see characters.py): texels inside one that no view could see (inner
+# legs, under the arms) are filled from their painted neighbours, never across islands.
+ISLANDS = [(64, 64, 64, 64), (64, 16, 48, 16), (64, 48, 64, 16), (64, 32, 32, 16), (96, 32, 32, 16), (64, 0, 48, 16)]
+
+
+def fill_unseen(rgb, procedural, done, rect, unit):
+    """Unseen texels keep the procedural cloth, tinted so its average matches the painted texels'."""
+    x, y, w, h = (round(v * unit) for v in rect)
+    sub, proc, ok = rgb[y:y + h, x:x + w], procedural[y:y + h, x:x + w], done[y:y + h, x:x + w]
+    if not ok.any() or ok.all():
+        return
+    tint = sub[ok].mean(axis=0) / np.maximum(proc[ok].mean(axis=0), 1e-3)
+    sub[~ok] = np.clip(proc[~ok] * tint, 0, 1)
+
+
+def box_blur(img, r=1):
+    """Average each pixel with its neighbours, so a texel samples an area of the painting, not one pixel."""
+    out = np.zeros_like(img)
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            out += np.roll(np.roll(img, dy, axis=0), dx, axis=1)
+    return out / (2 * r + 1) ** 2
+
+
+col, cam = sheet.setup(model)
+objs = {o.name.split('.')[0]: o for o in col.objects}
+tmp = os.path.join(sheet.REPO, 'logs', '_project_view.png')
+os.makedirs(os.path.dirname(tmp), exist_ok=True)
+
+views = {}
+for name in sheet.VIEWS:
+    ref_path = f'{ref_prefix}-{name}.png'
+    if not os.path.exists(ref_path):
+        continue
+    ours, mo = sheet.render(cam, name, tmp)
+    ref, mr = sheet.load_ref(ref_path)
+    to_ref, _ = sheet.alignment(mo, mr)
+    to_ref_head = sheet.head_alignment(ours, mo, ref, mr)
+    mirror = sheet.aim(cam, name)
+    toward = (cam.location - sheet.AIM).normalized()
+    fg = mr.copy()
+    for dy in range(-EDGE, EDGE + 1):
+        for dx in range(-EDGE, EDGE + 1):
+            fg &= np.roll(np.roll(mr, dy, axis=0), dx, axis=1)
+    views[name] = dict(inv=cam.matrix_world.inverted(), mirror=mirror, toward=toward, to_ref=to_ref, to_ref_head=to_ref_head,
+                       ref=box_blur(ref[:, :, :3]), ref_bg=~fg)
+if not views:
+    print('PROJECT skipped: no target views at', ref_prefix)
+    sys.exit(0)
+
+img = bpy.data.images.load(atlas_path, check_existing=False)
+S = img.size[0]
+atlas = sheet.pixels(img).copy()
+procedural = atlas[:, :, :3].copy()
+acc = np.zeros((S, S, 3), dtype=np.float64)
+wsum = np.zeros((S, S), dtype=np.float64)
+deps = bpy.context.evaluated_depsgraph_get()
+scene = bpy.context.scene
+k = sheet.RES[1] / sheet.ORTHO
+
+
+def sample(v, p, head=False):
+    q = v['inv'] @ p
+    x, y = sheet.RES[0] / 2 + q.x * k, sheet.RES[1] / 2 + q.y * k
+    if v['mirror']:
+        x = sheet.RES[0] - 1 - x
+    rx, ry = (v['to_ref_head'] if head else v['to_ref'])(x, y)
+    ix, iy = int(round(rx)), int(round(ry))
+    ref = v['ref']
+    if not (0 <= iy < ref.shape[0] and 0 <= ix < ref.shape[1]) or v['ref_bg'][iy, ix]:
+        return None
+    return ref[iy, ix]
+
+
+painted = 0
+for part, spec in PARTS.items():
+    allowed, window = spec[0], spec[1]
+    min_facing = spec[2] if len(spec) > 2 else MIN_FACING
+    o = objs.get(part)
+    if not o:
+        continue
+    me = o.data
+    uvl = me.uv_layers.active.data
+    M = o.matrix_world
+    R = M.to_3x3().normalized()
+    me.calc_loop_triangles()
+    for tri in me.loop_triangles:
+        uv = [Vector(uvl[li].uv) for li in tri.loops]
+        if window and not all(window[0] <= t.x <= window[2] and window[1] <= t.y <= window[3] for t in uv):
+            continue
+        a, b, c = (t * S for t in uv)
+        area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
+        if abs(area) < 0.5:          # degenerate (caps and plain-colour faces share one texel)
+            continue
+        P = [M @ me.vertices[vi].co for vi in tri.vertices]
+        n = (R @ tri.normal).normalized()
+        facing = {name: n.dot(v['toward']) for name, v in views.items() if name in allowed}
+        facing = {name: f for name, f in facing.items() if f > min_facing}
+        if not facing:
+            continue
+        x0, x1 = int(max(0, min(a.x, b.x, c.x) - 1)), int(min(S - 1, max(a.x, b.x, c.x) + 1))
+        y0, y1 = int(max(0, min(a.y, b.y, c.y) - 1)), int(min(S - 1, max(a.y, b.y, c.y) + 1))
+        for ty in range(y0, y1 + 1):
+            for tx in range(x0, x1 + 1):
+                px, py = tx + 0.5, ty + 0.5
+                w0 = ((b.x - px) * (c.y - py) - (c.x - px) * (b.y - py)) / area
+                w1 = ((c.x - px) * (a.y - py) - (a.x - px) * (c.y - py)) / area
+                w2 = 1 - w0 - w1
+                if min(w0, w1, w2) < -0.08:      # a little past the edge, so seams get paint too
+                    continue
+                p = P[0] * w0 + P[1] * w1 + P[2] * w2
+                for name, f in facing.items():
+                    v = views[name]
+                    hit = scene.ray_cast(deps, p + v['toward'] * 0.004 + n * 0.002, v['toward'], distance=20)[0]
+                    if hit:
+                        continue
+                    col_ = sample(v, p, head=part == 'head')
+                    if col_ is None:
+                        continue
+                    w = f * f
+                    acc[ty, tx] += col_ * w
+                    wsum[ty, tx] += w
+                    painted += 1
+
+done = wsum > 0
+atlas[done, :3] = (acc[done] / wsum[done, None]).astype(np.float32)
+rgb = atlas[:, :, :3]
+for rect in ISLANDS:
+    fill_unseen(rgb, procedural, done, rect, S / 128)
+atlas[:, :, :3] = rgb
+img.pixels[:] = atlas.ravel()
+img.filepath_raw = atlas_path
+img.file_format = 'PNG'
+img.save()
+print(f'PROJECT {model}: {int(done.sum())} texels from {painted} samples -> {atlas_path}')

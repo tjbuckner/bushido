@@ -36,6 +36,17 @@ def show(model='musashi-0', repo=r'C:\Users\teeja\Desktop\bushido', offset_x=0.0
             c.objects.unlink(o)
         col.objects.link(o)
     by = {o.name.split('.')[0]: o for o in objs}
+    # Use the atlas PNG beside the .glb, as the game does (project.py paints into that file).
+    png = os.path.join(repo, 'public', 'models', model + '.png')
+    if os.path.exists(png):
+        atlas = bpy.data.images.load(png, check_existing=False)
+        for o in objs:
+            for slot in o.material_slots:
+                if slot.material and slot.material.node_tree:
+                    for n in slot.material.node_tree.nodes:
+                        if n.type == 'TEX_IMAGE':
+                            n.image = atlas
+                            n.interpolation = 'Closest'
 
     def put(bone, origin, d=(0, 1, 0)):
         o = by.get(bone)

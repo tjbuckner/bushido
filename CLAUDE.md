@@ -68,6 +68,15 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   `?models=v1` on any page forces the primitive versions for comparison.
 - Viewer camera for inspection: `characters.html?c=musashi&ui=0&ps1=0&crt=0&alpha=0&beta=1.5&radius=0.85&ty=1.62`;
   `scripts/console.ts <url> <secs> <png>` screenshots any page and prints its console.
+- Target art: a PS1-style turnaround split into `reference/<id>/ps1-<costume>-front|side|back.png`
+  (`art/blender/split_turnaround.py`). `npm run compare` writes `logs/compare/<model>.png` (target | ours),
+  `-overlay.png` (red = only target, blue = only ours) and width profiles. Pose/cameras live in `sheet.py`.
+- `npm run models` then runs `project.py` for models listed in `scripts/models.ts` PROJECT: it projects
+  the target's painting onto the atlas (torso, pelvis, left leg, face; sleeves stay hand-painted) and
+  fills unseen texels with tinted procedural cloth. Each projected part needs its own UV island.
+  Without the (gitignored) reference files the procedural paint is kept, so commit the built PNG.
+- Live Blender (MCP): `exec(open('art/blender/live_preview.py').read()); show('musashi-0')` loads a built
+  model on a rest pose using the PNG the game loads.
 
 ## Sound
 - `src/render/audio.ts` plays cues from `public/sfx/*.mp3`, which is git-ignored: 効果音ラボ's licence

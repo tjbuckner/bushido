@@ -104,6 +104,7 @@ def paint_face(atlas, skin, brow, eye='#141110', mouth='#6a3a2a', stubble=None, 
 
 
 PATTERN_UV = (0.0, 0.0, 0.5, 0.5)   # bottom-left quarter of the atlas
+CUFF_UV = (112 / 128, 16 / 128, 1.0, 32 / 128)   # lower sleeve, own island so it can take projected paint
 
 
 def paint_motif(atlas, base, motif):
@@ -118,7 +119,7 @@ def paint_motif(atlas, base, motif):
             atlas.ellipse(x % 64, y - 1, 1.0, 1.0, shade(motif, 0.8))
 
 
-def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=None, short=False, sleeve_uv=None):
+def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=None, short=False, sleeve_uv=None, cuff_uv=None):
     up = Part('upperArm' + name_suffix)
     rz = (0.07, 0.10, 0.14, 0.15) if wide else (0.06, 0.06, 0.055, 0.05)
     sc = (1.0, 1.0, 1.0) if sleeve_uv else sleeve
@@ -128,7 +129,7 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
         # behind the arm) and a hem slanted lower at the back, never a straight-sided bell.
         # Narrow where it leaves the vest's shoulder, widening to the hem: a trapezoid, not a puff.
         up.loft([ring(-0.07, 0.02, 0.02, sc), ring(-0.05, 0.042, 0.046, sc), ring(-0.02, 0.05, 0.06, sc),
-                 ring(0.06, 0.07, 0.092, sc, cz=-0.008), ring(0.30, 0.09, 0.14, sc, cz=-0.03, drop=0.018)],
+                 ring(0.06, 0.072, 0.094, sc, cz=-0.008), ring(0.30, 0.1, 0.145, sc, cz=-0.03, drop=0.018)],
                 sides=8, uv_rect=sleeve_uv, uv_by_t=True)
     else:
         up.loft([ring(-0.07, 0.02, 0.02, sc), ring(-0.05, 0.06, 0.06, sc), ring(-0.01, 0.08, 0.085, sc),
@@ -136,9 +137,11 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
                 sides=10, uv_rect=sleeve_uv)
     fo = Part('foreArm' + name_suffix)
     if wide and short:   # three-quarter sleeve: ends a hand's width past the elbow, opening wide
-        fo.loft([ring(-0.02, 0.088, 0.14, sleeve, cz=-0.03, drop=0.018), ring(0.11, 0.092, 0.15, sleeve, cz=-0.038, drop=0.04),
-                 ring(0.122, 0.084, 0.138, shade(sleeve, 0.62), cz=-0.036, drop=0.045)], sides=8, cap_end=False)
-        fo.loft([ring(0.117, 0.068, 0.11, sleeve_inner, cz=-0.032, drop=0.04), ring(0.124, 0.034, 0.034, sleeve_inner)],
+        cc = (1.0, 1.0, 1.0) if cuff_uv else sleeve
+        fo.loft([ring(-0.02, 0.1, 0.145, cc, cz=-0.03, drop=0.018), ring(0.14, 0.106, 0.156, cc, cz=-0.038, drop=0.04),
+                 ring(0.152, 0.097, 0.144, shade(cc, 0.62), cz=-0.036, drop=0.045)], sides=8, cap_end=False,
+                uv_rect=cuff_uv, uv_by_t=bool(cuff_uv))
+        fo.loft([ring(0.147, 0.078, 0.115, sleeve_inner, cz=-0.032, drop=0.04), ring(0.154, 0.034, 0.034, sleeve_inner)],
                 sides=8, cap_start=False, cap_end=False)
     elif wide:   # the sleeve continues past the elbow and opens wide; the bare forearm comes out of it
         fo.loft([ring(-0.02, 0.085, 0.15, sleeve, cz=-0.03), ring(0.08, 0.08, 0.13, sleeve, cz=-0.02),
@@ -153,7 +156,7 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
     return [up, fo]
 
 
-def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', sole='#a8915f', strap='#3a2a20', wraps=None, cord='#d8d0bc', bare=False, uv_rect=None, wrap_uv=None):
+def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', sole='#a8915f', strap='#3a2a20', wraps=None, cord='#d8d0bc', bare=False, uv_rect=None, wrap_uv=None, shin_uv=None):
     def pleat(ri, k, s):
         base = s['color']
         return shade(base, 0.82) if pleats and k % 2 == 0 else base
@@ -167,7 +170,7 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
     else:      # hakama legs, pleated
         th = Part('thigh' + name_suffix)
         tc = (1.0, 1.0, 1.0) if uv_rect else cloth
-        th.loft([ring(-0.03, 0.13, 0.12, tc), ring(0.14, 0.152, 0.138, tc), ring(0.30, 0.176, 0.16, tc), ring(0.44, 0.19, 0.172, tc)],
+        th.loft([ring(-0.03, 0.125, 0.115, tc), ring(0.14, 0.142, 0.13, tc), ring(0.30, 0.16, 0.148, tc), ring(0.44, 0.168, 0.156, tc)],
                 sides=10, color_fn=pleat, uv_rect=uv_rect)
         sh = Part('shin' + name_suffix)
     if bare:
@@ -176,12 +179,12 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
         # Hakama ballooning over the knee and sagging into a rounded blouse, gathered tight a third of
         # the way down the shin; below it, slim wrapped gaiters to the ankle.
         tc = (1.0, 1.0, 1.0) if uv_rect else cloth
-        sh.loft([ring(-0.02, 0.194, 0.175, tc), ring(0.07, 0.2, 0.178, tc, cz=-0.006), ring(0.14, 0.188, 0.168, tc, cz=-0.01, drop=0.012),
-                 ring(0.18, 0.15, 0.14, tc, cz=-0.008, drop=0.018), ring(0.2, 0.095, 0.09, shade(tc, 0.72), drop=0.01),
-                 ring(0.21, 0.07, 0.068, shade(tc, 0.6))], sides=10, color_fn=pleat, cap_end=False, uv_rect=uv_rect)
+        sh.loft([ring(-0.02, 0.162, 0.15, tc), ring(0.035, 0.164, 0.152, tc, cz=-0.006), ring(0.075, 0.152, 0.143, tc, cz=-0.01, drop=0.012),
+                 ring(0.105, 0.128, 0.12, tc, cz=-0.008, drop=0.016), ring(0.125, 0.088, 0.084, shade(tc, 0.72), drop=0.008),
+                 ring(0.135, 0.068, 0.066, shade(tc, 0.6))], sides=10, color_fn=pleat, cap_end=False, uv_rect=shin_uv or uv_rect)
         wr = hexrgb(wraps)
         if wrap_uv:   # banded wrap painted in the atlas
-            secs = [ring(0.20 + 0.025 * i, 0.07 - 0.0024 * i, 0.068 - 0.0022 * i, (1.0, 1.0, 1.0)) for i in range(10)]
+            secs = [ring(0.125 + 0.026 * i, 0.068 - 0.0015 * i - (0.006 if i == 11 else 0), 0.066 - 0.0014 * i - (0.006 if i == 11 else 0), (1.0, 1.0, 1.0)) for i in range(12)]
         else:
             secs = [ring(0.20 + 0.025 * i, 0.06 - 0.0021 * i, 0.058 - 0.0019 * i, shade(wr, 0.85) if i % 3 == 1 else wr) for i in range(10)]
         sh.loft(secs, sides=8, uv_rect=wrap_uv, uv_by_t=bool(wrap_uv))
@@ -198,7 +201,7 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
              dict(t=0.22, rx=0.036, rz=0.022, cy=-0.046, color=hexrgb(tabi))], sides=8, axis='z')
     ft.box((0, -0.064, 0.085), (0.125, 0.034, 0.3), hexrgb(sole))                        # zori sole
     for z in (0.03, 0.13):
-        ft.box((0, -0.026, z), (0.112, 0.02, 0.028), hexrgb(strap))                       # thongs
+        ft.box((0, -0.024, z), (0.116, 0.026, 0.04), hexrgb(strap))                       # thongs
     return [th, sh, ft]
 
 
@@ -250,9 +253,9 @@ MUSASHI_COSTUMES = {
     # Samurai II duelist: cream kimono with brown round crests on the sleeves, a brown sleeveless vest with a
     # white yoke dotted in brown and ochre lapels, ochre sash, striped hakama waistband over a blue hakama
     # tucked into gaiters, white headband, neat topknot.
-    0: dict(name='Duelist', style='hakama', kimono='#ddd3bd', crest='#5a3a26', hakama='#354b7d', obi='#b08a4a',
+    0: dict(name='Duelist', style='hakama', kimono='#dccdae', crest='#5a3a26', hakama='#354b7d', obi='#b08a4a',
             collar='#f0e8d4', hair='#15110e', band='#ece7da', wraps='#354b7d', tabi='#2a2a33', vest='#6b3f22', yoke='#efe8d8',
-            lapel='#c8952e', cord='#3a2a24', neat=True, skin='#c08a52', head_scale=0.86),
+            lapel='#c8952e', cord='#3a2a24', neat=True, skin='#c08a52', head_scale=0.86, painted=True),
     # Bodyguard (Yojimbo / Sanjuro): faded grey kimono to below the knee, no hakama, bare shins, scruffy.
     1: dict(name='The Bodyguard', style='robe', kimono='#6f7178', crest='#d8d2c2', hakama='#6f7178', obi='#3a3833',
             collar='#2e2d2b', hair='#141210'),
@@ -319,7 +322,7 @@ def musashi(atlas, c):
         W = (1.0, 1.0, 1.0)
         # Hangs below the sash; the hem is cut lower at the back (drop).
         t.loft([ring(V_LO, 0.208, 0.162, W, drop=0.06), ring(0.0, 0.2, 0.155, W), ring(0.12, 0.196, 0.152, W),
-                ring(0.30, 0.232, 0.156, W), ring(0.40, 0.262, 0.152, W), ring(0.46, 0.266, 0.145, W), ring(0.51, 0.262, 0.135, W), ring(V_HI, 0.1, 0.085, W, cz=-0.01)],
+                ring(0.30, 0.232, 0.156, W), ring(0.40, 0.272, 0.152, W), ring(0.46, 0.285, 0.145, W), ring(0.525, 0.275, 0.13, W), ring(V_HI, 0.1, 0.085, W, cz=-0.01)],
                 sides=12, cap_start=False, cap_end=False, uv_rect=(0.5, 0.5, 1.0, 1.0), uv_by_t=True)
         # Vest collar: an ochre band standing round the back of the neck, sinking into the lapels at the front.
         t.loft([ring(0.515, 0.088, 0.082, lapel, cz=-0.012, drop=0.035), ring(0.555, 0.074, 0.07, lapel, cz=-0.014, drop=0.035)],
@@ -340,10 +343,11 @@ def musashi(atlas, c):
         SASH = (64 / 128, 16 / 128, 112 / 128, 32 / 128)
         t.loft([ring(-0.05, 0.205, 0.16, W), ring(-0.036, 0.218, 0.172, W), ring(0.15, 0.214, 0.17, W), ring(0.164, 0.2, 0.156, W)],
                sides=12, cap_start=False, cap_end=False, uv_rect=SASH, uv_by_t=True)
-        t.box((-0.045, 0.05, 0.178), (0.12, 0.095, 0.05), sash_g, rot=(0, 0, 0.2))                               # knot
-        t.box((-0.045, 0.05, 0.2), (0.04, 0.1, 0.012), sash_b, rot=(0, 0, 0.2))                              # band over it
-        t.tube([(-0.06, 0.03, 0.19), (-0.075, -0.06, 0.196), (-0.085, -0.15, 0.19)], [0.028, 0.026, 0.024], sash_g, sides=4, flat=0.35)
-        t.tube([(-0.025, 0.03, 0.194), (-0.012, -0.05, 0.2), (-0.002, -0.12, 0.194)], [0.026, 0.024, 0.022], sash_b, sides=4, flat=0.35)
+        if not c.get('painted'):   # with projected paint the knot is in the texture; geometry would double it
+            t.box((-0.045, 0.05, 0.178), (0.12, 0.095, 0.05), sash_g, rot=(0, 0, 0.2))                               # knot
+            t.box((-0.045, 0.05, 0.2), (0.04, 0.1, 0.012), sash_b, rot=(0, 0, 0.2))                              # band over it
+            t.tube([(-0.06, 0.03, 0.19), (-0.075, -0.06, 0.196), (-0.085, -0.15, 0.19)], [0.028, 0.026, 0.024], sash_g, sides=4, flat=0.35)
+            t.tube([(-0.025, 0.03, 0.194), (-0.012, -0.05, 0.2), (-0.002, -0.12, 0.194)], [0.026, 0.024, 0.022], sash_b, sides=4, flat=0.35)
     if 'crest' in c and 'vest' not in c:
         crest = hexrgb(c['crest'])
         spots = ((0.11, 0.36, 1), (-0.11, 0.36, 1), (0.0, 0.38, -1), (0.12, 0.22, 1), (-0.13, 0.22, 1))
@@ -373,18 +377,23 @@ def musashi(atlas, c):
         SY = lambda tt: 64 * (0.30 - tt) / 0.37
         for f in (0.1, 0.4, 0.6, 0.9):
             for tt in (0.07, 0.215):
-                x, y, rx, ry = 64 * f, SY(tt), 3.3, 6.6
+                x, y, rx, ry = 64 * f, SY(tt), 4.1, 8.2
                 atlas.ellipse(x, y, rx, ry, cr)
                 atlas.ellipse(x, y, rx * 0.76, ry * 0.76, kimono)
                 for (dx, dy) in ((0, 0.4), (-0.35, -0.2), (0.35, -0.2)):
                     atlas.ellipse(x + dx * rx, y + dy * ry, rx * 0.27, ry * 0.27, cr)
-    gaiter_uv = None
+    gaiter_uv = thigh_uv = shin_uv = None
     if 'vest' in c:
         atlas.mottle(0, 0, 64, 64, 0.07, seed=3)
+        atlas.fill(112, 16, 16, 16, kimono)                  # cuff island (CUFF_UV)
+        atlas.mottle(112, 16, 16, 16, 0.07, seed=4)
         # Hakama cloth (bottom-right, x 64-128 y 32-64): mottled blue; pleat shading comes from vertex colours.
         atlas.fill(64, 32, 64, 32, hakama)
         atlas.mottle(64, 32, 64, 32, 0.13, seed=11)
-        pattern = (64 / 128, 32 / 128, 1.0, 64 / 128)
+        # Separate islands so each piece can take its own projected paint (see project.py):
+        # pelvis x 64-128 y 48-64, thigh x 64-96 y 32-48, shin x 96-128 y 32-48 (both legs share theirs).
+        pattern = (64 / 128, 48 / 128, 1.0, 64 / 128)
+        thigh_uv, shin_uv = (64 / 128, 32 / 128, 96 / 128, 48 / 128), (96 / 128, 32 / 128, 1.0, 48 / 128)
         # Gaiters (x 64-112 y 0-16): cloth strips wound diagonally, light and dark bands.
         wr = hexrgb(c.get('wraps', c['hakama']))
         for i in range(96):
@@ -443,8 +452,8 @@ def musashi(atlas, c):
         h.cone((bx * 0.9, by, bz * 0.9), tip, rnd.uniform(0.035, 0.05), shade(hair, rnd.uniform(0.85, 1.1)), sides=4,
                tip_color=shade(hair, 1.35))
     # The topknot: a thick bound tuft rising from the crown and falling back, tied with a pale cord.
-    h.tube([(0, 0.15, -0.055), (0, 0.182, -0.09), (0, 0.192, -0.125), (0, 0.176, -0.16)], [0.04, 0.034, 0.028, 0.016], hair, sides=6)
-    h.tube([(0, 0.158, -0.052), (0, 0.172, -0.06)], 0.046, hexrgb('#cfc4a8'), sides=6)          # cord binding
+    h.tube([(0, 0.14, -0.03), (0, 0.19, -0.04), (0, 0.218, -0.055), (0, 0.226, -0.078)], [0.036, 0.035, 0.031, 0.02], hair, sides=6)
+    h.tube([(0, 0.15, -0.032), (0, 0.164, -0.035)], 0.04, hexrgb('#cfc4a8'), sides=6)          # cord binding
     # A few loose strands over the forehead and temples.
     for (x, y, z, dx, dy) in ((0.075, 0.07, 0.06, 0.015, -0.06), (-0.078, 0.068, 0.058, -0.015, -0.055)):   # at the temples, off the face
         h.cone((x, y, z), (x + dx, y + dy, z + 0.012), 0.012, shade(hair, 1.2), sides=3)
@@ -461,10 +470,11 @@ def musashi(atlas, c):
     parts.append(h)
 
     for s in ('L', 'R'):
-        arm = arm_parts(s, kimono, shade(kimono, 0.45), skin, short='vest' in c, sleeve_uv=PATTERN_UV if 'vest' in c else None)
+        arm = arm_parts(s, kimono, shade(kimono, 0.45), skin, short='vest' in c, sleeve_uv=PATTERN_UV if 'vest' in c else None,
+                         cuff_uv=CUFF_UV if 'vest' in c else None)
         parts += arm
         if style == 'hakama':
-            parts += leg_parts(s, hakama, shade(hakama, 0.6), wraps=c.get('wraps'), tabi=c.get('tabi', c.get('wraps', '#ddd8cb')), sole='#b8893e', strap='#a87a34', uv_rect=pattern, wrap_uv=gaiter_uv)
+            parts += leg_parts(s, hakama, shade(hakama, 0.6), wraps=c.get('wraps'), tabi=c.get('tabi', c.get('wraps', '#ddd8cb')), sole='#b8893e', strap='#a87a34', uv_rect=thigh_uv or pattern, shin_uv=shin_uv, wrap_uv=gaiter_uv)
         else:
             parts += leg_parts(s, skin, skin, bare=True, sole='#c2a66a', strap='#8a6a3a')
 

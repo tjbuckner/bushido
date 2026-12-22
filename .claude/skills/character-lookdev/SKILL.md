@@ -28,6 +28,17 @@ colours. One costume per character for now; player 2 in a mirror match gets a ti
 4. Compare honestly against the references and list the biggest remaining gaps. Repeat.
 5. Before committing: `npm run check`. Commit models (`public/models/*`) with the builder change.
 
+## With a target turnaround (the preferred route)
+When the character has a PS1-style front/side/back sheet (`reference/<id>/ps1-*`):
+1. `npm run compare` and read `logs/compare/<model>-overlay.png`: fit the silhouette first (loft radii,
+   lengths) until red/blue slivers are small in all three views. Height mismatches usually come from where
+   a garment ends (e.g. the hakama gather), not the skeleton.
+2. Add the model to PROJECT in `scripts/models.ts`; `npm run models` projects the painting. Give every
+   projected part its own UV island (shared islands get scribbled over), and keep hand-painted textures
+   where the pose can't line up (sleeves). The face is aligned separately (`sheet.head_alignment`).
+3. Geometry that duplicates painted detail (e.g. a sash knot) goes behind the costume's `painted` flag.
+4. Check in-game with `npm run lookdev`: baked lighting in the painting can darken it a second time.
+
 ## Gotchas (already solved; don't re-debug)
 - Axes are verified: `lib.to_blender`. If in doubt: `build.py -- axes` + `characters.html?axestest=1`.
 - `src/render/models.ts` must keep `hasVertexAlpha = false` (else parts render see-through / inside-out),
