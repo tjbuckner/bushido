@@ -179,7 +179,7 @@ export class Hud {
       big = c > 0 ? String(c) : m.structure === 'tug' ? 'TUG OF WAR' : `ROUND ${m.round}`;
       if (c === 0) small = '礼  —  bow';
     } else if (m.phase === 'fight' && m.phaseTick < 45 && (m.structure === 'duel' || m.round <= 1)) big = '始め!  BEGIN';
-    else if (m.phase === 'outcome' && m.timeScale === 1) { big = m.lastResult.startsWith('DOUBLE') ? 'DOUBLE KILL' : 'CUT DOWN'; small = m.lastResult; }   // after the kill cam's callout
+    else if (m.phase === 'outcome' && m.timeScale === 1 && m.phaseTick < 150) { big = m.lastResult.startsWith('DOUBLE') ? 'DOUBLE KILL' : 'CUT DOWN'; small = m.lastResult; }   // after the kill cam's callout
     else if (m.phase === 'over') {
       const w = m.sides[m.matchWinner] ?? (m.sides[0].wins > m.sides[1].wins ? m.sides[0] : m.sides[1]);
       big = `${w.name} WINS`; small = 'attack: rematch · Esc: menu';

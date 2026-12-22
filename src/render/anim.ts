@@ -53,13 +53,17 @@ export function victoryPose(weapon: WeaponLook, t: number): Pose {
   const base = guardPose(weapon, 'mid');
   const g = weapon.guard.mid;
   if (weapon.id === 'katana') {
+    // Toward the scabbard mouth (koiguchi) at the left hip, from in front of the right hip.
+    const toKoiguchi = v3(-0.58, -0.2, -0.78);
     return playKeys([
       { t: 0.0, hand: g.hand, dir: g.dir },
-      { t: 0.35, hand: v3(0.1, 1.45, 0.3), dir: v3(0.2, 0.6, 0.6) },                 // raise
-      { t: 0.55, hand: v3(0.36, 1.0, 0.28), dir: v3(0.55, -0.7, 0.45), handL: v3(-0.2, 1.0, 0.1) }, // flick down
-      { t: 1.05, hand: v3(0.36, 1.0, 0.28), dir: v3(0.55, -0.7, 0.45), handL: v3(-0.2, 1.0, 0.1) }, // hold
-      { t: 1.45, hand: v3(-0.06, 1.08, 0.62), dir: v3(0.1, -0.3, -1), handL: v3(-0.2, 0.98, 0.16) }, // tip to the scabbard
-      { t: 2.2, hand: v3(-0.12, 1.0, 0.3), dir: v3(0.1, -0.3, -1), handL: v3(-0.22, 0.97, 0.14), hips: 0.93 }, // slide home
+      { t: 0.4, hand: v3(0.22, 1.5, 0.32), dir: v3(0.3, 0.75, 0.5) },                                   // raise for the chiburi
+      { t: 0.58, hand: v3(0.4, 1.0, 0.3), dir: v3(0.6, -0.7, 0.4) },                                     // snap: flick the blood off
+      { t: 1.3, hand: v3(0.4, 1.0, 0.3), dir: v3(0.6, -0.7, 0.4), handL: v3(-0.2, 0.98, 0.12) },        // zanshin; left hand takes the scabbard
+      { t: 1.85, hand: v3(0.14, 1.1, 0.56), dir: toKoiguchi, handL: v3(-0.2, 0.98, 0.13) },              // blade across the body, tip at the mouth
+      { t: 2.15, hand: v3(0.1, 1.08, 0.58), dir: toKoiguchi, handL: v3(-0.2, 0.98, 0.13) },              // a beat: the tip finds the mouth
+      { t: 3.05, hand: v3(-0.1, 1.0, 0.3), dir: toKoiguchi, handL: v3(-0.21, 0.97, 0.13), hips: 0.93 },  // slow slide home
+      { t: 3.5, hand: v3(-0.1, 0.99, 0.28), dir: toKoiguchi, handL: v3(-0.21, 0.97, 0.13), hips: 0.94 }, // hand rests on the hilt
     ], base, t);
   }
   return playKeys([

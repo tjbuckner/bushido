@@ -822,7 +822,7 @@ engine.runRenderLoop(() => {
       const won = m.structure === 'tug' ? m.phase === 'over' && m.matchWinner === i
         : m.phase !== 'fight' && m.phase !== 'intro' && m.log.length > 0 && m.log[m.log.length - 1]!.winner === i && f.state.t !== 'dead';
       if (won && m.timeScale === 1) {
-        if (v.winT < 1.45 && v.winT + dt >= 1.45 && p.look.weapon.id === 'katana') play('sheathe', { volume: 0.8 });   // noto
+        if (v.winT < 2.15 && v.winT + dt >= 2.15 && p.look.weapon.id === 'katana') play('sheathe', { volume: 0.8 });   // noto: the slide begins
         v.winT += dt;
         p.setJoints(solvePose(victoryPose(p.look.weapon, v.winT), p.look.weapon.offHand));
       } else {
@@ -904,13 +904,21 @@ engine.runRenderLoop(() => {
     let z = -Math.max(3.8, dist * 0.85 + 2.8), y = 1.3 + dist * 0.04;
     const victim = fs.find((f) => f.state.t === 'dead');
     let lookY = 1.0;
-    if (m.phase === 'outcome' && killShot && m.timeScale < 1) {
+    // Victory: a three-quarter shot from the winner's front side at hip height, pushing in slowly,
+    // framed on the sword going home.
+    const last = m.log[m.log.length - 1];
+    const champ = m.phase === 'outcome' && m.timeScale === 1 && last && last.winner >= 0 ? fs[last.winner] : undefined;
+    let offX = 0;
+    if (champ && champ.state.t !== 'dead' && m.structure === 'duel') {
+      const push = Math.min(1, m.phaseTick / 200);
+      midX = champ.pos.x; offX = champ.facing * (1.15 - 0.25 * push); z = -2.6 + 0.4 * push; y = 1.3; lookY = 1.12;
+    } else if (m.phase === 'outcome' && killShot && m.timeScale < 1) {
       // Kill cam: close in on the wound itself.
       midX = killShot.at.x; z = killShot.at.z - 2.3; y = killShot.at.y + 0.1; lookY = killShot.at.y;
     } else if (m.phase === 'outcome' && victim && m.timeScale < 1) { midX = victim.pos.x; z = -2.9; y = 1.15; }
     camLookY += (lookY - camLookY) * (1 - Math.exp(-dt * 5));
     const k = 1 - Math.exp(-dt * 5);
-    camPos.x += (midX - camPos.x) * k; camPos.y += (y - camPos.y) * k; camPos.z += (z - camPos.z) * k;
+    camPos.x += (midX + offX - camPos.x) * k; camPos.y += (y - camPos.y) * k; camPos.z += (z - camPos.z) * k;
     camTarget.x += (midX - camTarget.x) * k;
   }
   if (punch > 0.001) {                // push the camera a little toward what it looks at

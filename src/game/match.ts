@@ -34,7 +34,7 @@ export const INTRO = { bow: 80, count: 30 } as const;
 export const INTRO_TICKS = INTRO.bow + 3 * INTRO.count;
 /** The count showing at an intro tick: 3, 2, 1, or 0 while still bowing. */
 export const countdownAt = (tick: number): number => (tick < INTRO.bow ? 0 : 3 - Math.floor((tick - INTRO.bow) / INTRO.count));
-export const OUTCOME_TICKS = 250;   // slow motion, then long enough for the winner's victory emote (chiburi + noto) to finish
+export const OUTCOME_TICKS = 300;   // slow motion, then long enough for the winner's victory emote (chiburi + noto) to finish
 const SLOWMO_TICKS = 80;          // first part of the outcome plays in slow motion
 
 /**
