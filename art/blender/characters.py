@@ -50,7 +50,8 @@ def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False):
         ring(-0.100, 0.066 * jaw, 0.076, skin, cz=0.024, bulge=0.006),   # lower lip
         ring(-0.085, 0.074 * jaw, 0.082, skin, cz=0.018),                # jaw
         ring(-0.060, 0.080, 0.088, skin, cz=0.013, bulge=0.01),          # upper lip
-        ring(-0.040, 0.086, 0.095, skin, cz=0.008),                      # cheeks
+        ring(-0.040, 0.086, 0.095, skin, cz=0.008),                      # cheeks / nose base
+        ring(-0.024, 0.089, 0.097, skin, cz=0.006),                      # nose tip level
         ring(0.010, 0.092, 0.098, skin),                                 # eyes, set back
         ring(0.030, 0.094, 0.1, skin, cz=-0.001, bulge=0.011),           # brow ridge, just under the headband
         ring(0.065, 0.093, 0.1, skin, cz=-0.006),                        # forehead / temples
@@ -59,6 +60,22 @@ def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False):
         ring(0.132, 0.015, 0.020, skin, cz=-0.012),
     ]
     rings = p.loft(secs, sides=12, cap_start=True, cap_end=True)
+    # The nose is sculpted out of the face (a ridge on the front column of the loft), not a separate
+    # cone: that way the face texture runs over it and there's no odd triangle on the face.
+    def nose(gy):
+        prof = [(-0.062, 0.0), (-0.044, 0.010), (-0.026, 0.021), (-0.004, 0.012), (0.012, 0.004), (0.03, 0.0)]
+        for (y0, d0), (y1, d1) in zip(prof, prof[1:]):
+            if y0 <= gy <= y1:
+                return d0 + (d1 - d0) * (gy - y0) / (y1 - y0)
+        return 0.0
+    for v in p.bm.verts:
+        gx, gy, gz = -v.co.x, v.co.z, -v.co.y          # Blender -> game
+        if gz > 0.05:
+            w = max(0.0, 1.0 - abs(gx) / 0.045)
+            v.co.y -= w * nose(gy)                       # forward in game = -y in Blender
+            # Shallow eye sockets either side of the bridge, under the brow ridge.
+            if 0.0 < gy < 0.02 and 0.02 < abs(gx) < 0.06:
+                v.co.y += 0.004
     # Faces pointing forward get face-texture UVs and a white vertex colour (the texture has the skin).
     if face_on_front:
         for f in p.bm.faces:
@@ -79,7 +96,6 @@ def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False):
                     v = loop.vert.co
                     loop[p.uv].uv = lib.face_uv(-v.x, v.z)
                     loop[p.col] = (1, 1, 1, 1)
-    p.cone((0, 0.02, 0.097), (0, -0.03, 0.117), 0.02, skin, sides=4)                      # straight nose, not a beak
     for sx in (-1, 1):
         p.box((sx * 0.092, -0.012, -0.026), (0.018, 0.048, 0.03), shade(skin, 0.9))       # ears, behind the jaw line
     return rings

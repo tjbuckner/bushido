@@ -136,6 +136,7 @@ ShaderStore.ShadersStore['ps1DitherFragmentShader'] = `
     float red = look.y * smoothstep(0.22, 0.38, c.r - max(c.g, c.b)) * (1.0 - smoothstep(0.07, 0.16, abs(c.g - c.b)));   // deep red, not orange/skin
     vec3 g = mix(vec3(l), c, look.w);
     g = mix(g, vec3(l), look.x * (1.0 - red));
+    g = pow(max(g, 0.0), vec3(1.0 - 0.2 * look.x));   // B&W: lift the mid-tones (skin) before the contrast
     c = clamp((g - 0.5) * look.z + 0.5, 0.0, 1.0);
     float d = bayer4(vUV * screenSize) - 0.5;
     c = floor(c * levels + d + 0.5) / levels;

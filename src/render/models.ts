@@ -57,7 +57,10 @@ export function loadModel(scene: Scene, url: string): Promise<ModelTemplate> {
       mat.diffuseTexture = new Texture(url.replace(/\.glb$/, '.png'), scene, true, false, Texture.NEAREST_SAMPLINGMODE);
       // Vertex colours come as RGBA; without this Babylon treats the mesh as transparent (no depth
       // writes), and you see the inside of the body through itself.
-      for (const m of parts.values()) { m.material?.dispose(); m.material = mat; m.useVertexColors = true; m.hasVertexAlpha = false; }
+      // The head gets its own, brighter fill: faces must read at every angle and in the B&W look.
+      const headMat = mat.clone(`${mat.name}-head`);
+      headMat.emissiveColor = new Color3(LIGHT.face, LIGHT.face, LIGHT.face);
+      for (const [name, m] of parts) { m.material?.dispose(); m.material = name === 'head' ? headMat : mat; m.useVertexColors = true; m.hasVertexAlpha = false; }
       return { parts, material: mat };
     })();
     cache.set(url, p);
