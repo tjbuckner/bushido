@@ -51,8 +51,21 @@ export interface Ruleset {
   dodgeRecovery: number;
   /** Dodging through a swing at the last moment freezes the attacker (EVADE_FREEZE) and skips the recovery. */
   perfectDodge: boolean;
+  /** DOA-style catch button: catch a cut at your stance's height (late = lethal riposte), and a shove
+   *  (catch + forward) that beats a catch. Cut > shove > catch > cut. */
+  catches: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true };
+
+/**
+ * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short
+ * startup; if a cut of the same height arrives within the first CATCH.critical live frames (you
+ * reacted late, right before impact) it's a lethal riposte, otherwise a deflect that staggers the
+ * attacker. A whiffed or wrong-height catch leaves you in recovery. The shove (catch + forward)
+ * knocks down anyone idle, catching or recovering within reach, but loses to a cut already coming.
+ */
+export const CATCH = { startup: 2, active: 8, recovery: 20, critical: 3, deflectStagger: 30 } as const;
+export const SHOVE = { startup: 7, active: 3, recovery: 22, reach: 0.95, push: 0.7, knockdown: 36 } as const;
 
 /** Frames an attacker is left open after being blocked by a guard. */
 export const BLOCKED_FRAMES = 22;

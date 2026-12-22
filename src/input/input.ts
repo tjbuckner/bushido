@@ -2,25 +2,25 @@ import type { Intent } from '../sim/types';
 
 export interface KeyMap {
   left: string; right: string; up: string; down: string;
-  normal: string; reverse: string; jump: string; dodge: string;
+  normal: string; reverse: string; jump: string; dodge: string; catch: string;
 }
 
 /** Solo / online keyboard layout. Left hand moves and changes stance, right hand fights. */
 export const P1_KEYS: KeyMap = {
   left: 'KeyA', right: 'KeyD', up: 'KeyW', down: 'KeyS',
-  normal: 'KeyJ', reverse: 'KeyK', jump: 'Space', dodge: 'KeyL',
+  normal: 'KeyJ', reverse: 'KeyK', jump: 'Space', dodge: 'KeyL', catch: 'KeyI',
 };
 /** Second player on the same keyboard (local only). No numpad needed, for laptops and the Deck. */
 export const P2_KEYS: KeyMap = {
   left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown',
-  normal: 'Comma', reverse: 'Period', jump: 'Slash', dodge: 'ShiftRight',
+  normal: 'Comma', reverse: 'Period', jump: 'Slash', dodge: 'ShiftRight', catch: 'Semicolon',
 };
 
 const DEADZONE = 0.25;
 
 // "standard" Gamepad mapping: 0 = bottom face (Cross/A), 1 = right (Circle/B),
 // 2 = left (Square/X), 3 = top (Triangle/Y), 4/5 = L1/R1, 12..15 = d-pad.
-const PAD = { jump: 0, dodge: 1, normal: 2, reverse: 3, dodgeAlt: 5, up: 12, down: 13, left: 14, right: 15 };
+const PAD = { jump: 0, dodge: 1, normal: 2, reverse: 3, catch: 4, dodgeAlt: 5, up: 12, down: 13, left: 14, right: 15 };
 
 export class InputManager {
   private down = new Set<string>();
@@ -46,6 +46,7 @@ export class InputManager {
     let attackReverse = k(keys.reverse);
     let jump = k(keys.jump);
     let dodge = k(keys.dodge);
+    let catchB = k(keys.catch);
 
     const pad = padIndex !== null ? navigator.getGamepads()[padIndex] : null;
     if (pad) {
@@ -62,8 +63,9 @@ export class InputManager {
       attackReverse ||= b(PAD.reverse);
       jump ||= b(PAD.jump);
       dodge ||= b(PAD.dodge) || b(PAD.dodgeAlt);
+      catchB ||= b(PAD.catch);
     }
-    return { moveX, moveY, attackNormal, attackReverse, jump, dodge };
+    return { moveX, moveY, attackNormal, attackReverse, jump, dodge, catch: catchB };
   }
 
   endTick(): void { this.tapped.clear(); }

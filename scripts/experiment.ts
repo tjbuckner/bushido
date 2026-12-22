@@ -20,7 +20,7 @@ const VARIANTS: Record<string, Ruleset> = {
   'dodge recovery only':           { ...DEFAULT_RULES, perfectDodge: false },
   'current default':               DEFAULT_RULES,
   'current + parry window 10':     { ...DEFAULT_RULES, parryWindow: 10 },
-  'current + recovery 16':         { ...DEFAULT_RULES, dodgeRecovery: 16 },
+  'no catch / shove':              { ...DEFAULT_RULES, catches: false },
 };
 const MATCHUPS: [number, number][] = [[5, 5], [8, 8], [9, 5], [7, 3]];
 
@@ -72,7 +72,7 @@ for (const variant of Object.keys(VARIANTS)) {
   console.log(`  round length     avg ${avg(secs).toFixed(1)}s  median ${median(secs).toFixed(1)}s`);
   console.log(`  killing cut      head ${pct(kz('head'), decided.length)}  torso ${pct(kz('torso'), decided.length)}`);
   console.log(`  arm cuts/round   ${avg(armHits).toFixed(2)}   rounds with a disarm ${pct(rs.filter((r) => r.disarms > 0).length, rs.length)}`);
-  console.log(`  clashes/round    ${avg(rs.map((r) => r.clashes)).toFixed(2)}  perfect defenses ${avg(rs.map((r) => r.perfects)).toFixed(2)}  guard blocks ${avg(rs.map((r) => r.blocks)).toFixed(2)}  perfect dodges ${avg(rs.map((r) => r.evades)).toFixed(2)}`);
+  console.log(`  clashes/round    ${avg(rs.map((r) => r.clashes)).toFixed(2)}  perfect defenses ${avg(rs.map((r) => r.perfects)).toFixed(2)}  guard blocks ${avg(rs.map((r) => r.blocks)).toFixed(2)}  perfect dodges ${avg(rs.map((r) => r.evades)).toFixed(2)}  catches ${avg(rs.map((r) => r.catches)).toFixed(2)}  shoves ${avg(rs.map((r) => r.shoves)).toFixed(2)}`);
   console.log(`  double kills ${pct(rs.filter((r) => r.how === 'trade').length, rs.length)}   timeouts ${pct(rs.filter((r) => r.how === 'timeout').length, rs.length)}`);
   console.log(`  skill shows?     L9 beats L5 ${skill(9, 5)}   L7 beats L3 ${skill(7, 3)}\n`);
 }

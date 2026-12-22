@@ -62,6 +62,7 @@ export class Effects {
     }
   }
 
+  private dustMat: StandardMaterial | null = null;
   private glints: { mesh: Mesh; follow: () => Vector3; t: number }[] = [];
 
   /** A four-point star that follows a point (the sword tip) for a moment: an attack's tell. */
@@ -77,6 +78,17 @@ export class Effects {
     a.billboardMode = 7;                       // always face the camera
     a.position.copyFrom(follow());
     this.glints.push({ mesh: a, follow, t: 0 });
+  }
+
+  /** A puff of dust at the feet (knockdowns): grey sparks that drift up and fade. */
+  dust(at: Vector3): void {
+    for (let i = 0; i < 16; i++) {
+      const m = MeshBuilder.CreateBox('dust', { size: 0.04 + Math.random() * 0.04 }, this.scene);
+      m.material = this.dustMat ??= flat(this.scene, '#8f8576');
+      m.position.copyFrom(at);
+      const vel = new Vector3((Math.random() - 0.5) * 2.2, 0.3 + Math.random() * 0.8, (Math.random() - 0.5) * 1.2);
+      this.live.push({ mesh: m, vel, life: 0.35 + Math.random() * 0.3, kind: 'spark', landed: false });
+    }
   }
 
   update(dt: number): void {

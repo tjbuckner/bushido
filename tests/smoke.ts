@@ -1,4 +1,5 @@
 import { KATANA } from '../src/sim/data/katana';
+import { CATCH } from '../src/sim/rules';
 import { createDuel, createWorld, stepWorld } from '../src/sim/world';
 import type { World } from '../src/sim/world';
 import { NO_INTENT } from '../src/sim/types';
@@ -112,6 +113,52 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
   }
   check('dodge steps out of the plane and returns', maxZ > 0.5 && d.fighters[0]!.pos.z === 0 && d.fighters[0]!.state.t === 'idle');
   check('a dodge ends with a short recovery on the line', recovering);
+
+  // Catch / shove triangle (cut > shove > catch > cut).
+  {
+    const cut = KATANA.moves.find((m) => m.stance === 'mid' && m.kind === 'normal')!;
+    // Fighter 0 cuts; fighter 1 presses catch `catchAt` ticks later, holding stance `st`.
+    const duel = (catchAt: number, st: 'mid' | 'high') => {
+      const w = createDuel(KATANA, KATANA, 1.3);
+      w.fighters[1]!.stance = st;
+      const ev: string[] = [];
+      for (let t = 0; t < 70; t++) {
+        stepWorld(w, [t === 0 ? { ...NO_INTENT, attackNormal: true } : NO_INTENT, t === catchAt ? { ...NO_INTENT, catch: true } : NO_INTENT]);
+        for (const e of w.events) ev.push(e.type === 'catch' ? (e.critical ? 'critical' : 'deflect') : e.type);
+      }
+      return { w, ev };
+    };
+    // Find when the cut would land, then catch just before it (critical) and well before it (deflect).
+    const probe = duel(999, 'mid');
+    let landT = -1;
+    { const w = createDuel(KATANA, KATANA, 1.3); for (let t = 0; t < 70 && landT < 0; t++) { stepWorld(w, [t === 0 ? { ...NO_INTENT, attackNormal: true } : NO_INTENT, NO_INTENT]); if (w.events.some((e) => e.type === 'hit')) landT = t; } }
+    const late = duel(landT - CATCH.startup - 1, 'mid');
+    const early = duel(landT - CATCH.startup - CATCH.active + 2, 'mid');
+    const wrong = duel(landT - CATCH.startup - 1, 'high');
+    console.log(`catch: cut lands at tick ${landT}; late ${late.ev.join(',')}; early ${early.ev.join(',')}; wrong height ${wrong.ev.join(',')}`);
+    check('uncaught cut lands', probe.ev.includes('hit') && landT > 0);
+    check('a late catch at the right height is a lethal riposte', late.ev.includes('critical') && late.w.fighters[0]!.state.t === 'dead' && late.w.fighters[1]!.state.t !== 'dead');
+    check('an early catch deflects (attacker staggered, nobody dies)', early.ev.includes('deflect') && early.w.fighters.every((f) => f.state.t !== 'dead'));
+    check('a catch at the wrong height gets you cut', !wrong.ev.includes('critical') && !wrong.ev.includes('deflect') && wrong.ev.includes('hit'));
+
+    // Shove beats catch: fighter 1 catches, fighter 0 shoves (catch + forward) from close range.
+    const w = createDuel(KATANA, KATANA, 0.8);
+    const ev: string[] = [];
+    for (let t = 0; t < 30; t++) {
+      stepWorld(w, [t === 2 ? { ...NO_INTENT, catch: true, moveX: 1 } : NO_INTENT, t === 0 ? { ...NO_INTENT, catch: true } : NO_INTENT]);
+      for (const e of w.events) ev.push(e.type);
+    }
+    const s1 = w.fighters[1]!.state;
+    check('a shove knocks down a catching opponent', ev.includes('shove') && s1.t === 'stagger' && !!s1.down);
+    // Cut beats shove: fighter 1 is already swinging when the shove would land.
+    const w2 = createDuel(KATANA, KATANA, 0.8);
+    const ev2: string[] = [];
+    for (let t = 0; t < 40; t++) {
+      stepWorld(w2, [t === 4 ? { ...NO_INTENT, catch: true, moveX: 1 } : NO_INTENT, t === 0 ? { ...NO_INTENT, attackNormal: true } : NO_INTENT]);
+      for (const e of w2.events) ev2.push(e.type);
+    }
+    check('a cut already coming beats a shove', !ev2.includes('shove'));
+  }
 
   // Perfect dodge: dodge just before a cut that would have landed; the attacker freezes.
   {

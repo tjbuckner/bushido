@@ -27,9 +27,10 @@ export interface Intent {
   attackReverse: boolean;
   jump: boolean;
   dodge: boolean;       // quick step into the background and back
+  catch: boolean;       // catch (DOA-style hold) at your stance's height; with forward held: shove
 }
 export const NO_INTENT: Intent = {
-  moveX: 0, moveY: 0, attackNormal: false, attackReverse: false, jump: false, dodge: false,
+  moveX: 0, moveY: 0, attackNormal: false, attackReverse: false, jump: false, dodge: false, catch: false,
 };
 
 /** Blade pose in the fighter's local space: x = right, y = up, z = forward (facing direction). */

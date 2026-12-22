@@ -1,5 +1,5 @@
 import type { SimEvent } from './combat';
-import { bladeSegment, resolveCombat } from './combat';
+import { bladeSegment, resolveCombat, resolveShoves } from './combat';
 import type { Fighter } from './fighter';
 import { createFighter, isAlive, stepFighter } from './fighter';
 import { DEFAULT_RULES, MIN_SEPARATION } from './rules';
@@ -76,6 +76,8 @@ export function stepWorld(w: World, intents: readonly Intent[]): void {
   for (const f of fs) f.pos.x = Math.max(w.bounds.min, Math.min(w.bounds.max, f.pos.x));
 
   resolveCombat(fs, w.events, w.rules);
+  resolveShoves(fs, w.events);
+  for (const f of fs) f.pos.x = Math.max(w.bounds.min, Math.min(w.bounds.max, f.pos.x));   // a shove can push into a wall
   for (const f of fs) { f.lastBlade = bladeSegment(f); f.lastClashBlade = bladeSegment(f, w.rules.parryWindow); }
   w.tick++;
 }

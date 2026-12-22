@@ -125,6 +125,7 @@ function shadowMaterial(scene: Scene): StandardMaterial {
   shadowMat.specularColor = Color3.Black();
   shadowMat.alpha = 0.45;
   shadowMat.disableLighting = true;
+  shadowMat.zOffset = -4;                 // always win against the floor it lies on (no flicker)
   return shadowMat;
 }
 

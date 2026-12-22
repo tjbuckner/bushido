@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import {
-  DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
+  CATCH, SHOVE, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
 import type { Ruleset } from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, Vec3, WeaponDef, Zone } from './types';
@@ -14,10 +14,12 @@ export type FState =
   // hasHit: the swing is spent. cut: "defenderId:zone" already struck by a swing that kept going.
   | { t: 'attack'; move: MoveDef; frame: number; startTick: number; hasHit: boolean; cut?: string[] }
   | { t: 'dodge'; frame: number; evaded?: boolean }   // evaded: a perfect dodge (no recovery)
-  | { t: 'stagger'; frame: number; duration: number }
+  | { t: 'stagger'; frame: number; duration: number; down?: boolean }   // down: knocked down by a shove
+  | { t: 'catch'; frame: number; stance: Stance }    // a hold, live at that stance's height
+  | { t: 'shove'; frame: number }
   | { t: 'dead' };
 
-type Action = 'normal' | 'reverse' | 'jump' | 'dodge';
+type Action = 'normal' | 'reverse' | 'jump' | 'dodge' | 'catch' | 'shove';
 
 export interface Fighter {
   id: number;
@@ -98,6 +100,16 @@ function tryAction(f: Fighter, a: Action, tick: number): boolean {
       f.crouching = false;
       f.state = { t: 'dodge', frame: 0 };
       return true;
+    case 'catch':
+      if (!grounded(f)) return false;
+      f.crouching = false;
+      f.state = { t: 'catch', frame: 0, stance: f.stance };
+      return true;
+    case 'shove':
+      if (!grounded(f)) return false;
+      f.crouching = false;
+      f.state = { t: 'shove', frame: 0 };
+      return true;
     case 'jump':
       if (!grounded(f)) return false;
       f.crouching = false;
@@ -118,6 +130,7 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
   const pressed: Action | null =
     intent.attackNormal && !prev.attackNormal ? 'normal'
     : intent.attackReverse && !prev.attackReverse ? 'reverse'
+    : intent.catch && !prev.catch && rules?.catches ? (intent.moveX * f.facing > 0.5 ? 'shove' : 'catch')
     : intent.dodge && !prev.dodge ? 'dodge'
     : intent.jump && !prev.jump ? 'jump' : null;
   if (pressed) f.buffer = { action: pressed, ttl: INPUT_BUFFER_FRAMES };
@@ -158,6 +171,14 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
       if (s.frame >= DODGE_FRAMES + (s.evaded ? 0 : rules?.dodgeRecovery ?? 0)) { f.pos.z = 0; f.state = { t: 'idle' }; }
       break;
     }
+    case 'catch':
+      s.frame += 1;
+      if (s.frame >= CATCH.startup + CATCH.active + CATCH.recovery) f.state = { t: 'idle' };
+      break;
+    case 'shove':
+      s.frame += 1;
+      if (s.frame >= SHOVE.startup + SHOVE.active + SHOVE.recovery) f.state = { t: 'idle' };
+      break;
     case 'stagger': {
       s.frame += 1;
       if (s.frame >= s.duration) f.state = { t: 'idle' };

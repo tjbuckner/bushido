@@ -59,6 +59,8 @@ export interface RoundLog {
   perfects: number;
   blocks: number;                // swings stopped by a held guard
   evades: number;                // perfect dodges
+  catches: number;               // cuts caught (DOA-style holds)
+  shoves: number;                // knockdowns
   disarms: number;
 }
 
@@ -66,7 +68,7 @@ export interface MatchSnapshot {
   world: World; phase: Phase; phaseTick: number; round: number; roundTicks: number; lastResult: string;
   wins: number[]; log: RoundLog[]; fatalZone: string;
   tug: { screen: number; seq: number; respawnIn: number[]; slow: number; hold: number; winner: number };
-  tally: { hits: Partial<Record<Zone, number>>; clashes: number; perfects: number; blocks: number; evades: number; disarms: number };
+  tally: { hits: Partial<Record<Zone, number>>; clashes: number; perfects: number; blocks: number; evades: number; catches: number; shoves: number; disarms: number };
 }
 
 export class Match {
@@ -79,7 +81,7 @@ export class Match {
   readonly log: RoundLog[] = [];
   private bots: (Bot | null)[] = [];
   private fatalZone = '';
-  private tally = { hits: {} as Partial<Record<Zone, number>>, clashes: 0, perfects: 0, blocks: 0, evades: 0, disarms: 0 };
+  private tally = { hits: {} as Partial<Record<Zone, number>>, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, disarms: 0 };
   /** Tug of war state. screen: 0 = middle, + toward side 0's end. seq counts screen changes (the
    *  renderer wipes on change). respawnIn: ticks until a downed fighter returns, -1 = up. */
   tug = { screen: 0, seq: 0, respawnIn: [-1, -1], slow: 0, hold: 0, winner: -1 };
@@ -104,7 +106,7 @@ export class Match {
       this.world.tug = { runner: -1 };
       this.tug = { screen: 0, seq: this.tug.seq, respawnIn: [-1, -1], slow: 0, hold: 0, winner: -1 };
     }
-    this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, disarms: 0 };
+    this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, disarms: 0 };
     this.bots = this.sides.map((s, i) => (s.control.kind === 'bot' ? new Bot(i, s.control.level, this.seed * 1000 + this.round * 2 + i) : null));
     this.phase = 'intro';
     this.phaseTick = 0;
@@ -137,6 +139,8 @@ export class Match {
         this.tally.hits[e.zone] = (this.tally.hits[e.zone] ?? 0) + 1;
         if (e.fatal) this.fatalZone = e.zone;
       } else if (e.type === 'evade') this.tally.evades++;
+      else if (e.type === 'catch') this.tally.catches++;
+      else if (e.type === 'shove') this.tally.shoves++;
       else if (e.block) this.tally.blocks++;
       else { this.tally.clashes++; if (e.perfect) this.tally.perfects++; }
     }
@@ -174,7 +178,7 @@ export class Match {
       this.lastResult = killer < 0 ? 'DOUBLE KILL' : `${this.sides[killer]!.name} cuts down ${this.sides[1 - killer]!.name}`;
       this.tally.disarms = w.fighters.filter((f) => f.disarmed).length;
       this.log.push({ round: this.log.length + 1, winner: killer, ticks: this.roundTicks, how: killer < 0 ? 'trade' : this.fatalZone || '?', ...this.tally });
-      this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, disarms: 0 };
+      this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, disarms: 0 };
       this.fatalZone = '';
       this.roundTicks = 0;
       t.slow = TUG.slowmo;

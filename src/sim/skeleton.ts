@@ -1,4 +1,5 @@
 import type { Fighter } from './fighter';
+import { CATCH, SHOVE } from './rules';
 import { grounded } from './fighter';
 import type { Capsule, Stance, Vec3, WeaponDef, Zone } from './types';
 import { v3 } from './types';
@@ -128,6 +129,29 @@ export function poseOf(f: Fighter): Pose {
       footR: add(base.footR, v3(0, 0, 0.12 * step)), footL: add(base.footL, v3(0, 0, 0.04 * step)),
       hips: add(base.hips, v3(0, -0.02 * step, 0.04 * step)) };
     p = { ...p, hips: add(p.hips, v3(0, -reachDrop(p), 0)) };
+  } else if (s.t === 'catch') {
+    // The sword comes across the body at the catch height, edge out, both hands forward. In during
+    // the startup, held while live, eased back to guard over the recovery.
+    const total = CATCH.startup + CATCH.active;
+    const u = s.frame < total ? Math.min(1, ease(s.frame / CATCH.startup)) : 1 - ease((s.frame - total) / CATCH.recovery);
+    const y = s.stance === 'high' ? 1.62 : s.stance === 'mid' ? 1.2 : 0.86;
+    const hand = v3(0.16, y, 0.4), dir = v3(-1, s.stance === 'high' ? 0.25 : 0.1, 0.35);
+    p = { ...base, handR: lerp(base.handR, hand, u), dir: lerp(norm(base.dir), norm(dir), u), lean: base.lean + 0.05 * u };
+  } else if (s.t === 'shove') {
+    // Sword hand pulled back to the hip, off hand thrust forward at chest height, body behind it.
+    const u = s.frame < SHOVE.startup ? ease(s.frame / SHOVE.startup)
+      : s.frame < SHOVE.startup + SHOVE.active ? 1 : 1 - ease((s.frame - SHOVE.startup - SHOVE.active) / SHOVE.recovery);
+    const push = s.frame >= SHOVE.startup && s.frame < SHOVE.startup + SHOVE.active + 4 ? 1 : 0.6;
+    p = { ...base,
+      handR: lerp(base.handR, v3(0.26, 0.98, -0.02), u), dir: lerp(norm(base.dir), v3(0.1, -0.6, 1), u),
+      handL: lerp(v3(-0.2, 1.1, 0.25), v3(-0.02, 1.3, 0.5 + 0.08 * push), u),
+      lean: base.lean + 0.12 * u * push,
+      footR: add(base.footR, v3(0, 0, 0.14 * u)), hips: add(base.hips, v3(0, -0.03 * u, 0.06 * u)) };
+  } else if (s.t === 'stagger' && s.down) {
+    // Knocked down: sit back hard, then get up over the last third.
+    const t = s.frame / s.duration, d = t < 0.65 ? Math.min(1, t / 0.12) : 1 - ease((t - 0.65) / 0.35);
+    p = { ...base, hips: add(base.hips, v3(0, -0.42 * d, -0.12 * d)), lean: base.lean - 0.22 * d,
+      handR: add(base.handR, v3(0.08 * d, -0.25 * d, -0.1 * d)), footR: add(base.footR, v3(0, 0, 0.25 * d)), footL: add(base.footL, v3(0, 0, 0.1 * d)) };
   } else if (s.t === 'stagger') {
     const k = 1 - s.frame / s.duration;            // recoil, easing back to guard
     p = { ...base, handR: add(base.handR, v3(0.05 * k, -0.12 * k, -0.15 * k)), lean: base.lean - 0.1 * k };

@@ -1,4 +1,5 @@
 import type { FState, Fighter } from '../sim/fighter';
+import { SHOVE } from '../sim/rules';
 import { createFighter, grounded, isAlive } from '../sim/fighter';
 import { jointsOf } from '../sim/combat';
 import type { AttackKind, Intent, MoveDef, Stance, WeaponDef } from '../sim/types';
@@ -109,9 +110,9 @@ function observe(f: Fighter): Seen {
 // stance S: what should I do?" Answered by test-running each response in a throwaway world and
 // scoring the result. Cached, so each situation is simulated once. Deterministic.
 
-export type Response = AttackKind | 'hold' | 'dodge' | 'back';
+export type Response = AttackKind | 'hold' | 'dodge' | 'back' | 'catch';
 // Order matters on ties: when nothing changes the outcome, prefer the safest choice.
-const RESPONSES: Response[] = ['hold', 'dodge', 'back', 'normal', 'reverse'];
+const RESPONSES: Response[] = ['hold', 'dodge', 'back', 'catch', 'normal', 'reverse'];
 const responseCache = new Map<string, Response>();
 
 export function bestResponse(rules: Ruleset, mine: WeaponDef, stance: Stance, theirs: WeaponDef, move: MoveDef, dist: number, delta: number): Response {
@@ -129,13 +130,14 @@ export function bestResponse(rules: Ruleset, mine: WeaponDef, stance: Stance, th
     for (let t = 0; t < 50; t++) {
       const ia: Intent = t === 0 ? { ...NO_INTENT, attackNormal: move.kind === 'normal', attackReverse: move.kind === 'reverse' } : NO_INTENT;
       let im: Intent = NO_INTENT;
-      if (t === delta && r !== 'hold' && r !== 'back') im = { ...NO_INTENT, attackNormal: r === 'normal', attackReverse: r === 'reverse', dodge: r === 'dodge' };
+      if (t === delta && r !== 'hold' && r !== 'back') im = { ...NO_INTENT, attackNormal: r === 'normal', attackReverse: r === 'reverse', dodge: r === 'dodge', catch: r === 'catch' };
       if (r === 'back' && t >= delta) im = { ...NO_INTENT, moveX: 1 };   // fighter 1 starts on the right: +x is away
       stepWorld(w, [ia, im]);
       for (const e of w.events) {
         if (e.type === 'clash' && e.block && e.b === me.id) score += 3;
         else if (e.type === 'clash' && e.perfect) score += 4;
         else if (e.type === 'evade' && e.defender === me.id) score += 3;
+        else if (e.type === 'catch' && e.catcher === me.id) score += e.critical ? 5 : 3;
         else if (e.type === 'clash') score -= 1;
       }
     }
@@ -157,7 +159,7 @@ export class Bot {
   private nextThink = 0;
   private desired = 1.2;                    // preferred distance to the target
   private wantStance: Stance = 'mid';
-  private queued: AttackKind | 'dodge' | null = null;
+  private queued: AttackKind | 'dodge' | 'catch' | 'shove' | null = null;
   private retreatUntil = -1;
   private holdUntil = -1;
   private judged = new Set<string>();       // enemy swings already reacted to / punished
@@ -221,7 +223,9 @@ export class Bot {
         this.desired = weaponReach(me.weapon) * 0.85 + (this.rng() * 2 - 1) * T.spacingError;
         if (this.rng() < 0.25) this.wantStance = STANCES[Math.floor(this.rng() * STANCES.length)]!;
         const k: AttackKind = this.rng() < 0.5 ? 'normal' : 'reverse';
-        if (inRange(k) && target.state !== 'attack' && this.rng() < T.aggression) this.queued = k;
+        const shoveable = w.rules.catches && dist <= SHOVE.reach && (target.state === 'idle' || target.state === 'catch');
+        if (shoveable && this.rng() < T.aggression * 1.5) this.queued = 'shove';
+        else if (inRange(k) && target.state !== 'attack' && this.rng() < T.aggression) this.queued = k;
         else if (this.rng() < T.mistake) this.queued = k;
       }
     }
@@ -244,6 +248,9 @@ export class Bot {
     // Fire queued actions as fresh presses (a button held from last tick wouldn't register).
     if (this.queued && canAct) {
       if (this.queued === 'dodge') { if (!this.last.dodge) { out.dodge = true; this.queued = null; } }
+      else if (this.queued === 'catch' || this.queued === 'shove') {
+        if (!this.last.catch) { out.catch = true; out.moveX = this.queued === 'shove' ? me.facing : 0; this.queued = null; }
+      }
       else if (this.queued === 'normal') { if (!this.last.attackNormal) { out.attackNormal = true; this.queued = null; } }
       else if (!this.last.attackReverse) { out.attackReverse = true; this.queued = null; }
     }

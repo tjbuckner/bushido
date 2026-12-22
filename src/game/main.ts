@@ -219,7 +219,7 @@ function merge(a: Intent, b: Intent): Intent {
   return {
     moveX: pick(a.moveX, b.moveX), moveY: pick(a.moveY, b.moveY),
     attackNormal: a.attackNormal || b.attackNormal, attackReverse: a.attackReverse || b.attackReverse,
-    jump: a.jump || b.jump, dodge: a.dodge || b.dodge,
+    jump: a.jump || b.jump, dodge: a.dodge || b.dodge, catch: a.catch || b.catch,
   };
 }
 
@@ -396,6 +396,20 @@ function afterTick(m: Match): void {
       if (v) v.ghostFlash = 1;
       hud.pop(0.2);
       punch = Math.max(punch, 0.5);
+    } else if (e.type === 'catch') {
+      // A caught cut. Critical (caught right before impact): the riposte kill gets the full treatment.
+      effects.sparks(at, e.critical ? 50 : 30);
+      shockwave(at);
+      play('parry', { volume: 1, rate: e.critical ? 0.85 : 1.1 });
+      if (e.critical) play('clash', { volume: 0.7, rate: 0.6 });
+      shake = Math.max(shake, e.critical ? 0.2 : 0.12);
+      hud.pop(e.critical ? 0.6 : 0.35);
+      punch = Math.max(punch, e.critical ? 1 : 0.7);
+    } else if (e.type === 'shove') {
+      play('block', { volume: 0.7, rate: 0.55 });          // a dull thud
+      effects.dust(new Vector3(w.fighters[e.target]!.pos.x, 0.05, w.fighters[e.target]!.pos.z));
+      shake = Math.max(shake, 0.1);
+      punch = Math.max(punch, 0.3);
     } else if (e.block) {
       effects.sparks(at, 10);
       play('block', { volume: 0.8 });
@@ -718,9 +732,9 @@ engine.runRenderLoop(() => {
 // ------------------------------------------------------------------------------------------
 // Menus: the screens get the game through this context (see menus.ts for the flow).
 
-const CONTROLS = `Keyboard P1  A/D move · W/S stance (S at low = crouch) · J normal cut · K reverse cut · Space jump · L dodge
-Keyboard P2  ←/→ move · ↑/↓ stance · , normal · . reverse · / jump · RShift dodge
-Gamepad     stick/d-pad move+stance · □/X normal · △/Y reverse · ✕/A jump · ○/B or R1 dodge · Start: pause
+const CONTROLS = `Keyboard P1  A/D move · W/S stance (S at low = crouch) · J normal cut · K reverse cut · I catch (+ forward: shove) · Space jump · L dodge
+Keyboard P2  ←/→ move · ↑/↓ stance · , normal · . reverse · ; catch · / jump · RShift dodge
+Gamepad     stick/d-pad move+stance · □/X normal · △/Y reverse · L1 catch (+ forward: shove) · ✕/A jump · ○/B or R1 dodge · Start: pause
 Menus       ↑↓ choose · ←→ change · Enter/J/✕ confirm · Esc/K/○ back
 Anytime     H hitboxes · P PS1 filter · C CRT · \\ pause · . (while paused) step one frame`;
 let crtOn = true;

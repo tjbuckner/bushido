@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
-import { BLOCKED_FRAMES, EVADE_FREEZE, HITSTOP, PERFECT_DODGE_FRAMES } from './rules';
+import { BLOCKED_FRAMES, CATCH, EVADE_FREEZE, HITSTOP, PERFECT_DODGE_FRAMES, SHOVE } from './rules';
 import type { Ruleset } from './rules';
 import type { Capsule, Seg, Vec3, Zone } from './types';
 import { v3 } from './types';
@@ -117,7 +117,9 @@ function sweepAt(sw: Sweep, k: number, n: number): Seg {
 export type SimEvent =
   | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3 }
   | { type: 'clash'; a: number; b: number; perfect: boolean; at: Vec3; block?: boolean }  // block: a = attacker, b = guard
-  | { type: 'evade'; attacker: number; defender: number; at: Vec3 };                      // a perfect dodge
+  | { type: 'evade'; attacker: number; defender: number; at: Vec3 }                       // a perfect dodge
+  | { type: 'catch'; catcher: number; attacker: number; critical: boolean; at: Vec3 }     // a caught cut
+  | { type: 'shove'; shover: number; target: number; at: Vec3 };                          // a knockdown
 
 interface Hit { attacker: Fighter; defender: Fighter; zone: Zone; clean: boolean; k: number; d2: number; at: Vec3 }
 
@@ -252,8 +254,24 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
     });
   }
 
+  // Catches: a cut that would land on a catcher holding at the same height is caught instead.
+  const caught: { att: Fighter; def: Fighter; h: Hit }[] = [];
+  fighters.forEach((att, i) => {
+    const sw = sweeps[i];
+    if (!sw || att.state.t !== 'attack' || att.state.hasHit) return;
+    for (const def of fighters) {
+      const ds = def.state;
+      if (!enemies(att, def) || ds.t !== 'catch' || ds.stance !== att.state.move.stance) continue;
+      if (ds.frame < CATCH.startup || ds.frame >= CATCH.startup + CATCH.active) continue;
+      const h = findHit(att, def, sw, n);
+      if (h && h.k < kClash[i]! && h.k < kBlock[i]!) { caught.push({ att, def, h }); break; }
+    }
+  });
+  const isCaught = (f: Fighter) => caught.some((c) => c.att === f);
+
   const hits: Hit[] = [];
   fighters.forEach((att, i) => {
+    if (isCaught(att)) return;
     const sw = sweeps[i];
     if (!sw || att.state.t !== 'attack' || att.state.hasHit) return;
     let best: Hit | null = null; // one target per swing: the earliest, then the closest
@@ -265,6 +283,24 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
     if (best && best.k < kClash[i]! && best.k < kBlock[i]!) hits.push(best);
   });
   for (const h of hits) applyHit(h, events, rules);
+  for (const { att, def, h } of caught) {
+    if (def.state.t !== 'catch' || att.state.t === 'dead') continue;     // the catcher was cut down this tick
+    const critical = def.state.frame - CATCH.startup < CATCH.critical;
+    events.push({ type: 'catch', catcher: def.id, attacker: att.id, critical, at: h.at });
+    if (critical) {
+      // Lethal riposte: the catcher turns the blade and cuts back.
+      att.wounds.torso = Math.max(att.wounds.torso, HUMAN_BODY.torso.limit);
+      att.state = { t: 'dead' };
+      att.hitstop = def.hitstop = HITSTOP.kill;
+      events.push({ type: 'hit', attacker: def.id, defender: att.id, zone: 'torso', clean: true, fatal: true, at: h.at });
+      def.state = { t: 'idle' };
+    } else {
+      att.state = { t: 'stagger', frame: 0, duration: CATCH.deflectStagger };
+      def.state = { t: 'idle' };
+      att.hitstop = Math.max(att.hitstop, HITSTOP.perfect);
+      def.hitstop = Math.max(def.hitstop, HITSTOP.perfect);
+    }
+  }
   // Perfect dodges: a live blade passes through where a dodging enemy would be standing.
   if (rules.perfectDodge) fighters.forEach((att, i) => {
     const sw = sweeps[i];
@@ -291,5 +327,33 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
     att.hitstop = Math.max(att.hitstop, HITSTOP.clash);
     def.hitstop = Math.max(def.hitstop, HITSTOP.clash);
     events.push({ type: 'clash', a: att.id, b: def.id, perfect: false, at: b.at, block: true });
+  }
+}
+
+/**
+ * Shoves land on their first live frame. A shove knocks down an enemy within reach on the same plane
+ * who is idle, catching, shoving, staggered or recovering from a swing; a cut that is already coming
+ * (startup or active) beats it, and so does being in the air or mid-dodge. Collected, then applied,
+ * so two shoves on the same tick knock both down.
+ */
+export function resolveShoves(fighters: readonly Fighter[], events: SimEvent[]): void {
+  const landed: { s: Fighter; t: Fighter }[] = [];
+  for (const s of fighters) {
+    if (s.state.t !== 'shove' || s.state.frame !== SHOVE.startup || s.hitstop > 0) continue;
+    for (const t of fighters) {
+      if (!enemies(s, t) || t.state.t === 'dead' || t.state.t === 'dodge' || t.pos.y > 0) continue;
+      if (Math.abs(t.pos.z - s.pos.z) > 0.3 || (t.pos.x - s.pos.x) * s.facing < 0 || Math.abs(t.pos.x - s.pos.x) > SHOVE.reach) continue;
+      const ts = t.state;
+      if (ts.t === 'attack' && ts.frame < ts.move.startup + ts.move.active) continue;   // the cut wins
+      landed.push({ s, t });
+      break;
+    }
+  }
+  for (const { s, t } of landed) {
+    t.state = { t: 'stagger', frame: 0, duration: SHOVE.knockdown, down: true };
+    t.pos.x += s.facing * SHOVE.push;
+    t.hitstop = Math.max(t.hitstop, HITSTOP.hit);
+    s.hitstop = Math.max(s.hitstop, HITSTOP.hit);
+    events.push({ type: 'shove', shover: s.id, target: t.id, at: v3((s.pos.x + t.pos.x) / 2, 1.1, s.pos.z) });
   }
 }

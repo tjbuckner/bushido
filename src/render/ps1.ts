@@ -37,17 +37,27 @@ class Ps1VertexSnap extends MaterialPluginBase {
     const on = PS1.enabled;
     ubo.updateFloat2('ps1SnapRes', on ? PS1.snap.x : 1e5, on ? PS1.snap.y : 1e5);
   }
-  override getCustomCode(shaderType: string) {
-    if (shaderType !== 'vertex') return null;
-    return {
+  override getCustomCode(shaderType: string): Record<string, string> | null {
+    // Snapping moves vertices on screen; left alone, the GPU would also take depth from the snapped
+    // triangles, so on big triangles (the floor) and close layers (vest over kimono) depth wobbles by
+    // centimetres: the drop shadow flickers into the floor and inner layers show through outer ones.
+    // So the true (unsnapped) clip z and w ride along to the fragment shader, which writes the depth.
+    if (shaderType === 'vertex') return {
+      CUSTOM_VERTEX_DEFINITIONS: 'varying vec2 vPs1ZW;',
       CUSTOM_VERTEX_MAIN_END: `
         {
           vec4 p = gl_Position;
+          vPs1ZW = p.zw;
           vec2 grid = ps1SnapRes * 0.5;
           p.xy = floor(p.xy / p.w * grid + 0.5) / grid * p.w;
           gl_Position = p;
         }`,
     };
+    if (shaderType === 'fragment') return {
+      CUSTOM_FRAGMENT_DEFINITIONS: 'varying vec2 vPs1ZW;',
+      CUSTOM_FRAGMENT_MAIN_END: 'gl_FragDepth = clamp(0.5 * (vPs1ZW.x / vPs1ZW.y) + 0.5, 0.0, 1.0);',
+    };
+    return null;
   }
 }
 // Cloning a material (e.g. the player-2 tint) re-creates its plugins by class name, so register ours.

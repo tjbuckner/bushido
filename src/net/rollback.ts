@@ -24,13 +24,13 @@ export interface RollbackGame<S> {
 /** Compact wire format: one small integer per input. */
 export function packIntent(i: Intent): number {
   const ax = (v: number) => (v > 0.5 ? 2 : v < -0.5 ? 1 : 0);
-  return ax(i.moveX) | (ax(i.moveY) << 2) | (+i.attackNormal << 4) | (+i.attackReverse << 5) | (+i.jump << 6) | (+i.dodge << 7);
+  return ax(i.moveX) | (ax(i.moveY) << 2) | (+i.attackNormal << 4) | (+i.attackReverse << 5) | (+i.jump << 6) | (+i.dodge << 7) | (+i.catch << 8);
 }
 export function unpackIntent(n: number): Intent {
   const ax = (v: number) => (v === 2 ? 1 : v === 1 ? -1 : 0);
   return {
     moveX: ax(n & 3), moveY: ax((n >> 2) & 3),
-    attackNormal: !!(n & 16), attackReverse: !!(n & 32), jump: !!(n & 64), dodge: !!(n & 128),
+    attackNormal: !!(n & 16), attackReverse: !!(n & 32), jump: !!(n & 64), dodge: !!(n & 128), catch: !!(n & 256),
   };
 }
 
