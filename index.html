@@ -12,7 +12,7 @@
       /* The game is locked to 16:9 with black bars (everyone sees the same field, whatever their window):
          the view, HUD, menus and CRT layers all sit in the frame main.ts measures (--fx/--fy/--fw/--fh). */
       :root { --fx: 0px; --fy: 0px; --fw: 100vw; --fh: 100vh; }
-      canvas, .hud, #menu, .killcall, .crt { left: var(--fx) !important; top: var(--fy) !important; width: var(--fw) !important;
+      canvas, .hud, #menu, .killsub, .crt { left: var(--fx) !important; top: var(--fy) !important; width: var(--fw) !important;
         height: var(--fh) !important; right: auto !important; bottom: auto !important; }
       .ui-float { margin: var(--fy) 0 0 var(--fx); }
       /* Mute: bottom-left corner of the 16:9 frame, under the CRT glass (z 20+) but over menus and HUD. */

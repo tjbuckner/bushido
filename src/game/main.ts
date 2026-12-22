@@ -17,7 +17,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { IaiState } from './iai';
 import { reactionMs } from './iai';
-import { KillCallout } from './killcam';
+import { KillSubtitle, killSpot } from './killcam';
 import { FilmGrain } from '../render/film';
 import { LOOK, LOOKS, playerColors, type LookId } from '../render/ps1';
 import { downloadLogs, logNote, logTick, startLog } from './playlog';
@@ -738,7 +738,7 @@ document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="
   <feComposite in="SourceGraphic" in2="mask" operator="in" result="red"/>
   <feMerge><feMergeNode in="grey"/><feMergeNode in="red"/></feMerge>
 </filter></svg>
-<style>html.mono #menu, html.mono .hud, html.mono .killcall, html.mono .ui-float, html.mono #debug { filter: url(#keep-red); }</style>`);
+<style>html.mono #menu, html.mono .hud, html.mono .killsub, html.mono .ui-float, html.mono #debug { filter: url(#keep-red); }</style>`);
 
 /**
  * With the PS1 filter on, the UI is pixelated at the same pixel size as the 3D view (screen height /
@@ -767,10 +767,12 @@ document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="
   html.ps1 #menu .title-jp, html.ps1 #menu .title, html.ps1 #menu .logo-jp, html.ps1 #menu .logo, html.ps1 #menu .press,
   html.ps1 #menu .tile, html.ps1 #menu .ready-bar, html.ps1 #menu .vs-mark,
   html.ps1 #menu .vs-left, html.ps1 #menu .vs-right, html.ps1 #menu .room-code, html.ps1 #menu .winner,
-  html.ps1 .killcall, html.ps1 .hud .portrait, html.ps1 .hud .pips, html.ps1 .hud .doll,
+  html.ps1 .hud .portrait, html.ps1 .hud .pips, html.ps1 .hud .doll,
   html.ps1 .hud .banner, html.ps1 .hud .callouts, html.ps1 .hud .tug { filter: url(#pixelate); }
   /* Lettering drawn as text (the kanji name) sits on the finer 480-line text grid. */
   html.ps1.uihi .hud .jpname, html.ps1.uihi #menu .plate-jp, html.ps1.uihi #menu .plate-en { filter: url(#pixelate-hi); }
+  /* The kill subtitle's lettering goes through the same filter as the rest of the screen's text. */
+  html.ps1 .killsub .ks-text { filter: url(#pixelate-hi); }
 </style>`);
 /** Lock the game to 16:9: the largest 16:9 box that fits the window, centred (black bars around it). */
 function fitFrame(): void {
@@ -1248,7 +1250,9 @@ function deathsDone(m: Match): boolean {
 }
 
 /** Kill cam: the killing blow's world point, and the callout pointing at it. */
-const killCall = new KillCallout(document.body);
+const killSub = new KillSubtitle(document.body);
+/** The kill the subtitle describes (its match and round), so it shows for that round only. */
+let killSubFor: { m: Match; seq: number } | null = null;
 let killShot: { at: Vector3; fade: number; bone: TransformNode | null; local: Vector3 | null } | null = null;
 let camLookY = 1.0;
 
@@ -1389,7 +1393,12 @@ function afterTick(m: Match): void {
       const boneName = ({ head: 'head', torso: 'torso', armL: 'foreArmL', armR: 'foreArmR', legL: 'thighL', legR: 'thighR' } as const)[e.zone];
       const bone = (views[e.defender]?.puppet.bones as Record<string, TransformNode> | undefined)?.[boneName] ?? null;
       killShot = { at, fade: 0, bone, local: null };      // pinned on the next rendered frame (bones posed)
-      killCall.show({ zone: e.zone, clean: e.clean, riposte, move: att.state.t === 'attack' ? att.state.move : undefined });
+      if (!killReplay) {
+        const def = w.fighters[e.defender]!;
+        killSub.set({ spot: killSpot(def, e.zone, e.at), clean: e.clean, riposte, move: att.state.t === 'attack' ? att.state.move : undefined,
+          thrown: e.thrown ? (e.thrown === 'side' ? att.sword.sidearm?.name : att.sword.throwable?.name) ?? 'blade' : undefined });
+        killSubFor = { m, seq: m.roundSeq };
+      }
       if (!killReplay) noteReplay(m, 'callout', `${e.zone}${e.clean ? ' clean' : ''}`);
     } else if (e.type === 'hit' && e.fatal && !killReplay) {
       noteReplay(m, 'callout-skipped', m.structure !== 'duel' ? `structure ${m.structure}` : 'a label is already up (double kill?)');
@@ -2097,23 +2106,17 @@ engine.runRenderLoop(() => {
   }
   replayHint(canKillReplay(m) && !menuOpen && mode !== 'demo');
 
-  // Kill callout: follows the wound on screen through the slow motion, then fades.
+  // The wound point follows the victim's body part through the slow motion (the kill cam frames it).
   const labelOk = !menuOpen || mode === 'demo';   // the attract demo runs behind the title menu
   if (killShot && m && m.phase === 'outcome' && labelOk) {
-    if (m.timeScale === 1) killShot.fade += dt;
-    const a = 1 - killShot.fade / 0.6;
-    const cv = engine.getRenderingCanvas()!;
     if (killShot.bone) {
       const mtx = killShot.bone.computeWorldMatrix(true);
       if (!killShot.local) killShot.local = Vector3.TransformCoordinates(killShot.at, mtx.clone().invert());
       else killShot.at = Vector3.TransformCoordinates(killShot.local, mtx);
     }
-    const p = Vector3.Project(killShot.at, Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(cvSize.w, cvSize.h));
-    if (a > 0 && Number.isFinite(p.x) && Number.isFinite(p.y)) killCall.update(p.x, p.y, a); else if (a <= 0) killCall.hide();
-  } else {
-    // Between the blow and the round being decided (phase still 'fight' for a tick or two) keep it as it is.
-    if (!killShot || !m || m.phase === 'intro' || m.phase === 'over' || !labelOk) { killCall.hide(); if (!m || m.phase === 'intro' || m.phase === 'over') killShot = null; }
-  }
+  } else if (!m || m.phase === 'intro' || m.phase === 'over') killShot = null;
+  // The kill subtitle: letterbox bars and one line, from the blow through every replay take, until the next round.
+  killSub.show(labelOk && !!killSubFor && (!!killReplay || (!!m && m === killSubFor.m && m.roundSeq === killSubFor.seq && (m.phase === 'outcome' || m.phase === 'fight'))));
 
   // Countdown clicks and the start call (from the match's deterministic intro ticks).
   if (m && mode !== 'demo') {

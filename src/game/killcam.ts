@@ -1,85 +1,123 @@
-import type { Zone } from '../sim/types';
+import type { Fighter } from '../sim/fighter';
+import { bodyParts } from '../sim/combat';
+import type { Vec3, Zone } from '../sim/types';
 
 /**
- * The killing-blow callout: during the kill cam's slow motion a label pops up beside the wound,
- * naming where it landed and the cut that did it, with a leader line to the exact spot.
- * Presentation only (an HTML overlay; main.ts projects the 3D hit point to the screen each frame).
+ * The killing blow as a film subtitle: black letterbox bars fade in for the kill cam, and one line
+ * in the bottom bar says where the blow landed and what did it ("A thrust through the chest."). It
+ * stays up through every replay take, until the next round. Presentation only (HTML overlay).
+ *
+ * The spot is narrower than the sim's six zones: worked out from where along the body part's hit
+ * capsule the blade landed, and from which side (crown / face / throat, chest / ribs / belly / side /
+ * back, upper arm / forearm / wrist, thigh / knee / shin), named after kendo's targets where there is one.
  */
 
-const ZONE: Record<Zone, { en: string; jp: string }> = {
-  head: { en: 'HEAD', jp: '面' },
-  torso: { en: 'BODY', jp: '胴' },
-  armL: { en: 'LEFT ARM', jp: '左腕' },
-  armR: { en: 'RIGHT ARM', jp: '右腕' },
-  legL: { en: 'LEFT LEG', jp: '左脚' },
-  legR: { en: 'RIGHT LEG', jp: '右脚' },
-};
+export interface Spot { en: string; jp: string; romaji: string }
+
+const S = (en: string, jp: string, romaji: string): Spot => ({ en, jp, romaji });
+
+/** Narrow a zone to a spot from the hit point and the victim's capsules at the moment of the blow. */
+export function killSpot(def: Fighter, zone: Zone, at: Vec3): Spot {
+  const side = zone.endsWith('L') ? 'left ' : zone.endsWith('R') ? 'right ' : '';
+  const parts = bodyParts(def).filter((p) => p.zone === zone);
+  // The capsule nearest the hit, and how far along it (0 = first end, 1 = second).
+  let best = parts[0], bestD = Infinity, bestT = 0, idx = 0;
+  parts.forEach((p, k) => {
+    const { a, b } = p.cap, ab = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
+    const len2 = ab.x * ab.x + ab.y * ab.y + ab.z * ab.z;
+    const t = len2 > 1e-9 ? Math.max(0, Math.min(1, ((at.x - a.x) * ab.x + (at.y - a.y) * ab.y + (at.z - a.z) * ab.z) / len2)) : 0;
+    const q = { x: a.x + ab.x * t - at.x, y: a.y + ab.y * t - at.y, z: a.z + ab.z * t - at.z };
+    const d = q.x * q.x + q.y * q.y + q.z * q.z;
+    if (d < bestD) { best = p; bestD = d; bestT = t; idx = k; }
+  });
+  if (!best) return S(zone, '斬', 'kiri');
+  const c = best.cap;
+  const fwd = (at.x - (c.a.x + c.b.x) / 2) * def.facing;          // + in front of the body's line, - behind
+  switch (zone) {
+    case 'head': {
+      const dy = at.y - c.a.y;
+      if (dy < -0.07) return S('throat', '喉', 'nodo');
+      if (dy > 0.06) return S('crown of the head', '面', 'men');
+      return fwd > 0.02 ? S('face', '顔', 'kao') : S('head', '面', 'men');
+    }
+    case 'torso':
+      if (fwd < -0.1) return S('back', '背', 'se');
+      if (Math.abs(at.z - (c.a.z + c.b.z) / 2) > 0.13) return S('side', '胴', 'dō');
+      return bestT > 0.66 ? S('chest', '胸', 'mune') : bestT > 0.3 ? S('ribs', '胴', 'dō') : S('belly', '腹', 'hara');
+    case 'armL': case 'armR':
+      if (idx === 0) return S(`${side}upper arm`, '腕', 'ude');
+      return bestT > 0.72 ? S(`${side}wrist`, '小手', 'kote') : S(`${side}forearm`, '前腕', 'zenwan');
+    case 'legL': case 'legR':
+      if (idx === 0) return bestT > 0.8 ? S(`${side}knee`, '膝', 'hiza') : S(`${side}thigh`, '腿', 'momo');
+      return bestT < 0.18 ? S(`${side}knee`, '膝', 'hiza') : S(`${side}shin`, '脛', 'sune');
+  }
+}
 
 export interface KillInfo {
-  zone: Zone;
+  spot: Spot;
   clean: boolean;
   move?: { name?: string; kanji?: string };
   riposte: boolean;        // the kill came from a critical catch
+  thrown?: string;         // name of the thrown blade, for a throw kill
 }
 
-export class KillCallout {
+/** How each cut reads in a sentence, by the move's name in the weapon data. */
+const VERB: Record<string, (x: string, adj: string) => string> = {
+  Thrust: (x, a) => `A ${a}thrust through the ${x}.`,
+  Overhead: (x, a) => `A ${a}cut down through the ${x}.`,
+  Diagonal: (x, a) => `A ${a}diagonal cut across the ${x}.`,
+  Slash: (x, a) => `A ${a}sweeping cut across the ${x}.`,
+  'Low sweep': (x, a) => `A ${a}low sweep through the ${x}.`,
+  'Rising cut': (x, a) => `A ${a}rising cut up through the ${x}.`,
+};
+
+export function killLine(k: KillInfo): { line: string; tag: string } {
+  const x = k.spot.en, adj = k.clean ? '' : 'glancing ';
+  const line = k.riposte ? `Caught and turned: a riposte through the ${x}.`
+    : k.thrown ? `A thrown ${k.thrown.toLowerCase()} in the ${x}.`
+    : (k.move?.name && VERB[k.move.name]?.(x, adj)) || `Cut down: the ${x}.`;
+  const how = k.riposte ? 'RIPOSTE' : k.clean ? 'CLEAN' : 'GLANCING';
+  const move = k.thrown ? 'THROWN' : k.move?.name ? `${k.move.name.toUpperCase()}${k.move.kanji ? ` ${k.move.kanji}` : ''}` : '';
+  return { line, tag: [k.spot.romaji.toUpperCase(), how, move].filter(Boolean).join(' · ') };
+}
+
+export class KillSubtitle {
   private root: HTMLDivElement;
-  private line: SVGLineElement;
-  private dot: SVGCircleElement;
-  private label: HTMLDivElement;
-  private shown = false;
+  private text: HTMLDivElement;
+  private on = false;
+  private key = '';
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
-    this.root.className = 'killcall';
-    Object.assign(this.root.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '5', display: 'none' });
-    this.root.innerHTML = `
-      <svg style="position:absolute;inset:0;width:100%;height:100%;overflow:visible">
-        <line stroke="#f4ecd8" stroke-width="2" />
-        <circle r="7" fill="none" stroke="#c8202a" stroke-width="3" />
-      </svg>
-      <div class="kc-label"></div>
+    this.root.className = 'killsub';
+    this.root.innerHTML = `<div class="ks-bar top"></div><div class="ks-bar bottom"><div class="ks-text"></div></div>
       <style>
-        .killcall .kc-label { position: absolute; transform: translate(-50%, -100%); padding: 6px 12px 7px; white-space: nowrap;
-          background: #f4ecd8; color: #15110c; font: bold 22px/1.05 'Trebuchet MS', sans-serif; letter-spacing: 2px;
-          border-left: 6px solid #c8202a; box-shadow: 3px 3px 0 #000; animation: kcpop 220ms cubic-bezier(.2,1.6,.4,1); }
-        .killcall .kc-label small { display: block; font-size: 12px; letter-spacing: 1px; color: #6a5a44; }
-        .killcall .kc-label b { color: #c8202a; margin-right: 8px; font-family: serif; }
-        @keyframes kcpop { from { transform: translate(-50%, -100%) scale(0.3); opacity: 0 } to { transform: translate(-50%, -100%) scale(1); opacity: 1 } }
+        .killsub { position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0; transition: opacity 180ms linear; }
+        .killsub.on { opacity: 1; }
+        .hud .card { transition: opacity 300ms; }
+        html.killsub-on .hud .card { opacity: 0; }   /* the top bar takes the name cards' place */
+        .killsub .ks-bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; }
+        .killsub .ks-bar.top { top: 0; }
+        .killsub .ks-bar.bottom { bottom: 0; display: flex; align-items: center; justify-content: center; }
+        .killsub .ks-text { text-align: center; color: #f4ecd8; font: 26px/1.25 Georgia, 'Times New Roman', serif; letter-spacing: .5px; }
+        .killsub .ks-text b { color: #e8383f; font: 900 30px 'Yu Mincho', 'MS Mincho', serif; margin-right: 14px; vertical-align: -2px; }
+        .killsub .ks-text small { display: block; margin-top: 3px; font: bold 12px 'Trebuchet MS', sans-serif; letter-spacing: 3px; color: #b8ac94; }
       </style>`;
     parent.appendChild(this.root);
-    this.line = this.root.querySelector('line')!;
-    this.dot = this.root.querySelector('circle')!;
-    this.label = this.root.querySelector('.kc-label')!;
+    this.text = this.root.querySelector('.ks-text')!;
   }
 
-  show(k: KillInfo): void {
-    const z = ZONE[k.zone];
-    const how = k.riposte ? 'RIPOSTE' : k.clean ? 'CLEAN CUT' : 'CUT';
-    const move = k.move?.name ? ` · ${k.move.name}${k.move.kanji ? ` ${k.move.kanji}` : ''}` : '';
-    this.label.innerHTML = `<b>${z.jp}</b>${z.en}<small>${how}${move}</small>`;
-    // Restart the pop animation.
-    this.label.style.animation = 'none'; void this.label.offsetWidth; this.label.style.animation = '';
-    this.root.style.display = '';
-    this.shown = true;
+  /** Set the line for this kill (shown by `show`). */
+  set(k: KillInfo): void {
+    const { line, tag } = killLine(k);
+    const html = `<b>${k.spot.jp}</b>${line}<small>${tag}</small>`;
+    if (html !== this.key) { this.text.innerHTML = html; this.key = html; }
   }
 
-  /** Place it: (x, y) is the wound on screen in CSS px; the label sits up and toward screen centre. */
-  update(x: number, y: number, alpha: number): void {
-    if (!this.shown) return;
-    const w = window.innerWidth;
-    const side = x > w / 2 ? -1 : 1;
-    const lx = x + side * Math.min(220, w * 0.18), ly = Math.max(90, y - 120);
-    this.line.setAttribute('x1', String(x)); this.line.setAttribute('y1', String(y));
-    this.line.setAttribute('x2', String(lx)); this.line.setAttribute('y2', String(ly));
-    this.dot.setAttribute('cx', String(x)); this.dot.setAttribute('cy', String(y));
-    this.label.style.left = `${lx}px`; this.label.style.top = `${ly}px`;
-    this.root.style.opacity = String(alpha);
-  }
-
-  hide(): void {
-    if (!this.shown) return;
-    this.shown = false;
-    this.root.style.display = 'none';
+  show(on: boolean): void {
+    if (on === this.on) return;
+    this.on = on;
+    this.root.classList.toggle('on', on);
+    document.documentElement.classList.toggle('killsub-on', on);
   }
 }
