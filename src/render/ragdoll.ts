@@ -84,6 +84,7 @@ export class Ragdoll {
     for (let it = 0; it < 8; it++) {
       for (const c of this.rest) this.solve(c.a, c.b, c.d, false);
       for (const c of this.mins) this.solve(c.a, c.b, c.d, true);
+      this.limits();
       for (const k of POINTS) {
         const p = this.pos[k], o = this.old[k], r = RADIUS[k] ?? 0.05;
         if (p.y < r) {
@@ -95,6 +96,59 @@ export class Ragdoll {
         }
       }
     }
+  }
+
+  /**
+   * Joint limits, so limbs only bend the way real ones do. Measured along the body's own forward
+   * (from the pelvis and the spine), so they hold however the body is lying.
+   *  - knees bend one way: the knee may not sit behind the hip-foot line;
+   *  - elbows the other way: the elbow may not sit in front of the shoulder-hand line (by much);
+   *  - hips: the thigh may swing back ~30 degrees at most; the head may tip back only a little.
+   */
+  private limits(): void {
+    const P = this.pos;
+    const f = this.forward();
+    const dot = (a: V, b: V) => a.x * b.x + a.y * b.y + a.z * b.z;
+    const sub = (a: V, b: V): V => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+    // Push the middle joint along f by `amt`, and its two neighbours back by half each (keeps momentum).
+    const nudge = (mid: P, ends: [P, P], amt: number) => {
+      P[mid].x += f.x * amt; P[mid].y += f.y * amt; P[mid].z += f.z * amt;
+      for (const e of ends) { P[e].x -= f.x * amt * 0.5; P[e].y -= f.y * amt * 0.5; P[e].z -= f.z * amt * 0.5; }
+    };
+    // Offset of joint m from the line a-b, along forward.
+    const side = (a: P, m: P, b: P) => {
+      const ab = sub(P[b], P[a]), am = sub(P[m], P[a]);
+      const l2 = dot(ab, ab) || 1e-6, t = dot(am, ab) / l2;
+      const off = { x: am.x - ab.x * t, y: am.y - ab.y * t, z: am.z - ab.z * t };
+      return dot(off, f);
+    };
+    for (const [h, k, ft] of [['hipL', 'kneeL', 'footL'], ['hipR', 'kneeR', 'footR']] as [P, P, P][]) {
+      const s = side(h, k, ft);
+      if (s < 0) nudge(k, [h, ft], -s);                           // knee bent backwards: straighten it
+      // Thigh swung far behind the body: limit to about 30 degrees past straight down the spine.
+      const down = sub(P.hips, P.neck), thigh = sub(P[k], P[h]);
+      const dl = Math.hypot(down.x, down.y, down.z) || 1, tl = Math.hypot(thigh.x, thigh.y, thigh.z) || 1;
+      const back = -dot(thigh, f) / tl, along = dot(thigh, down) / (tl * dl);
+      if (back > 0.5 && along < 0.87) nudge(k, [h, h], (back - 0.5) * tl);
+    }
+    for (const [sh, el, hd] of [['shoulderL', 'elbowL', 'handL'], ['shoulderR', 'elbowR', 'handR']] as [P, P, P][]) {
+      const s = side(sh, el, hd);
+      if (s > 0.03) nudge(el, [sh, hd], -(s - 0.03));             // elbow bent the wrong way
+    }
+    // The head may tip back a little, not fold onto the back.
+    const spine = sub(P.neck, P.hips), neck = sub(P.head, P.neck);
+    const nl = Math.hypot(neck.x, neck.y, neck.z) || 1, sl = Math.hypot(spine.x, spine.y, spine.z) || 1;
+    if (-dot(neck, f) / nl > 0.45 && dot(neck, spine) / (nl * sl) < 0.9) nudge('head', ['neck', 'neck'], (-dot(neck, f) / nl - 0.45) * nl);
+  }
+
+  /** The body's forward: (right x up) from the hips and the spine. */
+  private forward(): V {
+    const P = this.pos;
+    const rx = P.hipR.x - P.hipL.x, ry = P.hipR.y - P.hipL.y, rz = P.hipR.z - P.hipL.z;
+    const ux = P.neck.x - P.hips.x, uy = P.neck.y - P.hips.y, uz = P.neck.z - P.hips.z;
+    const x = ry * uz - rz * uy, y = rz * ux - rx * uz, z = rx * uy - ry * ux;
+    const l = Math.hypot(x, y, z) || 1;
+    return { x: x / l, y: y / l, z: z / l };
   }
 
   private solve(a: P, b: P, d: number, atLeast: boolean): void {
