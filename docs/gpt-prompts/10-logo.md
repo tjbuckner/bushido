@@ -30,3 +30,19 @@ Also give me a second version with the kanji in black ink (#141414) for light ba
 Follow-ups if needed:
 - "Same logo, the 剣 brush stroke and red slash only, nothing else, transparent background."
 - "Same logo, the CHANBARA CLASH wordmark only, transparent background."
+
+## As a follow-up in the same chat as the title screen
+
+```
+Great. Now pull just the logo out of that title screen as its own asset. Keep the same big brushed
+剣 and the red slash through it, but:
+- remove the samurai figure, the paper background, PRESS START and the copyright line;
+- make the 剣 off-white ink (#f4efe4) instead of black, because it will sit over a dark,
+  dimmed gameplay scene;
+- keep the slash, the CHANBARA CLASH wordmark and the seal in the same red (#d0101a);
+- replace the seal's characters with the real characters 武蔵 (Musashi) in seal script, nothing
+  invented;
+- keep the 剣 a correct, legible character.
+Transparent background PNG, 2048 px wide, centred with padding, still readable at 320 px wide.
+Then give me the same logo once more with the 剣 in black ink for light backgrounds.
+```
