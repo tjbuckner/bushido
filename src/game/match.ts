@@ -108,7 +108,7 @@ export class Match {
   nextRound(): void {
     this.round++;
     this.roundSeq++;
-    this.world = createDuel(KATANA, KATANA, 3.2, this.rules);
+    this.world = createDuel(KATANA, KATANA, this.rules.startGap ?? 4.5, this.rules);
     if (this.structure === 'tug') {
       this.world.tug = { runner: -1 };
       this.tug = { screen: 0, seq: this.tug.seq, respawnIn: [-1, -1], slow: 0, hold: 0, winner: -1 };

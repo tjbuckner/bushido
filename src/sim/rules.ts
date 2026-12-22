@@ -61,8 +61,10 @@ export interface Ruleset {
   /** Frames to move between stances; attacks and catches wait for it (0 = instant). Makes a stance a
    *  commitment the opponent can read; switching late costs a beat. */
   stanceFrames: number;
+  /** Distance between the fighters at the start of a round, metres. */
+  startGap: number;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8 };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, startGap: 4.5 };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short
