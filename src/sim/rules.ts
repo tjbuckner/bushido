@@ -76,7 +76,7 @@ export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true
  * so a push slides over ~6 frames after any hitstop instead of teleporting. Kills don't push
  * (the ragdoll sells those); the shove uses SHOVE.push.
  */
-export const KNOCK = { clash: 0.25, clashLoser: 0.4, perfect: 0.5, block: 0.2, deflect: 0.4, wound: 0.15, punch: 0.35, rate: 0.35 } as const;
+export const KNOCK = { clash: 0.4, clashLoser: 0.55, perfect: 0.6, block: 0.2, deflect: 0.4, wound: 0.15, punch: 0.35, rate: 0.35 } as const;
 
 /** Picking a dropped weapon back up: stand over it and press catch. You're open the whole time. */
 export const PICKUP = { reach: 0.5, grab: 14, total: 26 } as const;

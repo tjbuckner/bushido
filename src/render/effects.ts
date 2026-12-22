@@ -80,6 +80,24 @@ export class Effects {
     this.glints.push({ mesh: a, follow, t: 0 });
   }
 
+/** Steel on steel: a big white four-point star (bigger than the attack tell) at the contact point. */
+  clashStar(at: Vector3, size = 1): void {
+    const mat = new StandardMaterial('clash-star', this.scene);
+    mat.emissiveColor = Color3.White(); mat.diffuseColor = Color3.Black(); mat.disableLighting = true;
+    const s = 0.9 * size;
+    const a = MeshBuilder.CreateBox('star', { width: s, height: 0.04, depth: 0.001 }, this.scene);
+    const b = MeshBuilder.CreateBox('star2', { width: 0.04, height: s, depth: 0.001 }, this.scene);
+    const c = MeshBuilder.CreateBox('star3', { width: s * 0.45, height: 0.025, depth: 0.001 }, this.scene);
+    const d = MeshBuilder.CreateBox('star4', { width: s * 0.45, height: 0.025, depth: 0.001 }, this.scene);
+    c.rotation.z = Math.PI / 4; d.rotation.z = -Math.PI / 4;
+    a.material = b.material = c.material = d.material = mat;
+    b.parent = c.parent = d.parent = a;
+    a.billboardMode = 7;
+    const p = at.clone();
+    a.position.copyFrom(p);
+    this.glints.push({ mesh: a, follow: () => p, t: 0 });
+  }
+
   /** A puff of dust at the feet (knockdowns): grey sparks that drift up and fade. */
   dust(at: Vector3): void {
     for (let i = 0; i < 16; i++) {

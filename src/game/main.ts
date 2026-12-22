@@ -63,7 +63,21 @@ S.attach(camera);
 const ARENA_HALF = 7;
 let stage: Stage = buildStage(scene, 'dojo', ARENA_HALF);
 let ambience: AudioBufferSourceNode | null = null;
+/** Attract demo stages come from a shuffle bag: every stage once before any repeats, never twice in a row. */
+let demoBag: StageId[] = [];
+let lastDemoStage: StageId | null = null;
+let shownStage: StageId | null = null;
+const curStageId = (): StageId | null => shownStage;
+function nextDemoStage(): StageId {
+  if (!demoBag.length) {
+    demoBag = STAGES.map((st) => st.id).sort(() => Math.random() - 0.5);
+    if (demoBag[demoBag.length - 1] === lastDemoStage && demoBag.length > 1) demoBag.unshift(demoBag.pop()!);
+  }
+  return demoBag.pop()!;
+}
+
 function setStage(id: StageId): void {
+  shownStage = id;
   ambience?.stop(); ambience = null;
   if (id === 'grass') ambience = play('wind', { volume: 0.35, loop: true });
   if (stage.id === id) return;
@@ -209,7 +223,8 @@ function start(m: Mode, keepMenu = false): void {
     : [bot(settings.levelA, c1, `A · Lv${settings.levelA}`), bot(settings.levelB, c2, `B · Lv${settings.levelB}`)];
   match = new Match(sides, m === 'botbot' || m === 'demo' ? 1e9 : 5, settings.seed ?? (Date.now() % 100000) + 1, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure);
   // Demo: every bout is a fresh random pairing on a random stage (the first honours ?stage=).
-  setStage(m === 'demo' && demoBouts++ > 0 ? pick(STAGES).id : settings.stage);
+  setStage(m === 'demo' && demoBouts++ > 0 ? nextDemoStage() : settings.stage);
+  lastDemoStage = m === 'demo' ? curStageId() : lastDemoStage;
   buildViews(match);
   if (m === 'bot' || m === 'local') startLog(match, m, settings.stage);
   effects.clear();
@@ -643,12 +658,14 @@ function afterTick(m: Match): void {
       play('sheathe', { volume: 0.6, rate: 1.3 });
     } else if (e.block) {
       effects.sparks(at, 10);
+      effects.clashStar(at, 0.6);
       play('block', { volume: 0.8 });
       shake = Math.max(shake, 0.05);
     } else if (e.perfect) {
       // Perfect Defense is the big moment: the longest freeze (in the sim), a burst of sparks, a
       // shockwave ring, a white flash, a double clang and the camera punching in.
       effects.sparks(at, 44);
+      effects.clashStar(at, 1.5);
       shockwave(at);
       play('parry', { volume: 1 });
       play('clash', { volume: 0.6, rate: 0.7 });
@@ -656,10 +673,13 @@ function afterTick(m: Match): void {
       hud.pop(0.5);
       punch = Math.max(punch, 1);
     } else {
-      effects.sparks(at, 16);
-      play('clash', { volume: 0.85 });
-      shake = Math.max(shake, 0.07);
-      hud.pop(0.1);
+      // Steel on steel: a bright star, a ring and sparks so a clash always reads.
+      effects.sparks(at, 24);
+      effects.clashStar(at);
+      shockwave(at);
+      play('clash', { volume: 0.9 });
+      shake = Math.max(shake, 0.09);
+      hud.pop(0.18);
     }
     if (e.type !== 'hit' && blindOn()) ping(BLIND_TARGET, 1);
   }
