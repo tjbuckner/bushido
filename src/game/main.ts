@@ -48,7 +48,7 @@ const S = createScene(canvas, '#141216');
 const wipe = new Wipe(canvas);      // Kurosawa wipe for every scene change
 const { engine, scene } = S;
 const camera = new FreeCamera('cam', new Vector3(0, 1.4, -5), scene);
-camera.minZ = 0.05;
+camera.minZ = 0.3;   // near plane: depth precision scales with it, and nothing comes closer
 camera.fov = 0.75;
 S.attach(camera);
 const ARENA_HALF = 7;

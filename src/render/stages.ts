@@ -98,7 +98,7 @@ function bamboo(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
   ground(scene, half, '#4a4430');
   for (let i = 0; i < 120; i++) {                                    // leaf litter
     const leaf = MeshBuilder.CreateBox('litter', { width: 0.2, height: 0.01, depth: 0.06 }, scene);
-    leaf.position.set(rnd(-half - 4, half + 4), 0.005, rnd(-1.5, 4));
+    leaf.position.set(rnd(-half - 4, half + 4), 0.02, rnd(-1.5, 4));
     leaf.rotation.y = rnd(0, 3);
     leaf.material = flat(scene, Math.random() < 0.5 ? '#6d6a3a' : '#57502e');
   }
@@ -155,7 +155,7 @@ function bamboo(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
         f.life -= dt;
         f.m.position.addInPlace(f.v.scale(dt));
         f.m.rotation.y += dt * 3;
-        if (f.m.position.y < 0.01 || f.life < 0) { f.m.position.y = Math.max(f.m.position.y, 0.006); if (f.life < 0) { f.m.dispose(); falling.splice(i, 1); } else f.v.setAll(0); }
+        if (f.m.position.y < 0.01 || f.life < 0) { f.m.position.y = Math.max(f.m.position.y, 0.025); if (f.life < 0) { f.m.dispose(); falling.splice(i, 1); } else f.v.setAll(0); }
       }
     },
   };
@@ -174,7 +174,7 @@ function snowBridge(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'>
   deck.material = flat(scene, '#e9edf2');
   for (let x = -W / 2; x < W / 2; x += 0.35) {                         // planks showing through
     const p = MeshBuilder.CreateBox('plank', { width: 0.02, height: 0.005, depth: 2.4 }, scene);
-    p.position.set(x, 0.001, 0.3);
+    p.position.set(x, 0.012, 0.3);     // well clear of the deck: thinner flickers (depth precision)
     p.material = flat(scene, '#c9cfd8');
   }
   // Front curb stays low so it never hides legs (stance and crouch are gameplay information).

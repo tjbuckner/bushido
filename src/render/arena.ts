@@ -14,7 +14,7 @@ export function buildDojo(scene: Scene, halfWidth: number): void {
   floor.material = flat(scene, '#5a4230');
   for (let x = -W / 2; x < W / 2; x += 0.6) {                         // board seams
     const seam = MeshBuilder.CreateBox('seam', { width: 0.02, height: 0.005, depth: 6 }, scene);
-    seam.position.set(x, 0.001, 1);
+    seam.position.set(x, 0.012, 1);       // well clear of the floor: thinner flickers (depth precision)
     seam.material = flat(scene, '#3d2c20');
   }
   const wall = MeshBuilder.CreateBox('wall', { width: W, height: 3.4, depth: 0.1 }, scene);
