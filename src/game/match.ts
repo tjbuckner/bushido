@@ -4,6 +4,7 @@ import type { Intent } from '../sim/types';
 import { NO_INTENT } from '../sim/types';
 import type { World } from '../sim/world';
 import { createDuel, stepWorld } from '../sim/world';
+import { createFighter } from '../sim/fighter';
 import { cloneWorld } from '../sim/snapshot';
 import { DEFAULT_RULES } from '../sim/rules';
 import type { Ruleset } from '../sim/rules';
@@ -32,6 +33,21 @@ export const INTRO_TICKS = 100;
 export const OUTCOME_TICKS = 170;
 const SLOWMO_TICKS = 80;          // first part of the outcome plays in slow motion
 
+/**
+ * Match structures. 'duel': rounds, first to N kills (Bushido Blade). 'tug': Nidhogg's tug of war.
+ * A kill gives the killer right of way: they run for their end of the map while the victim respawns
+ * ahead of them to block. Leaving the screen at your end moves the fight one screen along; leave
+ * the last screen and you win. Killing the runner steals right of way.
+ */
+export type Structure = 'duel' | 'tug';
+export const TUG = {
+  screens: 2,           // screens on each side of the middle one (5 in all)
+  respawn: 90,          // ticks a cut-down fighter stays down
+  ahead: 5,             // metres ahead of the runner the defender respawns
+  slowmo: 36,           // kill slow motion, short: the run is the reward
+  enter: 30,            // ticks of no input after a screen change (covers the wipe)
+};
+
 /** One row per round. Bot-vs-bot experiments and the in-game "export log" button both use this. */
 export interface RoundLog {
   round: number;
@@ -49,6 +65,7 @@ export interface RoundLog {
 export interface MatchSnapshot {
   world: World; phase: Phase; phaseTick: number; round: number; roundTicks: number; lastResult: string;
   wins: number[]; log: RoundLog[]; fatalZone: string;
+  tug: { screen: number; seq: number; respawnIn: number[]; slow: number; hold: number; winner: number };
   tally: { hits: Partial<Record<Zone, number>>; clashes: number; perfects: number; blocks: number; evades: number; disarms: number };
 }
 
@@ -63,14 +80,30 @@ export class Match {
   private bots: (Bot | null)[] = [];
   private fatalZone = '';
   private tally = { hits: {} as Partial<Record<Zone, number>>, clashes: 0, perfects: 0, blocks: 0, evades: 0, disarms: 0 };
+  /** Tug of war state. screen: 0 = middle, + toward side 0's end. seq counts screen changes (the
+   *  renderer wipes on change). respawnIn: ticks until a downed fighter returns, -1 = up. */
+  tug = { screen: 0, seq: 0, respawnIn: [-1, -1], slow: 0, hold: 0, winner: -1 };
 
-  constructor(readonly sides: [Side, Side], readonly firstTo = 5, private seed = 1, readonly rules: Ruleset = DEFAULT_RULES) {
+  constructor(readonly sides: [Side, Side], readonly firstTo = 5, private seed = 1, readonly rules: Ruleset = DEFAULT_RULES,
+    readonly structure: Structure = 'duel') {
     this.nextRound();
+  }
+
+  /** Side index that has right of way in tug of war, -1 if nobody. */
+  get runner(): number { return this.world.tug?.runner ?? -1; }
+  /** Which side won the match (once phase is 'over'). */
+  get matchWinner(): number {
+    if (this.structure === 'tug') return this.tug.winner;
+    return this.sides[0].wins === this.sides[1].wins ? -1 : this.sides[0].wins > this.sides[1].wins ? 0 : 1;
   }
 
   nextRound(): void {
     this.round++;
     this.world = createDuel(KATANA, KATANA, 3.2, this.rules);
+    if (this.structure === 'tug') {
+      this.world.tug = { runner: -1 };
+      this.tug = { screen: 0, seq: this.tug.seq, respawnIn: [-1, -1], slow: 0, hold: 0, winner: -1 };
+    }
     this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, disarms: 0 };
     this.bots = this.sides.map((s, i) => (s.control.kind === 'bot' ? new Bot(i, s.control.level, this.seed * 1000 + this.round * 2 + i) : null));
     this.phase = 'intro';
@@ -80,6 +113,7 @@ export class Match {
 
   /** Simulation speed multiplier for the current moment (kill cam slow motion). */
   get timeScale(): number {
+    if (this.structure === 'tug') return this.tug.slow > 0 ? 0.3 : 1;
     return this.phase === 'outcome' && this.phaseTick < SLOWMO_TICKS ? 0.3 : 1;
   }
 
@@ -95,7 +129,7 @@ export class Match {
     const intents = this.sides.map((s, i) => {
       const bot = this.bots[i];
       const live = bot ? bot.think(w) : human[(s.control as { slot: number }).slot] ?? NO_INTENT;
-      return this.phase === 'fight' ? live : NO_INTENT;
+      return this.phase === 'fight' && this.tug.hold <= 0 ? live : NO_INTENT;
     });
     stepWorld(w, intents);
     for (const e of w.events) {
@@ -109,6 +143,7 @@ export class Match {
     this.phaseTick++;
 
     if (this.phase === 'intro' && this.phaseTick >= INTRO_TICKS) { this.phase = 'fight'; this.phaseTick = 0; }
+    else if (this.phase === 'fight' && this.structure === 'tug') this.stepTug();
     else if (this.phase === 'fight') {
       this.roundTicks++;
       const dead = w.fighters.map((f) => f.state.t === 'dead');
@@ -120,6 +155,68 @@ export class Match {
       if (this.sides.some((s) => s.wins >= this.firstTo)) { this.phase = 'over'; this.phaseTick = 0; }
       else this.nextRound();
     }
+  }
+
+  /** One tick of tug-of-war flow (after the world has stepped). */
+  private stepTug(): void {
+    const w = this.world, t = this.tug;
+    this.roundTicks++;
+    if (t.slow > 0) t.slow--;
+    if (t.hold > 0) t.hold--;
+    // New deaths (after the same two-tick grace as duels, so a trade can land).
+    const fresh = w.fighters.map((f, i) => f.state.t === 'dead' && t.respawnIn[i]! < 0);
+    if (fresh.some(Boolean) && !w.events.length) {
+      const dead = w.fighters.map((f) => f.state.t === 'dead');
+      let killer = -1;
+      if (dead[0] && !dead[1]) killer = 1; else if (dead[1] && !dead[0]) killer = 0;
+      fresh.forEach((d, i) => { if (d) t.respawnIn[i] = TUG.respawn; });
+      if (killer >= 0) { this.sides[killer]!.wins++; w.tug = { runner: killer }; }
+      this.lastResult = killer < 0 ? 'DOUBLE KILL' : `${this.sides[killer]!.name} cuts down ${this.sides[1 - killer]!.name}`;
+      this.tally.disarms = w.fighters.filter((f) => f.disarmed).length;
+      this.log.push({ round: this.log.length + 1, winner: killer, ticks: this.roundTicks, how: killer < 0 ? 'trade' : this.fatalZone || '?', ...this.tally });
+      this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, disarms: 0 };
+      this.fatalZone = '';
+      this.roundTicks = 0;
+      t.slow = TUG.slowmo;
+    }
+    // Respawns: ahead of the runner, facing them. With no room ahead, wait for the next screen.
+    const run = this.runner;
+    w.fighters.forEach((f, i) => {
+      if (t.respawnIn[i]! < 0 || f.state.t !== 'dead') return;
+      if (t.respawnIn[i]! > 0) { t.respawnIn[i]!--; return; }
+      const r = run >= 0 && run !== i ? w.fighters[run]! : null;
+      let x: number;
+      if (r && r.state.t !== 'dead') {
+        const dir = run === 0 ? 1 : -1;
+        x = r.pos.x + dir * TUG.ahead;
+        if (x > w.bounds.max - 0.8 || x < w.bounds.min + 0.8) return;          // no room: next screen
+      } else x = i === 0 ? -1.6 : 1.6;                                           // double kill: back to the middle
+      this.respawn(i, x);
+    });
+    // The runner leaves the screen at their end: next screen, or the match.
+    if (run >= 0) {
+      const r = w.fighters[run]!, dir = run === 0 ? 1 : -1;
+      if (r.state.t !== 'dead' && (dir > 0 ? r.pos.x >= w.bounds.max - 0.05 : r.pos.x <= w.bounds.min + 0.05)) {
+        if (Math.abs(t.screen + dir) > TUG.screens) {
+          t.winner = run;
+          this.lastResult = `${this.sides[run]!.name} reaches the end`;
+          this.phase = 'over'; this.phaseTick = 0;
+          return;
+        }
+        t.screen += dir; t.seq++; t.hold = TUG.enter; t.slow = 0;
+        const entry = dir > 0 ? w.bounds.min + 1 : w.bounds.max - 1;
+        this.respawn(run, entry, dir as 1 | -1);
+        this.respawn(1 - run, entry + dir * (TUG.ahead + 1));
+      }
+    }
+  }
+
+  /** Put side i back on its feet at x, fresh (wounds healed, armed), facing `facing` or the other fighter. */
+  private respawn(i: number, x: number, facing?: 1 | -1): void {
+    const w = this.world, old = w.fighters[i]!, other = w.fighters[1 - i]!;
+    const face = facing ?? (other.pos.x >= x ? 1 : -1);
+    w.fighters[i] = createFighter(i, old.team, old.weapon, x, face);
+    this.tug.respawnIn[i] = -1;
   }
 
   private decide(dead: boolean[]): void {
@@ -151,6 +248,7 @@ export class Match {
       roundTicks: this.roundTicks, lastResult: this.lastResult, wins: this.sides.map((s) => s.wins),
       log: [...this.log], fatalZone: this.fatalZone,   // entries are never mutated, so sharing them is safe
       tally: { ...this.tally, hits: { ...this.tally.hits } },
+      tug: { ...this.tug, respawnIn: [...this.tug.respawnIn] },
     };
   }
 
@@ -162,6 +260,7 @@ export class Match {
     this.log.splice(0, this.log.length, ...s.log);
     this.fatalZone = s.fatalZone;
     this.tally = { ...s.tally, hits: { ...s.tally.hits } };
+    this.tug = { ...s.tug, respawnIn: [...s.tug.respawnIn] };
   }
 
   rematch(): void {

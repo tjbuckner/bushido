@@ -37,6 +37,7 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 
 ## Dev URLs (game page)
 - `?mode=botbot&a=5&b=9&speed=2&hitboxes=1` bot vs bot; `?mode=bot&blind=1` blind prototype
+- `&tug=1` Nidhogg tug of war (`Match` structure `tug`, rules in `TUG`); `npx tsx scripts/tug-stats.ts 7 7` = balance over 20 bot matches
 - `&seed=3&until=kill&after=12` fast-forward to just after the first kill (repeatable)
 - Headless screenshots: Chrome `--headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --screenshot=...` against `vite preview`
 

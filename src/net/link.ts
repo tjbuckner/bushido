@@ -1,5 +1,6 @@
 import { Peer } from 'peerjs';
 import type { DataConnection } from 'peerjs';
+import type { Structure } from '../game/match';
 import type { Ruleset } from '../sim/rules';
 import type { NetMsg } from './rollback';
 
@@ -16,7 +17,7 @@ export const newRoomCode = () => Array.from({ length: 4 }, () => ALPHABET[Math.f
 export const normalizeCode = (s: string) => s.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 const peerId = (code: string) => `chanbara-clash-room-${code}`;
 
-export interface StartSettings { seed: number; stage: string; rules: Ruleset; costumes: [number, number]; firstTo: number }
+export interface StartSettings { seed: number; stage: string; rules: Ruleset; costumes: [number, number]; firstTo: number; structure?: Structure }
 
 export type Wire =
   | { k: 'net'; m: NetMsg }

@@ -18,7 +18,7 @@ import { Link, newRoomCode, normalizeCode } from '../net/link';
 import type { StartSettings } from '../net/link';
 import { RollbackSession } from '../net/rollback';
 import type { RollbackGame } from '../net/rollback';
-import type { MatchSnapshot } from './match';
+import type { MatchSnapshot, Structure } from './match';
 import { MUSASHI, ROSTER } from '../render/characters';
 import type { CharacterLook } from '../render/puppet';
 import { Effects } from '../render/effects';
@@ -75,6 +75,7 @@ const settings = {
   seed: null as number | null,           // fixed seed for repeatable bot matches (dev)
   stage: 'dojo' as StageId,
   rules: { ...DEFAULT_RULES } as Ruleset,
+  structure: 'duel' as Structure,        // duel rounds, or Nidhogg tug of war
 };
 let mode: Mode = 'bot';
 let match: Match | null = null;
@@ -127,6 +128,12 @@ function renderMenu(): void {
   btn(row, settings.blind ? 'on: you see by sound' : 'off', settings.blind, () => { settings.blind = !settings.blind; renderMenu(); });
   row.appendChild(el('small', 'vs Bot only: the Blind Wanderer idea'));
   opts.appendChild(row);
+  opts.appendChild(el('label', 'Match'));
+  const mrow = el('div', '', 'row');
+  btn(mrow, 'duel: first to 5', settings.structure === 'duel', () => { settings.structure = 'duel'; renderMenu(); });
+  btn(mrow, 'tug of war', settings.structure === 'tug', () => { settings.structure = 'tug'; renderMenu(); });
+  mrow.appendChild(el('small', 'tug of war: a kill gives you right of way; run for your end of the map'));
+  opts.appendChild(mrow);
   opts.appendChild(el('label', 'Stage'));
   const si = STAGES.findIndex((s) => s.id === settings.stage);
   stepper(opts, si, 0, STAGES.length - 1, (v) => { settings.stage = STAGES[v]!.id; }, (v) => STAGES[v]!.name);
@@ -194,12 +201,13 @@ function start(m: Mode): void {
     : m === 'local' ? [human(0, 'P1'), human(1, 'P2')]
     : m === 'demo' ? demoSides(bot)
     : [bot(settings.levelA, c1, `A · Lv${settings.levelA}`), bot(settings.levelB, c2, `B · Lv${settings.levelB}`)];
-  match = new Match(sides, m === 'botbot' || m === 'demo' ? 1e9 : 5, settings.seed ?? (Date.now() % 100000) + 1, { ...settings.rules });
+  match = new Match(sides, m === 'botbot' || m === 'demo' ? 1e9 : 5, settings.seed ?? (Date.now() % 100000) + 1, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure);
   // Demo: every bout is a fresh random pairing on a random stage (the first honours ?stage=).
   setStage(m === 'demo' && demoBouts++ > 0 ? pick(STAGES).id : settings.stage);
   buildViews(match);
   effects.clear();
   lastRound = match.round;
+  lastScreen = match.tug.seq;
   paused = false;
   applyBlindLighting(m === 'bot' && settings.blind);
   showMenu(false);
@@ -307,7 +315,7 @@ function hostStart(): void {
   if (!net || online.s !== 'lobby') return;
   let guest: number;
   guest = 1;                                                    // same character: the guest gets the alt palette
-  const s: StartSettings = { seed: (Date.now() % 100000) + 1, stage: settings.stage, rules: { ...settings.rules }, costumes: [0, guest], firstTo: 5 };
+  const s: StartSettings = { seed: (Date.now() % 100000) + 1, stage: settings.stage, rules: { ...settings.rules }, costumes: [0, guest], firstTo: 5, structure: settings.structure };
   net.link.send({ k: 'start', s });
   startOnline(s, 0);
 }
@@ -316,12 +324,13 @@ function startOnline(s: StartSettings, slot: 0 | 1): void {
   if (!net) return;
   mode = 'online';
   const side = (i: 0 | 1): Side => ({ name: `${i === 0 ? 'HOST' : 'GUEST'}${i === slot ? ' (you)' : ''}`, look: MUSASHI, costume: s.costumes[i], control: { kind: 'human', slot: i }, wins: 0 });
-  const m = new Match([side(0), side(1)], s.firstTo, s.seed, s.rules);
+  const m = new Match([side(0), side(1)], s.firstTo, s.seed, s.rules, s.structure ?? 'duel');
   match = m;
   setStage(s.stage as StageId);
   buildViews(m);
   effects.clear();
   lastRound = m.round;
+  lastScreen = m.tug.seq;
   paused = false;
   applyBlindLighting(false);
   const game: RollbackGame<MatchSnapshot> = {
@@ -390,6 +399,7 @@ function shockwave(at: Vector3): void {
 }
 let renderFrame = 0;
 let lastRound = 0;
+let lastScreen = 0;                  // tug of war: screen changes wipe like new rounds
 const rings: { mesh: Mesh; t: number }[] = [];
 const BLIND_VIEWER = 0, BLIND_TARGET = 1;
 const blindOn = () => mode === 'bot' && settings.blind;
@@ -623,6 +633,11 @@ engine.runRenderLoop(() => {
         if (mode === 'demo') { wipe.start(() => start('demo')); break; }   // demo: new fighters and stage after every kill
         wipe.start(() => { effects.clear(); buildViews(m); });
       }
+      if (m.tug.seq !== lastScreen) {                  // tug of war: the runner left the screen
+        lastScreen = m.tug.seq;
+        const dir = m.runner === 0 ? -1 : 1;           // the new screen slides in from the side being run toward
+        wipe.start(() => { effects.clear(); buildViews(m); }, { dir });
+      }
       if (stepOnce) { stepOnce = false; acc = 0; break; }
     }
     if (paused) acc = 0;
@@ -644,7 +659,8 @@ engine.runRenderLoop(() => {
       p.root.rotation.y = (f.facing * Math.PI) / 2;
       p.updateShadow();
       // After the slow-mo, the round's winner does their victory pose (presentation only).
-      const won = m.phase !== 'fight' && m.phase !== 'intro' && m.log.length > 0 && m.log[m.log.length - 1]!.winner === i && f.state.t !== 'dead';
+      const won = m.structure === 'tug' ? m.phase === 'over' && m.matchWinner === i
+        : m.phase !== 'fight' && m.phase !== 'intro' && m.log.length > 0 && m.log[m.log.length - 1]!.winner === i && f.state.t !== 'dead';
       if (won && m.timeScale === 1) {
         if (v.winT < 1.45 && v.winT + dt >= 1.45 && p.look.weapon.id === 'katana') play('sheathe', { volume: 0.8 });   // noto
         v.winT += dt;
@@ -713,7 +729,10 @@ engine.runRenderLoop(() => {
     camTarget.set(showcase.target.x, showcase.target.y, showcase.target.z);
   } else if (m) {
     const fs = m.world.fighters;
-    const xs = fs.map((f) => f.pos.x);
+    // Tug of war: frame whoever is standing, and look ahead of a lone runner.
+    const up = m.structure === 'tug' ? fs.filter((f) => f.state.t !== 'dead') : fs;
+    const xs = (up.length ? up : fs).map((f) => f.pos.x);
+    if (m.structure === 'tug' && up.length === 1 && m.runner >= 0) xs.push(xs[0]! + (m.runner === 0 ? 2.5 : -2.5));
     let midX = (Math.min(...xs) + Math.max(...xs)) / 2;
     const dist = Math.max(...xs) - Math.min(...xs);
     let z = -Math.max(3.8, dist * 0.85 + 2.8), y = 1.3 + dist * 0.04;
@@ -750,6 +769,7 @@ engine.runRenderLoop(() => {
   if (q.get('speed')) settings.speed = Number(q.get('speed'));
   if (q.get('hitboxes') === '1') settings.hitboxes = true;
   if (q.get('blind') === '1') settings.blind = true;
+  if (q.get('tug') === '1') settings.structure = 'tug';
   if (q.get('seed')) settings.seed = Number(q.get('seed'));
   const qs = STAGES.find((s) => s.id === q.get('stage'));
   if (qs) settings.stage = qs.id;
@@ -766,7 +786,10 @@ engine.runRenderLoop(() => {
   const started = match as Match | null;   // assigned inside start(); TS can't see that
   if (started && q.get('until') === 'kill') {
     const m = started;
-    for (let t = 0; t < 60 * 120 && !(m.phase === 'outcome' && m.phaseTick >= Number(q.get('after') ?? 12)); t++) {
+    let since = -1;                                   // tug of war has no outcome phase: count ticks since the kill
+    const after = Number(q.get('after') ?? 12);
+    for (let t = 0; t < 60 * 120 && !(m.phase === 'outcome' && m.phaseTick >= after) && since < after; t++) {
+      if (m.structure === 'tug' && (since >= 0 || m.log.length > 0)) since++;
       m.world.fighters.forEach((f, i) => views[i]?.prev.set(f.pos.x, f.pos.y, f.pos.z));
       m.step(humanIntents());
       afterTick(m);

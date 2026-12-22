@@ -28,4 +28,28 @@ check('kill cam slow motion happened', slowmoSeen);
 m.rematch();
 check('rematch resets the score', m.sides.every((s) => s.wins === 0) && m.round === 1 && m.phase === 'intro');
 
+// Tug of war: bots play until someone runs off the last screen.
+{
+  const run = (seed: number) => {
+    const t = new Match([side('A', 7, 0), side('B', 7, 1)], 99, seed, undefined, 'tug');
+    const screens = new Set<number>();
+    let ticks = 0, runnerChanges = 0, last = -1;
+    for (; ticks < 60 * 60 * 10 && t.phase !== 'over'; ticks++) {
+      t.step([]);
+      screens.add(t.tug.screen);
+      if (t.runner !== last) { runnerChanges++; last = t.runner; }
+    }
+    return { t, screens, ticks, runnerChanges };
+  };
+  const a = run(5), b = run(5);
+  console.log(`tug: winner ${'AB'[a.t.tug.winner] ?? '-'} after ${(a.ticks / 60).toFixed(0)}s, kills ${a.t.log.length}, screens visited ${[...a.screens].sort((x, y) => x - y).join(',')}, right of way changed ${a.runnerChanges - 1}x`);
+  check('tug: someone runs off the last screen and wins', a.t.phase === 'over' && a.t.tug.winner >= 0);
+  check('tug: the fight moved across several screens', a.screens.size >= 3);
+  check('tug: same seed, same match (deterministic)', a.ticks === b.ticks && a.t.tug.winner === b.t.tug.winner && a.t.log.length === b.t.log.length);
+  const snap = a.t.snapshot();
+  a.t.rematch();
+  a.t.restore(snap);
+  check('tug: snapshot/restore keeps the tug state', a.t.phase === 'over' && a.t.tug.winner === b.t.tug.winner);
+}
+
 if (failures) { console.error(`\n${failures} check(s) failed`); process.exit(1); }

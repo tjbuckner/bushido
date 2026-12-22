@@ -2,6 +2,37 @@ import { HUMAN_BODY } from '../sim/body';
 import type { Fighter } from '../sim/fighter';
 import type { Zone } from '../sim/types';
 import type { Match, Side } from './match';
+import { TUG } from './match';
+
+const P_COLORS = ['#d8a24a', '#6fa0ff'];
+
+/** Streets of Rage-style GO sign with 走れ (run!), pointing the runner's way. */
+function runSign(dir: number, color: string): string {
+  return `<div class="tug-run" style="position:absolute;top:30%;${dir > 0 ? 'right:3%' : 'left:3%'};text-align:center;animation:tugblink .5s steps(2) infinite">
+    <svg viewBox="0 0 420 200" style="width:clamp(160px,24vw,320px);overflow:visible;filter:drop-shadow(0 6px 0 #000);${dir < 0 ? 'transform:scaleX(-1)' : ''}">
+      <polygon points="10,52 250,52 250,8 410,100 250,192 250,148 10,148" fill="#d42a1c" stroke="#fff3c4" stroke-width="10" stroke-linejoin="round"/>
+      <text x="150" y="128" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="92" font-style="italic" fill="#fff3c4" stroke="#1a0804" stroke-width="6" paint-order="stroke" ${dir < 0 ? 'transform="translate(300,0) scale(-1,1)"' : ''}>RUN!</text>
+    </svg>
+    <div style="font-family:'Yuji Boku',serif;font-size:clamp(24px,3.4vw,46px);color:#fff3c4;margin-top:-4px;text-shadow:0 3px 0 #1a0804,0 0 10px ${color}">走れ！</div>
+  </div>`;
+}
+
+/** The tug-of-war map: one cell per screen, 終 at each end, the current screen marked. */
+function tugStrip(m: Match): string {
+  const n = TUG.screens, run = m.runner;
+  const cells: string[] = [];
+  // Side 1's end on the left, side 0's on the right (side 0 runs toward +x).
+  cells.push(`<span style="width:26px;height:26px;display:grid;place-items:center;border:2px solid ${P_COLORS[1]};background:#120f0e;font-family:'Yuji Boku',serif;color:${P_COLORS[1]}">終</span>`);
+  for (let k = -n; k <= n; k++) {
+    const cur = k === m.tug.screen;
+    const fill = cur ? (run >= 0 ? P_COLORS[run]! : '#cfc6ad') : '#2c2924';
+    cells.push(`<span style="position:relative;width:${k === 0 ? 14 : 32}px;height:${k === 0 ? 14 : 11}px;${k === 0 ? 'transform:rotate(45deg)' : 'transform:skewX(-14deg)'};background:${fill};border:1px solid #000">${cur && run >= 0 ? `<span style="position:absolute;left:50%;top:-22px;transform:translateX(-50%) ${k === 0 ? 'rotate(-45deg)' : 'skewX(14deg)'};font:12px Anton,Impact,sans-serif;color:${P_COLORS[run]}">${run === 0 ? '▶' : '◀'}</span>` : ''}</span>`);
+  }
+  cells.push(`<span style="width:26px;height:26px;display:grid;place-items:center;border:2px solid ${P_COLORS[0]};background:#120f0e;font-family:'Yuji Boku',serif;color:${P_COLORS[0]}">終</span>`);
+  const who = run >= 0 ? `RIGHT OF WAY: ${m.sides[run]!.name}` : 'FIRST BLOOD TAKES RIGHT OF WAY';
+  return `<div style="position:absolute;left:50%;top:3%;transform:translateX(-50%);display:flex;align-items:center;gap:7px;background:rgba(10,9,8,.75);padding:7px 12px;border:1px solid #2a2722">${cells.join('')}</div>
+    <div style="position:absolute;left:50%;top:calc(3% + 46px);transform:translateX(-50%);color:#cfc6ad;font-size:11px;letter-spacing:.2em;text-shadow:0 2px 0 #000;white-space:nowrap">${who}</div>`;
+}
 
 /**
  * DOM overlay. No health bars (there's no health): a card per player with a portrait, names,
@@ -47,13 +78,16 @@ export class Hud {
     this.root.innerHTML = `
       <div class="card left"></div><div class="card right"></div>
       <div class="banner"><div class="big"></div><div class="small"></div></div>
-      <div class="flash"></div>`;
+      <div class="flash"></div><div class="tug"></div>
+      <style>@keyframes tugblink { 50% { opacity: 0.25 } }</style>`;
     parent.appendChild(this.root);
     this.cards = [...this.root.querySelectorAll<HTMLElement>('.card')];
     this.banner = this.root.querySelector('.banner .big')!;
     this.sub = this.root.querySelector('.banner .small')!;
     this.flash = this.root.querySelector('.flash')!;
+    this.tug = this.root.querySelector('.tug')!;
   }
+  private tug: HTMLElement;
 
   set visible(on: boolean) { this.root.style.display = on ? '' : 'none'; }
 
@@ -67,7 +101,8 @@ export class Hud {
   update(m: Match, extraSub = ''): void {
     m.sides.forEach((s, i) => {
       const f = m.world.fighters[i]!;
-      const pips = m.firstTo > 9
+      const pips = m.structure === 'tug' ? `<span>${s.wins} kills</span>`
+        : m.firstTo > 9
         ? `<span>${s.wins} wins</span>`                       // endless (bot vs bot) matches
         : Array.from({ length: m.firstTo }, (_, k) => `<span class="pip${k < s.wins ? ' on' : ''}"></span>`).join('');
       const costume = s.look.costumes[0]!;
@@ -85,10 +120,17 @@ export class Hud {
     });
 
     let big = '', small = extraSub;
-    if (m.phase === 'intro') { big = m.phaseTick < 60 ? `ROUND ${m.round}` : 'BEGIN'; }
+    if (m.structure === 'tug') {
+      // Tug of war: the map, and a RUN! sign while the runner has an open road.
+      const run = m.runner, f = run >= 0 ? m.world.fighters[run] : undefined;
+      const open = f && f.state.t !== 'dead' && m.world.fighters.some((o, i) => i !== run && o.state.t === 'dead') && m.phase === 'fight';
+      const html = tugStrip(m) + (open ? runSign(run === 0 ? 1 : -1, P_COLORS[run]!) : '');
+      if (this.tug.dataset.html !== html) { this.tug.innerHTML = html; this.tug.dataset.html = html; }
+    } else if (this.tug.dataset.html) { this.tug.innerHTML = ''; this.tug.dataset.html = ''; }
+    if (m.phase === 'intro') { big = m.structure === 'tug' ? (m.phaseTick < 60 ? 'TUG OF WAR' : 'BEGIN') : m.phaseTick < 60 ? `ROUND ${m.round}` : 'BEGIN'; }
     else if (m.phase === 'outcome') { big = m.lastResult.startsWith('DOUBLE') ? 'DOUBLE KILL' : 'CUT DOWN'; small = m.lastResult; }
     else if (m.phase === 'over') {
-      const w = m.sides[0].wins > m.sides[1].wins ? m.sides[0] : m.sides[1];
+      const w = m.sides[m.matchWinner] ?? (m.sides[0].wins > m.sides[1].wins ? m.sides[0] : m.sides[1]);
       big = `${w.name} WINS`; small = 'attack: rematch · Esc: menu';
     }
     const key = big + small;

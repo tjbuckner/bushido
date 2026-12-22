@@ -38,6 +38,7 @@ export function hashWorld(w: World): number {
     for (let i = 0; i < 8; i++) { h ^= bytes[i]!; h = Math.imul(h, 0x01000193); }
   };
   mix(w.tick);
+  mix(w.tug?.runner ?? -2);
   for (const f of w.fighters) {
     mix(f.pos.x); mix(f.pos.y); mix(f.pos.z); mix(f.vy); mix(f.facing); mix(f.hitstop);
     mix(['idle', 'attack', 'dodge', 'stagger', 'dead'].indexOf(f.state.t));

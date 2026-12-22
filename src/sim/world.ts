@@ -13,6 +13,9 @@ export interface World {
   events: SimEvent[];          // what happened during the last tick (cleared every tick)
   bounds: { min: number; max: number };   // walls at the ends of the arena (x)
   rules: Ruleset;
+  /** Tug-of-war only: which side has right of way (runs for its end; team 0 runs to +x), -1 = nobody yet.
+   *  Set by the match; bots read it. Replaced, never mutated (snapshots share it). */
+  tug?: { runner: number };
 }
 
 export interface FighterSetup { weapon: WeaponDef; team: number; x: number; facing: 1 | -1 }

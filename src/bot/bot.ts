@@ -177,6 +177,12 @@ export class Bot {
     const seen = this.history[Math.max(0, this.history.length - 1 - T.reaction)]!;
     const target = this.pickTarget(me, seen);
     const out: Intent = { ...NO_INTENT };
+    // Tug of war: with right of way, run for our end whenever nobody stands in the way.
+    const goal = w.tug && w.tug.runner === me.team ? (me.team === 0 ? 1 : -1) : 0;
+    if (goal && me.state.t === 'idle' && (!target || (target.x - me.pos.x) * goal < -0.3)) {
+      out.moveX = goal;
+      return this.finish(out);
+    }
     if (!target) return this.finish(out);
 
     const dx = target.x - me.pos.x;
