@@ -79,6 +79,7 @@ class Part:
         sections: list of dicts {t, rx, rz, cx?, cz?, drop?, color} along `axis` ('y' or 'z').
         drop slants a 'y' section: its back (-z) edge sits `drop` further along t and its front edge `drop`
         less, so a sleeve hem hangs like cloth instead of ending in a flat ring.
+        bulge pushes only the front (+z) of a section further forward: brow ridges, chins, a nose bridge.
         color_fn(ring_index, side_index, section) -> colour, for stripes such as hakama pleats.
         uv_rect wraps an atlas rectangle once around the tube: u starts at +x and runs toward +z (front at a quarter);
         the low-y edge of the rect lands on the LAST section, the high-y edge on the first. Rows are
@@ -93,7 +94,8 @@ class Part:
                 a = 2 * math.pi * k / sides
                 u, w = s['rx'] * math.cos(a), s['rz'] * math.sin(a)
                 if axis == 'y':
-                    p = (ox + s.get('cx', 0) + u, oy + s['t'] - s.get('drop', 0) * math.sin(a), oz + s.get('cz', 0) + w)
+                    p = (ox + s.get('cx', 0) + u, oy + s['t'] - s.get('drop', 0) * math.sin(a),
+                         oz + s.get('cz', 0) + w + s.get('bulge', 0) * max(0.0, math.sin(a)) ** 3)
                 else:  # along z (feet)
                     p = (ox + s.get('cx', 0) + u, oy + s.get('cy', 0) + w, oz + s['t'])
                 ring.append(self.bm.verts.new(to_blender(*p)))

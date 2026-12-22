@@ -1,0 +1,8 @@
+{
+  "comment": "Regions of the target views project.py must not paint from (pixels, top-down, as in reference/musashi/ps1-duelist-*.png). Each entry is a thick line [x1, y1, x2, y2, width]: the sheathed swords, which our model has as real geometry.",
+  "mask": {
+    "front": [[327, 312, 442, 548, 26], [312, 346, 392, 448, 26]],
+    "side": [[294, 328, 202, 412, 24], [298, 370, 206, 456, 24], [82, 526, 10, 630, 24]],
+    "back": [[207, 428, 113, 584, 26], [217, 448, 138, 604, 26]]
+  }
+}

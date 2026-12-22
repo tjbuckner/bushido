@@ -20,8 +20,8 @@ from lib import Part, hexrgb, mix, shade
 LIMB = dict(torso=0.55, upperArm=0.28, foreArm=0.27, thigh=0.43, shin=0.43)
 
 
-def ring(t, rx, rz, color, cx=0.0, cz=0.0, drop=0.0):
-    return dict(t=t, rx=rx, rz=rz, cx=cx, cz=cz, color=color, drop=drop)
+def ring(t, rx, rz, color, cx=0.0, cz=0.0, drop=0.0, bulge=0.0):
+    return dict(t=t, rx=rx, rz=rz, cx=cx, cz=cz, color=color, drop=drop, bulge=bulge)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -32,13 +32,17 @@ def head_base(p, skin, face_on_front=True, jaw=1.0):
     Head as a lofted ellipsoid with a chin, cheekbones and a brow ridge, a wedge nose and ears.
     Front-facing faces sample the painted face texture; the rest use the skin vertex colour.
     """
+    # The bulges give the profile its landmarks: chin, lips, a set-back eye line under a brow ridge.
     secs = [
         ring(-0.135, 0.030, 0.030, skin, cz=0.045),
-        ring(-0.120, 0.050 * jaw, 0.055, skin, cz=0.035),           # chin
-        ring(-0.085, 0.074 * jaw, 0.082, skin, cz=0.018),           # jaw
-        ring(-0.040, 0.086, 0.095, skin, cz=0.008),                 # cheeks
-        ring(0.010, 0.092, 0.100, skin),                            # eyes
-        ring(0.055, 0.094, 0.102, skin, cz=-0.004),                 # brow / temples
+        ring(-0.120, 0.050 * jaw, 0.055, skin, cz=0.035, bulge=0.012),   # chin
+        ring(-0.100, 0.066 * jaw, 0.076, skin, cz=0.024, bulge=0.006),   # lower lip
+        ring(-0.085, 0.074 * jaw, 0.082, skin, cz=0.018),                # jaw
+        ring(-0.060, 0.080, 0.088, skin, cz=0.013, bulge=0.01),          # upper lip
+        ring(-0.040, 0.086, 0.095, skin, cz=0.008),                      # cheeks
+        ring(0.010, 0.092, 0.098, skin),                                 # eyes, set back
+        ring(0.040, 0.094, 0.101, skin, cz=-0.002, bulge=0.012),         # brow ridge
+        ring(0.065, 0.093, 0.1, skin, cz=-0.006),                        # forehead / temples
         ring(0.095, 0.082, 0.094, skin, cz=-0.010),
         ring(0.125, 0.052, 0.064, skin, cz=-0.012),
         ring(0.140, 0.015, 0.020, skin, cz=-0.012),
@@ -55,9 +59,9 @@ def head_base(p, skin, face_on_front=True, jaw=1.0):
                     v = loop.vert.co
                     loop[p.uv].uv = lib.face_uv(-v.x, v.z)
                     loop[p.col] = (1, 1, 1, 1)
-    p.cone((0, -0.005, 0.095), (0, -0.04, 0.125), 0.018, skin, sides=4)                   # nose
+    p.cone((0, 0.014, 0.1), (0, -0.038, 0.13), 0.017, skin, sides=4)                      # straight nose from the brow
     for sx in (-1, 1):
-        p.box((sx * 0.093, 0.0, 0.0), (0.02, 0.05, 0.035), shade(skin, 0.9))              # ears
+        p.box((sx * 0.092, -0.012, -0.026), (0.018, 0.048, 0.03), shade(skin, 0.9))       # ears, behind the jaw line
     return rings
 
 
@@ -255,7 +259,7 @@ MUSASHI_COSTUMES = {
     # tucked into gaiters, white headband, neat topknot.
     0: dict(name='Duelist', style='hakama', kimono='#dccdae', crest='#5a3a26', hakama='#354b7d', obi='#b08a4a',
             collar='#f0e8d4', hair='#15110e', band='#ece7da', wraps='#354b7d', tabi='#2a2a33', vest='#6b3f22', yoke='#efe8d8',
-            lapel='#c8952e', cord='#3a2a24', neat=True, skin='#c08a52', head_scale=0.86, painted=True),
+            lapel='#c8952e', cord='#3a2a24', neat=True, skin='#b07e42', head_scale=0.86, painted=True),
     # Bodyguard (Yojimbo / Sanjuro): faded grey kimono to below the knee, no hakama, bare shins, scruffy.
     1: dict(name='The Bodyguard', style='robe', kimono='#6f7178', crest='#d8d2c2', hakama='#6f7178', obi='#3a3833',
             collar='#2e2d2b', hair='#141210'),
@@ -356,7 +360,7 @@ def musashi(atlas, c):
         for (x, y, z) in spots:
             zz = z * 0.136
             t.tube([(x, y, zz - z * 0.006), (x, y, zz + z * 0.006)], 0.032 if style != 'robe' else 0.024, crest, sides=8)  # kamon
-    t.loft([ring(0.50, 0.055, 0.055, skin), ring(0.64, 0.050, 0.052, skin)], sides=8)                     # neck
+    t.loft([ring(0.50, 0.064, 0.066, skin, cz=0.004), ring(0.64, 0.056, 0.06, skin, cz=0.006)], sides=8)   # neck: thick, a fighter's
     # Crossed collar (left over right): an inner white collar and the kimono's dark edge band.
     for side, col, off in [] if 'vest' in c else ((1, collar, 0.0), (-1, collar, 0.0), (1, shade(kimono, 0.6), 0.03), (-1, shade(kimono, 0.6), 0.03)):
         pts = [(side * (0.055 + off), 0.53, 0.06), (side * (0.02 + off * 0.5), 0.40, 0.125), (-side * (0.05 - off), 0.17, 0.135)]
@@ -439,32 +443,33 @@ def musashi(atlas, c):
     h = Part('head')
     head_base(h, skin, jaw=1.12)
     rnd = lib.seeded(7)
-    # Hair volume: a full cap over the top, sides and back, sitting a little proud of the skull.
-    h.loft([ring(-0.085, 0.074, 0.08, hair, cz=-0.055), ring(-0.03, 0.098, 0.1, hair, cz=-0.05),
-            ring(0.04, 0.106, 0.11, hair, cz=-0.035), ring(0.095, 0.104, 0.11, hair, cz=-0.018),
-            ring(0.14, 0.078, 0.086, hair, cz=-0.03), ring(0.17, 0.03, 0.035, hair, cz=-0.045)], sides=12, cap_start=False)
-    # Swept-back clumps give the volume an untidy, hand-cut silhouette.
-    for i in range(4 if c.get('neat') else 12):
-        a = rnd.uniform(-1.9, 1.9) + 3.14159                 # top and back
-        by = rnd.uniform(0.04, 0.15)
-        bx, bz = math.sin(a) * 0.1, math.cos(a) * 0.1 - 0.02
-        tip = (bx * 1.25, by + rnd.uniform(-0.02, 0.03), bz * 1.3 - rnd.uniform(0.03, 0.07))
-        h.cone((bx * 0.9, by, bz * 0.9), tip, rnd.uniform(0.035, 0.05), shade(hair, rnd.uniform(0.85, 1.1)), sides=4,
-               tip_color=shade(hair, 1.35))
-    # The topknot: a thick bound tuft rising from the crown and falling back, tied with a pale cord.
-    h.tube([(0, 0.14, -0.03), (0, 0.19, -0.04), (0, 0.218, -0.055), (0, 0.226, -0.078)], [0.036, 0.035, 0.031, 0.02], hair, sides=6)
-    h.tube([(0, 0.15, -0.032), (0, 0.164, -0.035)], 0.04, hexrgb('#cfc4a8'), sides=6)          # cord binding
-    # A few loose strands over the forehead and temples.
-    for (x, y, z, dx, dy) in ((0.075, 0.07, 0.06, 0.015, -0.06), (-0.078, 0.068, 0.058, -0.015, -0.055)):   # at the temples, off the face
-        h.cone((x, y, z), (x + dx, y + dy, z + 0.012), 0.012, shade(hair, 1.2), sides=3)
-    if 'band' in c:                                          # hachimaki headband, knotted at the back with trailing ends
+    # Hair: a cap hugging the skull (the mockup's is close-cropped at the sides), fuller at the back,
+    # with the hairline behind the brow so the face reads in profile.
+    h.loft([ring(-0.095, 0.058, 0.05, hair, cz=-0.062), ring(-0.05, 0.083, 0.07, hair, cz=-0.055),
+            ring(0.0, 0.098, 0.088, hair, cz=-0.04), ring(0.05, 0.101, 0.1, hair, cz=-0.016),
+            ring(0.095, 0.088, 0.1, hair, cz=-0.014), ring(0.128, 0.058, 0.072, hair, cz=-0.016),
+            ring(0.148, 0.02, 0.025, hair, cz=-0.018)], sides=12, cap_start=False)
+    if not c.get('neat'):                                    # swept-back clumps: an untidy, hand-cut silhouette
+        for i in range(12):
+            a = rnd.uniform(-1.9, 1.9) + 3.14159             # top and back
+            by = rnd.uniform(0.04, 0.15)
+            bx, bz = math.sin(a) * 0.1, math.cos(a) * 0.1 - 0.02
+            tip = (bx * 1.25, by + rnd.uniform(-0.02, 0.03), bz * 1.3 - rnd.uniform(0.03, 0.07))
+            h.cone((bx * 0.9, by, bz * 0.9), tip, rnd.uniform(0.035, 0.05), shade(hair, rnd.uniform(0.85, 1.1)), sides=4,
+                   tip_color=shade(hair, 1.35))
+    # The topknot: a thick bound tuft rising from the crown, tied with a pale cord.
+    h.tube([(0, 0.135, -0.035), (0, 0.185, -0.045), (0, 0.213, -0.06), (0, 0.22, -0.083)], [0.034, 0.034, 0.03, 0.019], hair, sides=6)
+    h.tube([(0, 0.145, -0.037), (0, 0.159, -0.04)], 0.038, hexrgb('#cfc4a8'), sides=6)          # cord binding
+    if 'band' in c:                                          # hachimaki: low across the brow, knotted behind
         band = hexrgb(c['band'])
-        h.loft([ring(0.055, 0.111, 0.117, band, cz=-0.008), ring(0.105, 0.107, 0.113, band, cz=-0.012)], sides=12, cap_start=False, cap_end=False)   # on the forehead, above the brows
-        h.box((0, 0.08, -0.128), (0.045, 0.04, 0.035), shade(band, 0.85))
-        for sx in (-1, 1):   # tails hang together from the knot in a narrow V
-            h.tube([(sx * 0.008, 0.07, -0.135), (sx * 0.022, 0.0, -0.16), (sx * 0.032, -0.065, -0.168)], [0.02, 0.019, 0.016], band, sides=4, flat=0.3, up=(0, 0, 1))
-    for sx in (-1, 1):
-        h.cone((sx * 0.09, 0.03, -0.005), (sx * 0.1, -0.035, 0.01), 0.02, hair, sides=4)                                    # sideburns
+        h.loft([ring(0.048, 0.107, 0.114, band, cz=-0.004), ring(0.09, 0.099, 0.108, band, cz=-0.011)], sides=12,
+               cap_start=False, cap_end=False)
+        h.box((0, 0.068, -0.122), (0.045, 0.04, 0.035), shade(band, 0.85))
+        for sx in (-1, 1):   # tails stream back and down from the knot
+            h.tube([(sx * 0.008, 0.06, -0.128), (sx * 0.02, 0.035, -0.18), (sx * 0.03, -0.005, -0.225)], [0.02, 0.019, 0.016],
+                   band, sides=4, flat=0.3, up=(0, 0, 1))
+    for sx in (-1, 1):                                       # sideburns lying flat in front of the ears
+        h.box((sx * 0.091, -0.005, 0.006), (0.012, 0.05, 0.02), hair)
     for v in h.bm.verts:                                     # heroic proportions: a smaller head
         v.co *= c.get('head_scale', 1.0)
     parts.append(h)

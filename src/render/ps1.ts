@@ -5,6 +5,7 @@ import { PostProcess } from '@babylonjs/core/PostProcesses/postProcess';
 import { ShaderStore } from '@babylonjs/core/Engines/shaderStore';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
+import { RegisterClass } from '@babylonjs/core/Misc/typeStore';
 import type { AbstractEngine, Camera, Scene, UniformBuffer } from '@babylonjs/core';
 
 /**
@@ -49,6 +50,8 @@ class Ps1VertexSnap extends MaterialPluginBase {
     };
   }
 }
+// Cloning a material (e.g. the player-2 tint) re-creates its plugins by class name, so register ours.
+RegisterClass('BABYLON.Ps1VertexSnap', Ps1VertexSnap);
 
 /** Flat-coloured, non-shiny material with vertex snapping. Cached per colour per scene. */
 const cache = new WeakMap<Scene, Map<string, StandardMaterial>>();

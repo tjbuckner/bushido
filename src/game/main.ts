@@ -1,4 +1,5 @@
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
+import { ShowcaseCamera } from './showcase';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core';
@@ -61,7 +62,7 @@ hud.visible = false;
 // ------------------------------------------------------------------------------------------
 // Settings + menu
 
-type Mode = 'bot' | 'local' | 'botbot' | 'online';
+type Mode = 'bot' | 'local' | 'botbot' | 'demo' | 'online';
 const settings = {
   botLevel: 5, levelA: 5, levelB: 7,
   blind: false, speed: 1, hitboxes: false,
@@ -108,6 +109,7 @@ function renderMenu(): void {
   mk('bot', 'Practice vs Bot', 'you against the CPU, first to 5 · keyboard or any pad');
   mk('local', 'Local Versus', 'two players on one machine · shared keyboard or two pads');
   mk('botbot', 'Bot vs Bot (debug)', 'watch two CPUs fight · speed, pause, hitboxes, stats');
+  mk('demo', 'Demo', 'arcade attract loop: CPUs spar while the camera roams · Esc for the menu');
   renderOnline();
 
   const opts = document.getElementById('opts')!;
@@ -136,7 +138,7 @@ function renderMenu(): void {
 function showMenu(on: boolean): void {
   menuOpen = on;
   menuEl.style.display = on ? '' : 'none';
-  hud.visible = !on && match !== null;
+  hud.visible = !on && match !== null && mode !== 'demo';
   if (on) renderMenu();
   renderDebug();
 }
@@ -175,8 +177,9 @@ function start(m: Mode): void {
   const sides: [Side, Side] =
     m === 'bot' ? [human(0, 'P1'), bot(settings.botLevel, c2)]
     : m === 'local' ? [human(0, 'P1'), human(1, 'P2')]
+    : m === 'demo' ? [bot(7 + Math.floor(Math.random() * 3), c1), bot(7 + Math.floor(Math.random() * 3), c2)]
     : [bot(settings.levelA, c1, `A · Lv${settings.levelA}`), bot(settings.levelB, c2, `B · Lv${settings.levelB}`)];
-  match = new Match(sides, m === 'botbot' ? 1e9 : 5, settings.seed ?? (Date.now() % 100000) + 1, { ...settings.rules });
+  match = new Match(sides, m === 'botbot' || m === 'demo' ? 1e9 : 5, settings.seed ?? (Date.now() % 100000) + 1, { ...settings.rules });
   setStage(settings.stage);
   buildViews(match);
   effects.clear();
@@ -479,6 +482,7 @@ const STEP = 1 / TICK_RATE;
 let acc = 0;
 const camPos = new Vector3(0, 1.4, -5);
 const camTarget = new Vector3(0, 1, 0);
+const showcase = new ShowcaseCamera();
 
 engine.runRenderLoop(() => {
   const dt = Math.min(engine.getDeltaTime() / 1000, 0.25);
@@ -579,8 +583,18 @@ engine.runRenderLoop(() => {
   effects.update(dt * ts);
   stage.update(dt * ts, m ? m.world.fighters.flatMap((f) => [bladeSegment(f), f.lastBlade].filter((s): s is NonNullable<typeof s> => !!s)) : []);
 
-  // Camera: side view framing both fighters; closes in on the victim during the kill cam.
-  if (m) {
+  // Camera: demo mode hands it to the showcase director; otherwise a side view framing both
+  // fighters that closes in on the victim during the kill cam.
+  if (m && mode === 'demo') {
+    const last = m.log[m.log.length - 1];
+    const winner = m.phase !== 'fight' && m.phase !== 'intro' && last && m.timeScale === 1 && last.winner >= 0 ? last.winner : null;
+    showcase.update(dt, {
+      fighters: m.world.fighters.map((f) => ({ pos: f.pos, facing: f.facing, dead: f.state.t === 'dead' })),
+      killCam: m.phase === 'outcome' && m.timeScale < 1, winner,
+    });
+    camPos.set(showcase.pos.x, showcase.pos.y, showcase.pos.z);
+    camTarget.set(showcase.target.x, showcase.target.y, showcase.target.z);
+  } else if (m) {
     const fs = m.world.fighters;
     const xs = fs.map((f) => f.pos.x);
     let midX = (Math.min(...xs) + Math.max(...xs)) / 2;
@@ -595,9 +609,10 @@ engine.runRenderLoop(() => {
   shake *= Math.exp(-dt * 9);
   const sx = (Math.random() - 0.5) * shake, sy = (Math.random() - 0.5) * shake;
   camera.position.set(camPos.x + sx, camPos.y + sy, camPos.z);
-  camera.setTarget(new Vector3(camTarget.x + sx * 0.5, 1.0 + sy * 0.5, 0));
+  if (mode === 'demo') camera.setTarget(new Vector3(camTarget.x + sx * 0.5, camTarget.y + sy * 0.5, camTarget.z));
+  else camera.setTarget(new Vector3(camTarget.x + sx * 0.5, 1.0 + sy * 0.5, 0));
 
-  if (m && !menuOpen) hud.update(m, blindOn() ? 'blind: you see your opponent only when they make a sound' : '');
+  if (m && !menuOpen && mode !== 'demo') hud.update(m, blindOn() ? 'blind: you see your opponent only when they make a sound' : '');
   scene.render();
 });
 
@@ -614,7 +629,7 @@ engine.runRenderLoop(() => {
   const qs = STAGES.find((s) => s.id === q.get('stage'));
   if (qs) settings.stage = qs.id;
   if (q.get('ps1') === '0') S.togglePs1(false);
-  if (qm === 'bot' || qm === 'local' || qm === 'botbot') start(qm);
+  if (qm === 'bot' || qm === 'local' || qm === 'botbot' || qm === 'demo') start(qm);
   else showMenu(true);
   dev.netbot = Number(q.get('netbot') ?? 0);
   const room = q.get('room');

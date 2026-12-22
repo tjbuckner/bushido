@@ -12,7 +12,7 @@ const b = await puppeteer.launch({
 const p = await b.newPage();
 await p.setViewport({ width: 1100, height: 620 });
 p.on('console', (m) => console.log(m.text()));
-p.on('pageerror', (e) => console.log('PAGE ERROR', (e as Error).message));
+p.on('pageerror', (e) => console.log('PAGE ERROR', (e as Error).message, process.env.STACK ? '\n' + (e as Error).stack : ''));
 await p.goto(url);
 await new Promise((r) => setTimeout(r, secs * 1000));
 if (shot) await p.screenshot({ path: shot });

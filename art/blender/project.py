@@ -12,6 +12,7 @@ Legs share one texture island per side, so they are projected from the left leg 
 his left). The face takes the front view only. Sleeves keep their hand-painted crests: the arms' pose
 never lines up with the drawing well enough to project onto them.
 """
+import json
 import os
 import sys
 
@@ -51,6 +52,21 @@ def fill_unseen(rgb, procedural, done, rect, unit):
     sub[~ok] = np.clip(proc[~ok] * tint, 0, 1)
 
 
+def line_mask(shape, lines):
+    """Pixels within width/2 of any [x1, y1, x2, y2, width] segment (top-down coords) -> bottom-up mask."""
+    h, w = shape
+    yy, xx = np.mgrid[0:h, 0:w]
+    yy = h - 1 - yy                       # our arrays run bottom-up
+    out = np.zeros(shape, dtype=bool)
+    for x1, y1, x2, y2, wd in lines:
+        ax, ay, bx, by = x1, y1, x2, y2
+        dx, dy = bx - ax, by - ay
+        t = np.clip(((xx - ax) * dx + (yy - ay) * dy) / max(dx * dx + dy * dy, 1e-9), 0, 1)
+        d2 = (xx - ax - t * dx) ** 2 + (yy - ay - t * dy) ** 2
+        out |= d2 <= (wd / 2) ** 2
+    return out
+
+
 def box_blur(img, r=1):
     """Average each pixel with its neighbours, so a texel samples an area of the painting, not one pixel."""
     out = np.zeros_like(img)
@@ -61,6 +77,9 @@ def box_blur(img, r=1):
 
 
 col, cam = sheet.setup(model)
+# Optional per-model target data: regions of the drawing to ignore (e.g. sheathed swords we model in 3D).
+target_json = os.path.join(sheet.HERE, 'targets', model + '.json')
+masks = json.load(open(target_json))['mask'] if os.path.exists(target_json) else {}
 objs = {o.name.split('.')[0]: o for o in col.objects}
 tmp = os.path.join(sheet.REPO, 'logs', '_project_view.png')
 os.makedirs(os.path.dirname(tmp), exist_ok=True)
@@ -80,6 +99,8 @@ for name in sheet.VIEWS:
     for dy in range(-EDGE, EDGE + 1):
         for dx in range(-EDGE, EDGE + 1):
             fg &= np.roll(np.roll(mr, dy, axis=0), dx, axis=1)
+    if name in masks:
+        fg &= ~line_mask(mr.shape, masks[name])
     views[name] = dict(inv=cam.matrix_world.inverted(), mirror=mirror, toward=toward, to_ref=to_ref, to_ref_head=to_ref_head,
                        ref=box_blur(ref[:, :, :3]), ref_bg=~fg)
 if not views:
