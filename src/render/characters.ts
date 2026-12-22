@@ -58,7 +58,7 @@ export const MUSASHI: CharacterLook = {
   scale: 1.0, weapon: KATANA_LOOK,
   models: { 0: 'models/musashi-0.glb' },
   // Headband tails, from the knot at the back of the head (head-local, x0.86 head scale).
-  ribbons: { 0: [-1, 1].map((s) => ({ bone: 'head' as const, anchor: [s * 0.012, 0.052, -0.116] as [number, number, number], color: '#e6e0d2', length: 0.28, width: 0.05, side: s })) },
+  ribbons: { 0: [-1, 1].map((s) => ({ bone: 'head' as const, anchor: [s * 0.012, 0.066, -0.116] as [number, number, number], color: '#e6e0d2', length: 0.28, width: 0.05, side: s })) },
   costumes: [
     { name: 'Duelist', colors: { top: '#6b5a45', legs: '#45444c', sash: '#2a221c', feet: '#8a7550', hair: '#17130f' }, flags: { hakama: true } },
   ],

@@ -50,9 +50,9 @@ def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False, hair=None, hairl
     # Final metres, fitted to the PS1 target's side and front silhouettes (art/blender/headfit.py);
     # unit undoes the costume's head_scale, applied to the whole head afterwards.
     P = [
-        (-0.100, 0.026, 0.036, 0.033, 0.022, -0.024),   # under the jaw, meeting the throat
-        (-0.096, 0.036, 0.082, 0.076, 0.058, -0.040),   # chin underside: a hard edge, so the chin reads
-        (-0.088, 0.046, 0.086, 0.080, 0.064, -0.060),   # chin
+        (-0.100, 0.026, 0.036, 0.033, 0.022, 0.000),   # under the jaw, meeting the throat
+        (-0.096, 0.036, 0.082, 0.076, 0.058, -0.022),   # chin underside: a hard edge, so the chin reads
+        (-0.088, 0.046, 0.086, 0.080, 0.064, -0.046),   # chin
         (-0.080, 0.055, 0.083, 0.080, 0.066, -0.072),   # crease under the lip
         (-0.070, 0.060, 0.091, 0.084, 0.068, -0.080),   # lower lip
         (-0.062, 0.062, 0.089, 0.084, 0.069, -0.086),   # mouth line
@@ -112,9 +112,10 @@ def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False, hair=None, hairl
         # Ears: a small rounded shell (lofted), not a slab; lobe at the bottom, rim wider at the top.
         ec = shade(skin, 0.9)
         u = unit
-        p.loft([ring(-0.032 * u, 0.004 * u, 0.005 * u, ec, cx=sx * 0.066 * u, cz=-0.012 * u), ring(-0.026 * u, 0.007 * u, 0.010 * u, ec, cx=sx * 0.068 * u, cz=-0.013 * u),
-                ring(-0.010 * u, 0.009 * u, 0.014 * u, ec, cx=sx * 0.070 * u, cz=-0.015 * u), ring(0.008 * u, 0.009 * u, 0.015 * u, ec, cx=sx * 0.070 * u, cz=-0.017 * u),
-                ring(0.018 * u, 0.005 * u, 0.008 * u, ec, cx=sx * 0.068 * u, cz=-0.018 * u)], sides=6)
+        # Placed over the ear in the projected painting (headfit side view), and as tall as it.
+        p.loft([ring(-0.024 * u, 0.004 * u, 0.005 * u, ec, cx=sx * 0.066 * u, cz=0.002 * u), ring(-0.017 * u, 0.007 * u, 0.010 * u, ec, cx=sx * 0.068 * u, cz=0.001 * u),
+                ring(0.000 * u, 0.009 * u, 0.015 * u, ec, cx=sx * 0.070 * u, cz=-0.001 * u), ring(0.022 * u, 0.009 * u, 0.016 * u, ec, cx=sx * 0.070 * u, cz=-0.003 * u),
+                ring(0.034 * u, 0.005 * u, 0.009 * u, ec, cx=sx * 0.068 * u, cz=-0.004 * u)], sides=6)
     return rings
 
 
@@ -440,7 +441,7 @@ def musashi(atlas, c):
     # Neck: thick, a fighter's; its back continues the flat back of the head (head origin is 0.17 above
     # the torso top, so 0.64 here is 8 cm under the head centre).
     t.loft([ring(0.50, 0.070, 0.078, skin, cz=-0.022), ring(0.60, 0.058, 0.060, skin, cz=-0.020),
-            ring(0.66, 0.046, 0.046, skin, cz=-0.016)], sides=8)                # top tucked inside the jaw and hair
+            ring(0.67, 0.050, 0.052, skin, cz=-0.030)], sides=8)                # top tucked inside the jaw and hair
     # Crossed collar (left over right): an inner white collar and the kimono's dark edge band.
     for side, col, off in [] if 'vest' in c else ((1, collar, 0.0), (-1, collar, 0.0), (1, shade(kimono, 0.6), 0.03), (-1, shade(kimono, 0.6), 0.03)):
         pts = [(side * (0.055 + off), 0.53, 0.06), (side * (0.02 + off * 0.5), 0.40, 0.125), (-side * (0.05 - off), 0.17, 0.135)]
@@ -530,8 +531,9 @@ def musashi(atlas, c):
     # with the hairline behind the brow so the face reads in profile.
     # Behind the ears at the sides (the profile shows cheek, ear and sideburn), a low crown on top.
     # Flat at the back and on top, as on the target: the back of the head drops straight into the neck.
-    h.loft([R(-0.090, 0.036, -0.066, -0.088, shade(hair, 0.9)), R(-0.065, 0.050, -0.040, -0.092, hair),
-            R(-0.035, 0.063, -0.012, -0.096, hair), R(0.000, 0.071, 0.025, -0.100, hair),
+    h.loft([R(-0.050, 0.052, -0.052, -0.097, shade(hair, 0.9)), R(-0.030, 0.064, -0.026, -0.099, hair),
+            R(-0.010, 0.069, -0.026, -0.100, hair), R(0.010, 0.071, -0.022, -0.101, hair),
+            R(0.036, 0.072, -0.014, -0.102, hair),                                   # stops behind the ear
             R(0.045, 0.072, 0.074, -0.103, hair), R(0.080, 0.067, 0.082, -0.104, hair),
             R(0.105, 0.060, 0.098, -0.103, hair), R(0.122, 0.050, 0.075, -0.101, hair),
             R(0.133, 0.036, 0.050, -0.095, hair)], sides=12, cap_start=False)
@@ -555,16 +557,16 @@ def musashi(atlas, c):
         # A rolled cloth band: low on the forehead just above the brows, rising toward the back (drop > 0
         # puts the front lower), and closing onto the head top and bottom so no gap or inside shows.
         # Sloping down from the brow to a low knot at the back, as on the target (drop < 0).
-        h.loft([R(0.042, 0.067, 0.103, -0.107, shade(band, 0.8), drop=-0.024),
-                R(0.049, 0.073, 0.109, -0.112, band, drop=-0.024),
-                R(0.070, 0.074, 0.109, -0.112, band, drop=-0.024),
-                R(0.080, 0.068, 0.101, -0.106, shade(band, 0.85), drop=-0.024)], sides=12, cap_start=False, cap_end=False)
+        h.loft([R(0.048, 0.067, 0.103, -0.107, shade(band, 0.8), drop=-0.018),
+                R(0.055, 0.073, 0.109, -0.112, band, drop=-0.018),
+                R(0.074, 0.074, 0.109, -0.112, band, drop=-0.018),
+                R(0.082, 0.068, 0.101, -0.106, shade(band, 0.85), drop=-0.018)], sides=12, cap_start=False, cap_end=False)
         # The knot at the back of the band: a wrapped centre and two short bow loops; the game hangs the
         # animated tails from it (CharacterLook.ribbons anchor).
         k = shade(band, 0.88)
-        h.box((0, 0.034 * U, -0.114 * U), (0.026 * U, 0.024 * U, 0.018 * U), k)
+        h.box((0, 0.048 * U, -0.114 * U), (0.026 * U, 0.024 * U, 0.018 * U), k)
         for sx in (-1, 1):
-            h.tube([(sx * 0.008 * U, 0.034 * U, -0.116 * U), (sx * 0.024 * U, 0.043 * U, -0.120 * U), (sx * 0.031 * U, 0.037 * U, -0.116 * U)],
+            h.tube([(sx * 0.008 * U, 0.048 * U, -0.116 * U), (sx * 0.024 * U, 0.057 * U, -0.120 * U), (sx * 0.031 * U, 0.051 * U, -0.116 * U)],
                    [0.010 * U, 0.011 * U, 0.007 * U], band, sides=5, flat=0.6)
     # (No modelled sideburns: the face painting has them; a box on top made a second pair.)
     for v in h.bm.verts:

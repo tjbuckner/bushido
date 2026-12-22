@@ -52,6 +52,34 @@ def fill_unseen(rgb, procedural, done, rect, unit):
     sub[~ok] = np.clip(proc[~ok] * tint, 0, 1)
 
 
+def masked_blur(img, mask, r):
+    """Mean of img over the masked texels in a (2r+1)^2 box around each texel (integral images)."""
+    def box(a):
+        c = np.pad(a, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+        h, w = a.shape
+        y0 = np.clip(np.arange(h) - r, 0, h); y1 = np.clip(np.arange(h) + r + 1, 0, h)
+        x0 = np.clip(np.arange(w) - r, 0, w); x1 = np.clip(np.arange(w) + r + 1, 0, w)
+        return c[y1][:, x1] - c[y0][:, x1] - c[y1][:, x0] + c[y0][:, x0]
+    m = mask.astype(np.float64)
+    return box(img * m) / np.maximum(box(m), 1e-6)
+
+
+def delight(rgb, done, rect, unit, radius=10, strength=0.85):
+    """
+    Take the target's lighting out of projected paint: divide each texel by the island's heavily blurred
+    brightness around it (so a side lit darker in the drawing comes out even), keeping detail finer than
+    the blur (folds, crests, eyes). The game lights the model itself; baked light would darken it twice.
+    """
+    x, y, w, h = (round(v * unit) for v in rect)
+    sub, ok = rgb[y:y + h, x:x + w], done[y:y + h, x:x + w]
+    if ok.sum() < 16:
+        return
+    lum = sub @ np.array([0.3, 0.59, 0.11])
+    low = masked_blur(lum, ok, max(1, round(radius * unit)))
+    gain = np.clip((lum[ok].mean() / np.maximum(low, 1e-3)) ** strength, 0.6, 1.8)
+    sub[ok] = np.clip(sub[ok] * gain[ok, None], 0, 1)
+
+
 def line_mask(shape, lines):
     """Pixels within width/2 of any [x1, y1, x2, y2, width] segment (top-down coords) -> bottom-up mask."""
     h, w = shape
@@ -188,7 +216,8 @@ for part, spec in PARTS.items():
 done = wsum > 0
 atlas[done, :3] = (acc[done] / wsum[done, None]).astype(np.float32)
 rgb = atlas[:, :, :3]
-for rect in ISLANDS:
+for i, rect in enumerate(ISLANDS):
+    delight(rgb, done, rect, S / 128, radius=8 if i == 0 else 10, strength=0.6 if i == 0 else 0.85)   # [0] = face: keep some modelling
     fill_unseen(rgb, procedural, done, rect, S / 128)
 atlas[:, :, :3] = rgb
 img.pixels[:] = atlas.ravel()
