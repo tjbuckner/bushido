@@ -186,8 +186,10 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
         # Soft cloth: a rounded shoulder, fullness that grows toward the back (the sleeve bag hangs
         # behind the arm) and a hem slanted lower at the back, never a straight-sided bell.
         # Narrow where it leaves the vest's shoulder, widening to the hem: a trapezoid, not a puff.
-        up.loft([ring(-0.07, 0.03, 0.03, sc), ring(-0.05, 0.052, 0.056, sc), ring(-0.02, 0.06, 0.068, sc),
-                 ring(0.06, 0.066, 0.082, sc, cz=-0.006), ring(0.30, 0.082, 0.106, sc, cz=-0.016, drop=0.012)],
+        # Full from the top: in the turnaround the sleeve leaves the vest's wing at its whole width (wider
+        # across, x, so the top of the arm starts right under the wing; the inner side hides in the body).
+        up.loft([ring(-0.07, 0.04, 0.035, sc), ring(-0.05, 0.072, 0.060, sc), ring(-0.02, 0.084, 0.072, sc),
+                 ring(0.06, 0.086, 0.084, sc, cz=-0.006), ring(0.30, 0.088, 0.106, sc, cz=-0.016, drop=0.012)],
                 sides=8, uv_rect=sleeve_uv, uv_by_t=True)
     else:
         up.loft([ring(-0.07, 0.02, 0.02, sc), ring(-0.05, 0.06, 0.06, sc), ring(-0.01, 0.08, 0.085, sc),
@@ -357,8 +359,8 @@ def musashi(atlas, c):
     # Torso: kimono with a wide obi, a crossed collar, and the neck.
     t = Part('torso')
     t.loft([ring(-0.02, 0.17, 0.13, kimono), ring(0.03, 0.175, 0.135, obi), ring(0.13, 0.175, 0.135, obi),
-            ring(0.14, 0.175, 0.133, kimono), ring(0.30, 0.205, 0.138, kimono), ring(0.42, 0.235, 0.134, kimono),
-            ring(0.48, 0.225, 0.122, kimono), ring(0.53, 0.090, 0.075, kimono)], sides=12)
+            ring(0.14, 0.175, 0.133, kimono), ring(0.30, 0.200, 0.136, kimono), ring(0.42, 0.205, 0.124, kimono),
+            ring(0.48, 0.195, 0.108, kimono, cz=-0.01), ring(0.53, 0.090, 0.075, kimono, cz=-0.02)], sides=12)   # inside the vest
     if 'vest' in c:
         # Vest texture in the atlas's top-right quarter (see lib.loft for how a rect wraps a loft).
         # Layout follows concept-duelist-front/side/back. The rect is u: 64 + 64 * f (f = 0 at +x, 0.25 front,
@@ -407,8 +409,8 @@ def musashi(atlas, c):
         # front view: +-0.29 m at the shoulder line, rising steeply to the collar), set back in profile.
         # The sleeves come out from under the wing tips.
         vr = t.loft([ring(V_LO, 0.208, 0.162, W, drop=0.06), ring(0.0, 0.2, 0.155, W), ring(0.12, 0.196, 0.152, W),
-                     ring(0.30, 0.232, 0.156, W), ring(0.40, 0.252, 0.150, W), ring(0.47, 0.266, 0.136, W, cz=-0.010),
-                     ring(0.53, 0.282, 0.120, W, cz=-0.025), ring(0.560, 0.290, 0.112, W, cz=-0.032),
+                     ring(0.30, 0.215, 0.156, W), ring(0.40, 0.222, 0.150, W), ring(0.47, 0.228, 0.136, W, cz=-0.010),
+                     ring(0.525, 0.262, 0.122, W, cz=-0.024), ring(0.560, 0.290, 0.112, W, cz=-0.032),
                      ring(0.576, 0.280, 0.104, W, cz=-0.034), ring(0.598, 0.180, 0.094, W, cz=-0.034),
                      ring(V_HI, 0.096, 0.080, W, cz=-0.028)],
                     sides=12, cap_start=False, cap_end=False, uv_rect=(0.5, 0.5, 1.0, 1.0), uv_by_t=True)
@@ -422,7 +424,7 @@ def musashi(atlas, c):
         # front into the lapels; inside it the white kimono collar crosses at the throat.
         t.loft([ring(0.612, 0.086, 0.088, lapel, cz=-0.022, drop=0.05), ring(0.672, 0.070, 0.072, lapel, cz=-0.026, drop=0.05)],
                sides=10, cap_start=False, cap_end=False)
-        t.loft([ring(0.600, 0.076, 0.078, collar, cz=-0.018, drop=0.06), ring(0.650, 0.062, 0.064, collar, cz=-0.022, drop=0.06)],
+        t.loft([ring(0.612, 0.074, 0.076, collar, cz=-0.020, drop=0.035), ring(0.655, 0.062, 0.064, collar, cz=-0.024, drop=0.035)],
                sides=10, cap_start=False, cap_end=False)
         # The sash: a thick wrap of blue and grey cloth over the vest (atlas rect x 64-112, y 16-32), knotted
         # at the front just to the wearer's left, ends hanging over the hakama.
