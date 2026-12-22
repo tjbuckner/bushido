@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chanbara Clash · experiments</title>
+    <style>
+      body { margin: 0; padding: 16px 20px 40px; background: #0b0b0d; color: #e8e2d0; font: 12px/1.4 ui-monospace, Consolas, monospace; }
+      h1 { font-size: 16px; color: #fbf7ee; margin: 0 0 4px; } h1 small { color: #8a8273; font-weight: normal; }
+      .note { color: #8a8273; max-width: 1000px; } code { color: #b9b09c; }
+      table { border-collapse: collapse; margin-top: 10px; }
+      th, td { border: 1px solid #26231f; padding: 4px 7px; text-align: right; white-space: nowrap; }
+      th { background: #15130f; color: #b9b09c; font-weight: normal; cursor: help; }
+      th.l, td.l { text-align: left; } td.l b { color: #fbf7ee; font-weight: normal; } td.dim { color: #8a8273; }
+      .rules { color: #8a8273; font-size: 10px; }
+      #controls { display: flex; gap: 14px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+      label { color: #b9b09c; } select, button { font: inherit; background: #1b1916; color: #e8e2d0; border: 1px solid #3a352d; padding: 3px 10px; }
+      button { cursor: pointer; border-color: #d0101a; }
+      a { color: #d0101a; }
+    </style>
+  </head>
+  <body>
+    <h1>Rule experiments <small>· bot-vs-bot rounds under each rule variant, run in your browser · <a href="./tools.html">tools</a></small></h1>
+    <div id="app"></div>
+    <script type="module" src="/src/experiment/main.ts"></script>
+  </body>
+</html>

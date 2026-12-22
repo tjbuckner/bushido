@@ -42,6 +42,7 @@ export default defineConfig({
         anims: resolve(import.meta.dirname, 'anims.html'),
         tools: resolve(import.meta.dirname, 'tools.html'),
         frames: resolve(import.meta.dirname, 'frames.html'),
+        experiment: resolve(import.meta.dirname, 'experiment.html'),
       },
     },
   },
