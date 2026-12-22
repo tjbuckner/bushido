@@ -23,6 +23,8 @@ export interface MenuSettings {
   botLevel: number; blind: boolean; stage: string; structure: Structure; rules: Ruleset;
   /** Relay: players per team, sharing the side's controller (1 = normal 1v1). */
   teamSize: number;
+  /** Winner stays on: players in the line (3-8), 0 = off. Duel only. */
+  queue: number;
   picks: { p1: number; p2: number; alt1: boolean; alt2: boolean };   // indices into ctx.playable
 }
 
@@ -96,11 +98,23 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
   };
 
   const matchItem = (): Item => ({
-    label: 'Match', value: () => (S.structure === 'tug' ? 'Tug of war' : 'Duel · first to 5'),
-    sub: S.structure === 'tug' ? 'A kill gives you right of way: run for your end of the map.' : 'Bushido Blade rules: one clean cut ends the round.',
-    change: () => { S.structure = S.structure === 'tug' ? 'duel' : 'tug'; },
+    label: 'Match', value: () => (S.structure === 'tug' ? 'Tug of war' : S.queue ? 'Winner stays on' : 'Duel · first to 5'),
+    sub: S.structure === 'tug' ? 'A kill gives you right of way: run for your end of the map.'
+      : S.queue ? 'A line of players, two controllers: win and you stay on; lose and you hand over the pad. First to 5 wins.'
+      : 'Bushido Blade rules: one clean cut ends the round.',
+    change: (d: number) => {
+      const modes = ['duel', 'king', 'tug'] as const;
+      const cur = S.structure === 'tug' ? 2 : S.queue ? 1 : 0, next = modes[(cur + (d < 0 ? 2 : 1)) % 3]!;
+      S.structure = next === 'tug' ? 'tug' : 'duel';
+      S.queue = next === 'king' ? Math.max(3, S.queue || 4) : 0;
+      if (next === 'king') S.teamSize = 1;
+    },
   });
-  const teamItem = (): Item => ({
+  const teamItem = (): Item => S.queue ? ({
+    label: 'Players in line', value: () => String(S.queue),
+    sub: 'Everyone waiting their turn, the two at the controllers included.',
+    change: (d: number) => { S.queue = Math.max(3, Math.min(8, S.queue + (d < 0 ? -1 : 1))); },
+  }) : ({
     label: 'Players per side', value: () => (S.teamSize > 1 ? `${S.teamSize} · relay` : '1'),
     sub: 'Relay for bigger groups: teammates share the controller and pass it on. Tug: each time your side is cut down. Duel: when your side loses a round.',
     change: (d: number) => { S.teamSize = Math.max(1, Math.min(4, S.teamSize + (d < 0 ? -1 : 1))); },

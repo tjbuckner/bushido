@@ -84,4 +84,28 @@ check('rematch resets the score', m.sides.every((s) => s.wins === 0) && m.round 
   check('relay: snapshot/restore keeps who is up', t2.up[0] === up[0] && t2.up[1] === up[1]);
 }
 
+// Winner stays on (queue): the loser hands over the controller and joins the back of the line.
+{
+  const k = new Match([side('A', 6, 0), side('B', 6, 1)], 3, 11, undefined, 'duel', 'dojo', 1, 4);
+  let ok = true, prevLog = 0, prevSeat = [...k.king!.seat];
+  for (let t = 0; t < 60 * 60 * 10 && k.phase !== 'over'; t++) {
+    k.step([]);
+    if (k.log.length > prevLog) {
+      const r = k.log[k.log.length - 1]!, kk = k.king!;
+      if (r.winner >= 0 && (kk.wins[prevSeat[r.winner]!] ?? 0) < 3) {   // not the winning round: nobody rotates then
+        if (kk.seat[r.winner] !== prevSeat[r.winner]) ok = false;                      // the winner stays
+        if (kk.seat[1 - r.winner] === prevSeat[1 - r.winner]) ok = false;              // the loser is replaced
+        if (kk.line[kk.line.length - 1] !== prevSeat[1 - r.winner]) ok = false;        // ...and waits at the back
+      }
+      if (new Set([...kk.seat, ...kk.line]).size !== 4) ok = false;                    // nobody lost or doubled
+      prevSeat = [...kk.seat]; prevLog = k.log.length;
+    }
+  }
+  const champ = k.king!.wins.findIndex((w) => w >= 3);
+  check('winner stays on: winners keep the seat, losers go to the back of the line', ok && k.log.length >= 3);
+  check('winner stays on: the first player to 3 wins takes the match', k.phase === 'over' && champ >= 0 && k.memberName(k.matchWinner) === `P${champ + 1}`);
+  const snap = k.snapshot(); k.rematch();
+  check('winner stays on: rematch resets the line; restore brings it back', k.king!.wins.every((w) => w === 0) && (k.restore(snap), k.king!.wins[champ] === 3));
+}
+
 if (failures) { console.error(`\n${failures} check(s) failed`); process.exit(1); }

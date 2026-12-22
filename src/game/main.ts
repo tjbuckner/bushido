@@ -128,6 +128,7 @@ const settings = {
   rules: { ...DEFAULT_RULES } as Ruleset,
   structure: 'duel' as Structure,        // duel rounds, or Nidhogg tug of war
   teamSize: 1,                           // relay: players per team sharing a controller
+  queue: 0,                              // winner stays on: players in the line (0 = off)
   picks: { p1: 0, p2: 0, alt1: false, alt2: false },   // character select (indices into PLAYABLE)
 };
 let mode: Mode = 'bot';
@@ -150,7 +151,7 @@ function startKillReplay(): void {
   let k = -1;
   for (let i = history.length - 1; i >= 0; i--) if (history[i]!.kill) { k = i; break; }
   const from = Math.max(0, k - KILL_REPLAY.before), to = Math.min(history.length, k + KILL_REPLAY.after);
-  const copy = new Match(live.sides.map((s) => ({ ...s })) as [Side, Side], live.firstTo, 1, live.rules, live.structure, live.stage, live.teamSize);
+  const copy = new Match(live.sides.map((s) => ({ ...s })) as [Side, Side], live.firstTo, 1, live.rules, live.structure, live.stage, live.teamSize, live.queue);
   copy.world = cloneWorld(history[from]!.world);
   copy.phase = 'fight';
   copy.phaseTick = 1e6;   // long past the round start (no BEGIN banner)
@@ -464,7 +465,7 @@ function start(m: Mode, keepMenu = false): void {
   const seed = settings.seed ?? (Date.now() % 100000) + 1;
   // Demo: every bout is a fresh random pairing on a random stage (the first honours ?stage=).
   const stageId = m === 'demo' && demoBouts++ > 0 ? nextDemoStage() : settings.stage;
-  match = new Match(sides, m === 'botbot' || m === 'demo' || m === 'training' ? 1e9 : 5, seed, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure, stageId, m === 'demo' || m === 'training' ? 1 : settings.teamSize);
+  match = new Match(sides, m === 'botbot' || m === 'demo' || m === 'training' ? 1e9 : 5, seed, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure, stageId, m === 'demo' || m === 'training' ? 1 : settings.teamSize, m === 'demo' || m === 'training' || m === 'botbot' ? 0 : settings.queue);
   recorder = m === 'bot' || m === 'local' ? new ReplayRecorder(match, seed) : null;
   player = null; savedRounds = 0;
   setStage(stageId);
@@ -704,7 +705,7 @@ function hostStart(): void {
   if (!net || online.s !== 'lobby') return;
   let guest: number;
   guest = 1;                                                    // same character: the guest gets the alt palette
-  const s: StartSettings = { seed: (Date.now() % 100000) + 1, stage: settings.stage, rules: { ...settings.rules }, costumes: [0, guest], firstTo: 5, structure: settings.structure, teamSize: settings.teamSize };
+  const s: StartSettings = { seed: (Date.now() % 100000) + 1, stage: settings.stage, rules: { ...settings.rules }, costumes: [0, guest], firstTo: 5, structure: settings.structure, teamSize: settings.teamSize, queue: settings.queue };
   net.link.send({ k: 'start', s });
   startOnline(s, 0);
 }
@@ -713,7 +714,7 @@ function startOnline(s: StartSettings, slot: 0 | 1): void {
   if (!net) return;
   mode = 'online';
   const side = (i: 0 | 1): Side => ({ name: `${i === 0 ? 'HOST' : 'GUEST'}${i === slot ? ' (you)' : ''}`, look: MUSASHI, costume: s.costumes[i], control: { kind: 'human', slot: i }, wins: 0 });
-  const m = new Match([side(0), side(1)], s.firstTo, s.seed, s.rules, s.structure ?? 'duel', s.stage ?? 'dojo', s.teamSize ?? 1);
+  const m = new Match([side(0), side(1)], s.firstTo, s.seed, s.rules, s.structure ?? 'duel', s.stage ?? 'dojo', s.teamSize ?? 1, s.queue ?? 0);
   match = m;
   startLog(m, 'online', s.stage ?? settings.stage);
   setStage(s.stage as StageId);
@@ -1906,6 +1907,7 @@ applyMono();
   if (q.get('hitboxes') === '1') settings.hitboxes = true;
   if (q.get('blind') === '1') settings.blind = true;
   if (q.get('tug') === '1') settings.structure = 'tug';
+  if (q.get('queue')) settings.queue = Math.max(0, Math.min(8, Number(q.get('queue'))));   // dev: &queue=4 winner stays on
   if (q.get('team')) settings.teamSize = Math.max(1, Math.min(4, Number(q.get('team'))));   // dev: &team=2 relay
   if (q.get('seed')) settings.seed = Number(q.get('seed'));
   const qs = STAGES.find((s) => s.id === q.get('stage'));

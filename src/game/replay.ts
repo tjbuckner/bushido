@@ -19,7 +19,7 @@ export interface ReplayData {
   v: 1;
   date: string;
   sides: [ReplaySide, ReplaySide];
-  firstTo: number; seed: number; rules: Ruleset; structure: Structure; teamSize?: number;
+  firstTo: number; seed: number; rules: Ruleset; structure: Structure; teamSize?: number; queue?: number;
   slots: number;                              // human input slots per tick
   inputs: number[];                           // packed, tick-major: inputs[t * slots + slot]
   analog: [number, number, number, number][]; // [tick, slot, moveX, moveY] where packing would round
@@ -37,7 +37,7 @@ export class ReplayRecorder {
     this.data = {
       v: 1, date: new Date().toISOString(),
       sides: m.sides.map((s) => ({ name: s.name, look: s.look.id, costume: s.costume, control: s.control })) as [ReplaySide, ReplaySide],
-      firstTo: m.firstTo, seed, rules: m.rules, structure: m.structure, stage: m.stage, teamSize: m.teamSize, slots, inputs: [], analog: [], hashes: [],
+      firstTo: m.firstTo, seed, rules: m.rules, structure: m.structure, stage: m.stage, teamSize: m.teamSize, queue: m.queue, slots, inputs: [], analog: [], hashes: [],
     };
   }
   /** Call with exactly what was passed to Match.step, right after stepping. */
@@ -68,7 +68,7 @@ export class ReplayPlayer {
   drift = -1;
   constructor(readonly data: ReplayData, lookOf: (id: string) => CharacterLook) {
     const sides = data.sides.map((s): Side => ({ name: s.name, look: lookOf(s.look), costume: s.costume, control: s.control, wins: 0 })) as [Side, Side];
-    this.match = new Match(sides, data.firstTo, data.seed, data.rules, data.structure, data.stage ?? data.meta?.stage ?? 'dojo', data.teamSize ?? 1);
+    this.match = new Match(sides, data.firstTo, data.seed, data.rules, data.structure, data.stage ?? data.meta?.stage ?? 'dojo', data.teamSize ?? 1, data.queue ?? 0);
     for (const [t, s, x, y] of data.analog) this.analog.set(`${t}:${s}`, [x, y]);
     this.hashes = new Map(data.hashes);
   }

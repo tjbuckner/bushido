@@ -78,6 +78,7 @@ export interface MatchSnapshot {
   wins: number[]; log: RoundLog[]; fatalZone: string;
   tug: { screen: number; seq: number; respawnIn: number[]; slow: number; hold: number; winner: number };
   up: number[];
+  king: { seat: number[]; line: number[]; wins: number[] } | null;
   tally: { hits: Partial<Record<Zone, number>>; clashes: number; perfects: number; blocks: number; evades: number; catches: number; shoves: number; throws: number; throwKills: number; deflects: number; flicks: number; disarms: number };
 }
 
@@ -103,14 +104,26 @@ export class Match {
    *  side's controller and pass it on: in tug of war the next member takes over each time the
    *  side is cut down; in a duel the team that lost the round sends in its next member. */
   up = [0, 0];
+  /** Winner stays on (queue >= 3 players, duel only): seat[i] = the player on side i's controller,
+   *  line = who waits, in order; wins per player. The round's loser hands the controller to the
+   *  next in line and joins the back; first player to firstTo wins takes the match. */
+  king: { seat: number[]; line: number[]; wins: number[] } | null = null;
 
   constructor(readonly sides: [Side, Side], readonly firstTo = 5, private seed = 1, readonly rules: Ruleset = DEFAULT_RULES,
-    readonly structure: Structure = 'duel', readonly stage = 'dojo', readonly teamSize = 1) {
+    readonly structure: Structure = 'duel', readonly stage = 'dojo', readonly teamSize = 1, readonly queue = 0) {
+    this.resetKing();
     this.nextRound();
+  }
+
+  private resetKing(): void {
+    this.king = this.queue >= 3 && this.structure === 'duel'
+      ? { seat: [0, 1], line: Array.from({ length: this.queue - 2 }, (_, k) => k + 2), wins: Array.from({ length: this.queue }, () => 0) } : null;
+    if (this.king) this.sides.forEach((s) => { s.wins = 0; });
   }
 
   /** Who is fighting for side i right now: the side's name, plus the member number in a relay. */
   memberName(i: number, member = this.up[i] ?? 0): string {
+    if (this.king) return `P${(this.king.seat[i] ?? 0) + 1}`;
     const n = this.sides[i]?.name ?? '?';
     return this.teamSize > 1 ? `${n}·${member + 1}` : n;
   }
@@ -274,6 +287,17 @@ export class Match {
     this.lastResult = winner < 0 ? 'DOUBLE KILL' : zone === 'ringout' ? `${wn} throws ${ln} off the bridge` : `${wn} cuts down ${ln}`;
     // Relay: the beaten team sends in its next member (a double kill rotates both).
     dead.forEach((d, i) => { if (d) this.passOn(i); });
+    // Winner stays on: the winner's tally grows (the side shows the seated player's wins), the loser
+    // hands over the controller and joins the back of the line. A trade: both stay for a rematch.
+    if (this.king && winner >= 0) {
+      const k = this.king, champ = k.seat[winner]!, loser = 1 - winner;
+      k.wins[champ] = (k.wins[champ] ?? 0) + 1;
+      if (k.wins[champ]! < this.firstTo && k.line.length) {
+        k.line.push(k.seat[loser]!);
+        k.seat[loser] = k.line.shift()!;
+      }
+      this.sides.forEach((s, i) => { s.wins = k.wins[k.seat[i]!] ?? 0; });
+    }
     this.tally.disarms = w.fighters.filter((f) => f.disarmed).length;
     this.log.push({ round: this.round, winner, ticks: this.roundTicks, how: winner < 0 ? 'trade' : zone, ...this.tally });
     this.phase = 'outcome';
@@ -296,6 +320,7 @@ export class Match {
       tally: { ...this.tally, hits: { ...this.tally.hits } },
       tug: { ...this.tug, respawnIn: [...this.tug.respawnIn] },
       up: [...this.up],
+      king: this.king ? { seat: [...this.king.seat], line: [...this.king.line], wins: [...this.king.wins] } : null,
     };
   }
 
@@ -309,11 +334,13 @@ export class Match {
     this.tally = { ...s.tally, hits: { ...s.tally.hits } };
     this.tug = { ...s.tug, respawnIn: [...s.tug.respawnIn] };
     this.up = [...s.up];
+    this.king = s.king ? { seat: [...s.king.seat], line: [...s.king.line], wins: [...s.king.wins] } : null;
   }
 
   rematch(): void {
     for (const s of this.sides) s.wins = 0;
     this.up = [0, 0];
+    this.resetKing();
     this.round = 0;
     this.seed++;
     this.nextRound();

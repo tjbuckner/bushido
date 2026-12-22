@@ -159,6 +159,8 @@ export class Hud {
           <div class="pips">${pips}</div>
           ${m.world.rules.hpMode ? `<div class="hpbar"><i style="width:${Math.max(0, f.hp)}%"></i><b>${Math.max(0, Math.ceil(f.hp))}</b></div>` : ''}
           ${f.disarmed ? '<div class="status pxfont">DISARMED</div>' : ''}
+          ${m.king ? (f.state.t === 'dead' && m.phase !== 'over' ? `<div class="relay pass pxfont">PASS THE PAD ▸ ${m.memberName(i)}</div>`
+            : i === 0 && m.king.line.length ? `<div class="relay pxfont">IN LINE ▸ ${m.king.line.map((p) => `P${p + 1}`).join(' ')}</div>` : '') : ''}
           ${m.teamSize > 1 ? (f.state.t === 'dead' ? `<div class="relay pass pxfont">PASS THE PAD ▸ ${m.memberName(i)}</div>` : `<div class="relay pxfont">${Array.from({ length: m.teamSize }, (_, k) => `<i class="${k === m.up[i] ? 'on' : ''}">${k + 1}</i>`).join('')} NEXT ▸ ${m.memberName(i, m.nextUp(i))}</div>`) : ''}
         </div>
         ${doll(f)}`;
