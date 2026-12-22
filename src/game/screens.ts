@@ -30,6 +30,8 @@ export interface Screen {
   enter?: () => (() => void) | void;
   /** Back (Esc / ○ / B). Default: pop. Return false to refuse. */
   back?: () => boolean | void;
+  /** Up/down replaced (e.g. character select: change colours instead of moving the focus). */
+  vertical?: (d: 1 | -1) => void;
   /** Any key/button confirms (title screen). */
   anyKey?: () => void;
   /** Transparent: the game shows through (title over the demo, pause over the fight). */
@@ -108,6 +110,11 @@ export class Screens {
     if (it?.change && !it.disabled) { it.change(d); this.render(); }
   }
 
+  private vert(d: 1 | -1): void {
+    const s = this.current;
+    if (s?.vertical) { s.vertical(d); this.render(); } else this.move(d);
+  }
+
   back(): void {
     const s = this.current;
     if (!s) return;
@@ -125,8 +132,8 @@ export class Screens {
     const s = this.current!;
     if (s.anyKey && !e.repeat) { s.anyKey(); return true; }
     switch (e.code) {
-      case 'ArrowUp': case 'KeyW': this.move(-1); return true;
-      case 'ArrowDown': case 'KeyS': this.move(1); return true;
+      case 'ArrowUp': case 'KeyW': this.vert(-1); return true;
+      case 'ArrowDown': case 'KeyS': this.vert(1); return true;
       case 'ArrowLeft': case 'KeyA': this.change(-1); return true;
       case 'ArrowRight': case 'KeyD': this.change(1); return true;
       case 'Enter': case 'Space': case 'KeyK': if (!e.repeat) this.confirm(); return true;
@@ -139,8 +146,8 @@ export class Screens {
   pad(pressed: (b: number) => boolean): void {
     if (!this.open) return;
     if (this.current!.anyKey && [0, 1, 2, 3, 9].some(pressed)) { this.current!.anyKey!(); return; }
-    if (pressed(12)) this.move(-1);
-    if (pressed(13)) this.move(1);
+    if (pressed(12)) this.vert(-1);
+    if (pressed(13)) this.vert(1);
     if (pressed(14)) this.change(-1);
     if (pressed(15)) this.change(1);
     if (pressed(0)) this.confirm();

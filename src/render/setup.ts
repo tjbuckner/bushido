@@ -11,7 +11,7 @@ import { CrtScreen } from './crt';
 /** Contrast: fill (ambient) down, key (sun) up. Every stage's light levels are multiplied by these. */
 // `model` is extra unlit fill on character models (their textures carry painted shading, so
 // shadowed sides would otherwise go near black), like a fighting game's character light rig.
-export const LIGHT = { fill: 0.55, key: 1.7, model: 0.42 };   // model: fill on fighters (brighter than the set, so they read)
+export const LIGHT = { fill: 0.55, key: 1.7, model: 0.5 };   // model: fill on fighters (brighter than the set, so they read)
 
 /** Engine, scene, lights and fog shared by every page. Call `attach(camera)` once a camera exists. */
 export function createScene(canvas: HTMLCanvasElement, bg = '#17151a') {

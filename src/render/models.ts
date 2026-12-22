@@ -50,7 +50,7 @@ export function loadModel(scene: Scene, url: string): Promise<ModelTemplate> {
       mat.emissiveColor = new Color3(LIGHT.model, LIGHT.model, LIGHT.model);   // multiplied by the texture: a soft fill
       // Rim light: a pale glow on edges facing away from the camera, so the silhouette separates
       // from any background (vital in the black-and-white look, helps in colour too).
-      mat.emissiveFresnelParameters = new FresnelParameters({ leftColor: new Color3(0.42, 0.42, 0.4), rightColor: Color3.Black(), power: 2.6, bias: 0 });
+      mat.emissiveFresnelParameters = new FresnelParameters({ leftColor: new Color3(0.8, 0.8, 0.76), rightColor: Color3.Black(), power: 1.8, bias: 0 });
       // The atlas PNG sits beside the .glb. Loading it directly keeps it in plain sRGB (the copy
       // embedded in the glTF comes through the PBR pipeline's colour conversion and looks too dark).
       atlas?.dispose();

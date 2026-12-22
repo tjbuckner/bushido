@@ -1,4 +1,8 @@
 import { CRT_PRESETS, DEFAULT_PRESET, type CrtScreen } from '../render/crt';
+/** Japanese names for the select-screen plates. */
+const JP_NAMES: Record<string, string> = {
+  musashi: '宮本武蔵', exile: 'ジ・エグザイル', snow: 'スノー・アヴェンジャー', warlord: 'フォグ・ウォーロード', outlaw: 'アウトロー',
+};
 import { LOOKS, type LookId } from '../render/ps1';
 import type { CharacterLook } from '../render/puppet';
 import type { Ruleset } from '../sim/rules';
@@ -27,6 +31,8 @@ export interface MenuCtx {
   settings: MenuSettings;
   stages: readonly { id: string; name: string }[];
   roster: readonly CharacterLook[];
+  /** Character select's 3D showroom (live fighters + faces) on/off. */
+  showroom(on: boolean): void;
   playable: readonly CharacterLook[];       // fighters the sim can play (weapon exists)
   /** Start a match with the current settings: vs CPU or two local players. */
   startMatch(kind: 'cpu' | 'local'): void;
@@ -66,6 +72,20 @@ const h = (tag: string, cls: string, text = ''): HTMLElement => {
 export function registerMenus(screens: Screens, ctx: MenuCtx): void {
   const S = ctx.settings;
   let pending: 'cpu' | 'local' = 'cpu';
+  let sel: { phase: 'p1' | 'p2' | 'ready'; cursor: number } = { phase: 'p1', cursor: 0 };
+  /** The cursor previews its fighter in the showroom (only playable ones). */
+  const pickHover = () => {
+    const i = ctx.playable.indexOf(ctx.roster[sel.cursor]!);
+    if (i < 0) return;
+    if (sel.phase === 'p1') S.picks.p1 = i; else if (sel.phase === 'p2') S.picks.p2 = i;
+  };
+  const selConfirm = () => {
+    if (sel.phase === 'ready') { screens.push('vs'); return; }
+    if (!ctx.playable.includes(ctx.roster[sel.cursor]!)) return;          // locked
+    pickHover();
+    if (sel.phase === 'p1') { sel.phase = 'p2'; sel.cursor = Math.max(0, ctx.roster.indexOf(ctx.playable[S.picks.p2]!)); pickHover(); }
+    else sel.phase = 'ready';
+  };
 
   const matchItem = (): Item => ({
     label: 'Match', value: () => (S.structure === 'tug' ? 'Tug of war' : 'Duel · first to 5'),
@@ -112,25 +132,49 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       ],
     },
     {
-      id: 'select', jp: '剣士', title: 'SELECT CHARACTER', overlay: true,
+      // Smash-style: a row of portraits; pick yourself, then the CPU (or P2), then READY TO FIGHT.
+      // The 3D showroom previews whoever the cursor is on. Picking the same fighter twice gives
+      // the second one the other colours.
+      id: 'select', jp: '剣士', title: 'SELECT CHARACTER', overlay: true, footer: '←→ choose · Enter / ✕ pick · ↑ colours · Esc / ○ back',
+      enter: () => { ctx.showroom(true); sel = { phase: 'p1', cursor: Math.max(0, ctx.roster.indexOf(ctx.playable[S.picks.p1]!)) }; return () => ctx.showroom(false); },
+      back: () => {
+        if (sel.phase === 'ready') { sel.phase = 'p2'; screens.refresh(); return false; }
+        if (sel.phase === 'p2') { sel.phase = 'p1'; sel.cursor = Math.max(0, ctx.roster.indexOf(ctx.playable[S.picks.p1]!)); screens.refresh(); return false; }
+        return true;
+      },
       body: (b) => {
-        const grid = h('div', 'roster');
-        for (const look of ctx.roster) {
-          const i = ctx.playable.indexOf(look);
-          const card = h('div', `fighter${i < 0 ? ' locked' : ''}${i === S.picks.p1 ? ' p1' : ''}${pending === 'local' && i === S.picks.p2 ? ' p2' : ''}`);
-          card.append(h('div', 'portrait', look.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2)), h('div', 'name', look.name), h('div', 'ctitle', i < 0 ? 'coming soon' : look.title ?? ''));
-          grid.appendChild(card);
+        const tag2 = pending === 'local' ? '2P' : 'CPU';
+        const plate = (look: CharacterLook | undefined, side: 'left' | 'right', tag: string, live: boolean) => {
+          const p = h('div', `plate plate-${side}${live ? ' live' : ''}`);
+          if (look) p.append(h('div', 'plate-tag', tag), h('div', 'plate-jp', JP_NAMES[look.id] ?? ''), h('div', 'plate-en', look.name.toUpperCase()), h('div', 'plate-sub', look.title ?? ''));
+          return p;
+        };
+        b.append(plate(ctx.playable[S.picks.p1], 'left', '1P', sel.phase === 'p1'));
+        if (sel.phase !== 'p1') b.append(plate(ctx.playable[S.picks.p2], 'right', tag2, sel.phase === 'p2'));
+        const row = h('div', 'tiles');
+        ctx.roster.forEach((look, k) => {
+          const ok = ctx.playable.includes(look);
+          const t = h('div', `tile${ok ? '' : ' locked'}${k === sel.cursor && sel.phase !== 'ready' ? ' cursor' : ''}`);
+          t.style.backgroundImage = `url(${import.meta.env.BASE_URL}mockups/portraits/${look.id}.png)`;
+          if (!ok) t.append(h('span', 'lock', '?'));
+          if (k === sel.cursor && sel.phase !== 'ready') t.append(h('span', 'tile-tag', sel.phase === 'p1' ? '1P' : tag2));
+          t.addEventListener('click', () => { sel.cursor = k; pickHover(); selConfirm(); screens.refresh(); });
+          row.appendChild(t);
+        });
+        b.appendChild(row);
+        if (sel.phase === 'ready') {
+          const bar = h('div', 'ready-bar');
+          bar.append(h('span', 'ready-jp', '勝負'), h('span', 'ready-en', 'READY TO FIGHT'), h('span', 'ready-key', 'PRESS ✕ / K'));
+          bar.addEventListener('click', () => screens.push('vs'));
+          b.appendChild(bar);
         }
-        b.appendChild(grid);
       },
-      items: () => {
-        const pick = (label: string, key: 'p1' | 'p2', alt: 'alt1' | 'alt2'): Item[] => [
-          { label, value: () => ctx.playable[S.picks[key]]?.name ?? '?', change: (d) => { S.picks[key] = (S.picks[key] + d + ctx.playable.length) % ctx.playable.length; } },
-          { label: `${label} colours`, value: () => (S.picks[alt] ? 'Alternate' : 'Normal'), change: () => { S.picks[alt] = !S.picks[alt]; } },
-        ];
-        return [...pick('Player 1', 'p1', 'alt1'), ...(pending === 'local' ? pick('Player 2', 'p2', 'alt2') : pick('CPU', 'p2', 'alt2')),
-          { label: 'FIGHT', act: () => screens.push('vs') }];
-      },
+      items: () => [{
+        label: '',
+        change: (d) => { if (sel.phase === 'ready') return; sel.cursor = (sel.cursor + d + ctx.roster.length) % ctx.roster.length; pickHover(); },
+        act: () => selConfirm(),
+      }],
+      vertical: () => { if (sel.phase === 'ready') return; const k = sel.phase === 'p1' ? 'alt1' : 'alt2'; S.picks[k] = !S.picks[k]; },
     },
     {
       id: 'vs', overlay: true, footer: 'any button: skip',

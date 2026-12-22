@@ -72,3 +72,37 @@
 /* Results */
 #menu .winner { font-size: 30px; font-weight: 900; color: #fff3c4; letter-spacing: 0.1em; }
 #menu .stat { color: #cfc6ad; }
+
+/* Character select over the 3D showroom: full screen, see-through; name plates in the logo style. */
+#menu .screen-select, #menu .screen-select.overlay { width: 100vw; max-width: none; height: 100vh; max-height: 100vh; overflow: hidden;
+  background: none; border: none; position: relative; display: flex; flex-direction: column; padding: 18px 3vw; }
+#menu .screen-select .header { align-items: center; text-align: center; }
+#menu .screen-select .title-jp { left: 50%; transform: translate(-50%, -50%); }
+#menu .screen-select .body { flex: 1; position: relative; }
+#menu .screen-select .roster, #menu .screen-select .items { display: none; }
+#menu .screen-select .tiles { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; justify-content: center; }
+#menu .screen-select .tile { position: relative; width: clamp(52px, 7vw, 88px); aspect-ratio: 1; border: 3px solid #2a2626; background: #111 center/cover;
+  image-rendering: pixelated; box-shadow: 0 3px 0 #000; cursor: pointer; filter: grayscale(1); }
+#menu .screen-select .tile.locked { opacity: .35; }
+#menu .screen-select .tile .lock { position: absolute; inset: 0; display: grid; place-items: center; font: 30px 'Dela Gothic One', sans-serif; color: #fbf7ee; background: rgba(0,0,0,.6); }
+#menu .screen-select .tile.cursor { border-color: #d0101a; transform: translateY(-6px); filter: none; }
+#menu .screen-select .tile-tag { position: absolute; left: -3px; top: -20px; background: #d0101a; color: #fbf7ee; padding: 0 6px; font: 12px 'Dela Gothic One', sans-serif; }
+#menu .screen-select .plate { bottom: calc(clamp(52px, 7vw, 88px) + 26px); }
+#menu .screen-select .plate:not(.live) { opacity: .85; }
+#menu .screen-select .ready-bar { position: absolute; left: -3vw; right: -3vw; top: 22%; display: flex; gap: 24px; align-items: center; justify-content: center;
+  padding: 10px 0; background: #d0101a; color: #fbf7ee; cursor: pointer; box-shadow: 0 6px 0 rgba(0,0,0,.6); animation: readyIn .25s ease-out; }
+#menu .screen-select .ready-jp { font: clamp(28px, 4vw, 52px) 'Dela Gothic One', sans-serif; color: #111; }
+#menu .screen-select .ready-en { font: clamp(22px, 3.4vw, 44px) 'Dela Gothic One', sans-serif; letter-spacing: .12em; }
+#menu .screen-select .ready-key { font: 14px 'Dela Gothic One', sans-serif; letter-spacing: .2em; animation: blink 1s steps(2) infinite; }
+@keyframes readyIn { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+#menu .screen-select .plate { position: absolute; max-width: 46%; }
+#menu .screen-select .plate-left { left: 0; text-align: left; }
+#menu .screen-select .plate-right { right: 0; text-align: right; }
+#menu .screen-select .plate-tag { display: inline-block; padding: 1px 8px; background: #d0101a; color: #fbf7ee; font: 13px 'Dela Gothic One', sans-serif; letter-spacing: .15em; }
+#menu .screen-select .plate-jp { font-family: 'Dela Gothic One', 'Yu Gothic', sans-serif; color: #d0101a; font-size: clamp(34px, 5.5vw, 76px); line-height: 1; margin-top: 4px; white-space: nowrap; }
+#menu .screen-select .plate-en { font-family: 'Dela Gothic One', Anton, sans-serif; color: #fbf7ee; font-size: clamp(16px, 2.2vw, 28px); letter-spacing: .06em;
+  margin-top: -0.9em; position: relative; text-shadow: 0 3px 0 #000, 0 0 14px rgba(0,0,0,.85); white-space: nowrap; }
+#menu .screen-select .plate-sub { color: #cfc6ad; font-size: 12px; letter-spacing: .2em; margin-top: 4px; text-shadow: 0 1px 0 #000; text-transform: uppercase; }
+#menu .screen-select .items { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 6px; align-self: center; background: rgba(8,6,6,.78); padding: 6px; }
+#menu .screen-select .item { padding: 6px 12px; gap: 12px; }
+#menu .screen-select .help, #menu .screen-select .footer { text-align: center; text-shadow: 0 1px 0 #000; }

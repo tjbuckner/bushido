@@ -1,5 +1,6 @@
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
 import { ShowcaseCamera } from './showcase';
+import { Showroom } from './showroom';
 import { Wipe } from './wipe';
 import { Ray } from '@babylonjs/core/Culling/ray';
 import type { AbstractMesh } from '@babylonjs/core';
@@ -278,9 +279,21 @@ const hudOpts = { prompts: true, foeStance: true, look: 'film' as LookId, ...JSO
 if (!(hudOpts.look in LOOKS)) hudOpts.look = 'film';
 const grain = new FilmGrain(document.body);
 /** The look preset (Options > Look): colour grading in the PS1 post-process + film grain. The HUD keeps its colours. */
+/**
+ * Black-and-white looks: every UI layer goes through an SVG filter that turns it grey except strong
+ * reds, so red is the only colour on screen (the 3D scene does the same in the PS1 post-process).
+ */
+document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="keep-red" color-interpolation-filters="sRGB">
+  <feColorMatrix in="SourceGraphic" type="matrix" values=".3 .59 .11 0 0  .3 .59 .11 0 0  .3 .59 .11 0 0  0 0 0 1 0" result="grey"/>
+  <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  4 -3.2 -3.2 0 -0.5" result="mask"/>
+  <feComposite in="SourceGraphic" in2="mask" operator="in" result="red"/>
+  <feMerge><feMergeNode in="grey"/><feMergeNode in="red"/></feMerge>
+</filter></svg>
+<style>html.mono #menu, html.mono .hud, html.mono .killcall, html.mono .ui-float, html.mono #debug { filter: url(#keep-red); }</style>`);
 function applyMono(): void {
   const cv = engine.getRenderingCanvas();
   Object.assign(LOOK, LOOKS[hudOpts.look]);
+  document.documentElement.classList.toggle('mono', LOOK.mono > 0);
   grain.strength = LOOK.grain;
   grain.enabled = LOOK.grain > 0;
 }
@@ -494,6 +507,7 @@ function drawStanceMarkers(m: Match | null): void {
       el = document.createElement('div');
       Object.assign(el.style, { position: 'fixed', zIndex: '5', pointerEvents: 'none', transform: 'translate(-50%, -100%)',
         display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', font: 'bold 15px/1 serif' });
+      el.className = 'ui-float';
       document.body.appendChild(el); stanceEls[i] = el;
     }
     const mine = !view || view.players.some((p) => p.index === i);
@@ -531,6 +545,7 @@ function drawPickLabels(m: Match | null): void {
       el = document.createElement('div');
       Object.assign(el.style, { position: 'fixed', zIndex: '5', pointerEvents: 'none', transform: 'translate(-50%, -100%)', whiteSpace: 'nowrap',
         font: "bold 14px/1 'Trebuchet MS', sans-serif", letterSpacing: '2px', color: '#fff4d8', textShadow: '2px 2px 0 #000' });
+      el.className = 'ui-float';
       document.body.appendChild(el); pickLabels[k] = el;
     }
     const p = view?.players.find((q) => q.fighter.disarmed && Math.abs(q.fighter.pos.x - d.x) < 2);
@@ -805,6 +820,15 @@ window.addEventListener('keydown', (e) => {
 const STEP = 1 / TICK_RATE;
 let acc = 0;
 const camPos = new Vector3(0, 1.4, -5);
+const showroom = new Showroom(scene);
+/** The two picks as character select shows them (a mirror match in the same colours tints player 2). */
+function showroomPicks() {
+  const l1 = PLAYABLE[settings.picks.p1] ?? MUSASHI, l2 = PLAYABLE[settings.picks.p2] ?? MUSASHI;
+  const c1 = settings.picks.alt1 ? 1 : 0;
+  let c2 = settings.picks.alt2 ? 1 : 0;
+  if (l1 === l2 && c1 === c2) c2 = 1 - c1;
+  return [{ look: l1, costume: c1 }, { look: l2, costume: c2 }];
+}
 const camTarget = new Vector3(0, 1, 0);
 const showcase = new ShowcaseCamera();
 
@@ -1037,6 +1061,12 @@ engine.runRenderLoop(() => {
   camera.position.set(camPos.x + sx, camPos.y + sy, camPos.z);
   if (mode === 'demo') camera.setTarget(new Vector3(camTarget.x + sx * 0.5, camTarget.y + sy * 0.5, camTarget.z));
   else camera.setTarget(new Vector3(camTarget.x + sx * 0.5, camLookY + sy * 0.5, 0));
+  if (showroom.active) {                // character select: the camera goes to the showroom set
+    showroom.setPicks(showroomPicks());
+    showroom.update(dt);
+    camera.position.copyFrom(showroom.camPos);
+    camera.setTarget(showroom.camTarget);
+  }
 
   // Kill callout: follows the wound on screen through the slow motion, then fades.
   if (killShot && m && m.phase === 'outcome' && !menuOpen) {
@@ -1091,6 +1121,7 @@ const menuCtx: MenuCtx = {
   stages: STAGES,
   roster: ROSTER,
   playable: PLAYABLE,
+  showroom: (on) => showroom.setActive(on),
   startMatch: (kind) => start(kind === 'cpu' ? 'bot' : 'local'),
   startMode: (m) => start(m),
   attract: () => { if (!match || mode !== 'demo') { if (net) leaveOnline(); start('demo', true); } },

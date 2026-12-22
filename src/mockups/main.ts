@@ -104,12 +104,14 @@ async function compose(id: string): Promise<void> {
       const l = STARTERS.find((c) => c.id === q.get('c')) ?? MUSASHI;
       scene.clearColor.set(0.16, 0.13, 0.12, 1);
       S.toggleCrt(false);
-      const p = place(l, Number(q.get('costume') ?? 0), 0, 0, Math.PI - 0.35, 'mid', 'relaxed');
+      // Three-quarter view looking toward screen-right (the opponent of a 1P on the left); P2's copy
+      // is mirrored where it's used. Close: forehead to chin fills most of the frame.
+      const p = place(l, Number(q.get('costume') ?? 0), 0, 0, Math.PI - 0.8, 'mid', 'relaxed');
       const j = solvePose(idlePose(l.weapon, 'mid', 0), l.weapon.offHand);
       p.setJoints(j);
       const hy = j.head.y * l.scale;
-      look([-0.24, hy + 0.03, -0.66 * l.scale], [0, hy - 0.03, 0]);
-      camera.fov = 0.62;
+      look([0.05, hy + 0.02, -0.74 * l.scale], [0.0, hy - 0.03, 0]);
+      camera.fov = 0.44;
       break;
     }
     case 'title-arcade': {

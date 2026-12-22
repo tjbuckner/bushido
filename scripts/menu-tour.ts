@@ -46,7 +46,8 @@ await key('Escape'); await key('ArrowDown'); await key('Enter'); await shot('con
 await key('Escape'); await key('Escape'); await key('ArrowDown'); await key('Enter'); await shot('extras');
 await key('Escape'); await key('ArrowUp', 5); await key('Enter');
 await key('ArrowDown', 5); await key('Enter'); await shot('select');
-await key('ArrowDown', 4); await key('Enter'); await shot('vs');
+await key('Enter'); await key('Enter'); await shot('select');   // picked both: READY TO FIGHT
+await key('Enter'); await shot('vs');
 await wait(2600); await shot('(none)');                         // the fight
 await key('Escape'); await shot('pause');
 await key('Enter'); await shot('(none)');
