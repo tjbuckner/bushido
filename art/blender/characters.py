@@ -241,8 +241,10 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
     else:      # hakama legs, pleated
         th = Part('thigh' + name_suffix)
         tc = (1.0, 1.0, 1.0) if uv_rect else cloth
-        th_end = (0.16, 0.15)
-        th.loft([ring(-0.03, 0.125, 0.115, tc), ring(0.14, 0.142, 0.13, tc), ring(0.30, 0.16, 0.148, tc), ring(0.44, 0.168, 0.156, tc)],
+        # Front-to-back the hakama balloons much deeper than it is wide (the target is ~0.4 m deep at
+        # the knee, side view); seen from the front it stays fairly narrow.
+        th_end = (0.152, 0.19)
+        th.loft([ring(-0.03, 0.125, 0.125, tc), ring(0.14, 0.14, 0.152, tc), ring(0.30, 0.15, 0.18, tc), ring(0.44, 0.155, 0.196, tc)],
                 sides=10, color_fn=pleat, uv_rect=uv_rect)
         sh = Part('shin' + name_suffix)
     if bare:
@@ -251,8 +253,8 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
         # Hakama ballooning over the knee and sagging into a rounded blouse, gathered tight a third of
         # the way down the shin; below it, slim wrapped gaiters to the ankle.
         tc = (1.0, 1.0, 1.0) if uv_rect else cloth
-        sh.loft([ring(-0.02, 0.162, 0.15, tc), ring(0.035, 0.164, 0.152, tc, cz=-0.006), ring(0.075, 0.152, 0.143, tc, cz=-0.01, drop=0.012),
-                 ring(0.105, 0.128, 0.12, tc, cz=-0.008, drop=0.016), ring(0.125, 0.088, 0.084, shade(tc, 0.72), drop=0.008),
+        sh.loft([ring(-0.02, 0.152, 0.196, tc), ring(0.035, 0.152, 0.194, tc, cz=-0.006), ring(0.075, 0.142, 0.176, tc, cz=-0.01, drop=0.012),
+                 ring(0.105, 0.12, 0.14, tc, cz=-0.008, drop=0.016), ring(0.125, 0.088, 0.084, shade(tc, 0.72), drop=0.008),
                  ring(0.135, 0.068, 0.066, shade(tc, 0.6))], sides=10, color_fn=pleat, cap_end=False, uv_rect=shin_uv or uv_rect)
         wr = hexrgb(wraps)
         if wrap_uv:   # banded wrap painted in the atlas
