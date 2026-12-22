@@ -25,13 +25,50 @@ export interface FaceSpec {
   /** Painting to erase from every face (e.g. a second eye the side-view projection left): rects
    *  filled by blending each column from the row above to the row below. */
   erase?: [number, number, number, number][];
+  /** The painted face, for the bold paint pass (see FACE_PAINT). */
+  painted?: [number, number, number, number];
+}
+
+/**
+ * Face paint style. 'bold' (default) exaggerates the painted features the way PS1 artists did, so a face
+ * a dozen pixels tall at 240 lines still reads: stronger local contrast (brows, eye lines, nose and
+ * mouth shadows) and darker darks. 'normal' is the projected paint as built. Any page: &paint=normal.
+ */
+export const FACE_PAINT: { style: 'bold' | 'normal' } = {
+  style: typeof location !== 'undefined' && new URLSearchParams(location.search).get('paint') === 'normal' ? 'normal' : 'bold',
+};
+
+/** Bold paint pass over [x0,y0,x1,y1): unsharp-mask the luminance (keeping hue), deepen the darks,
+ *  and fade the effect out over the last `fade` pixels of the right and bottom edges, where the
+ *  painted face meets the plain vertex-coloured skin. */
+function boldPaint(g: CanvasRenderingContext2D, [x0, y0, x1, y1]: [number, number, number, number], amount = 1.0, fade = 8): void {
+  const w = x1 - x0, h = y1 - y0;
+  const im = g.getImageData(x0, y0, w, h), d = im.data;
+  const L = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) L[i] = d[i * 4]! * 0.3 + d[i * 4 + 1]! * 0.59 + d[i * 4 + 2]! * 0.11;
+  const r = 3, B = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let sum = 0, n = 0;
+    for (let v = Math.max(0, y - r); v <= Math.min(h - 1, y + r); v++) for (let u = Math.max(0, x - r); u <= Math.min(w - 1, x + r); u++) { sum += L[v * w + u]!; n++; }
+    B[y * w + x] = sum / n;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, l = L[i]!;
+    if (l < 1) continue;
+    const edge = Math.min(1, (w - 1 - x) / fade, (h - 1 - y) / fade);
+    let nl = B[i]! + (l - B[i]!) * (1 + 0.9 * amount);          // local contrast
+    if (nl < 95) nl *= 1 - 0.35 * amount * (1 - nl / 95);         // darker darks: brows, eyes, mouth line
+    const k = 1 + (nl / l - 1) * Math.max(0, edge);
+    for (let c = 0; c < 3; c++) d[i * 4 + c] = Math.max(0, Math.min(255, d[i * 4 + c]! * k));
+  }
+  g.putImageData(im, x0, y0);
 }
 
 type RGB = [number, number, number];
 const css = ([r, g, b]: RGB) => `rgb(${r},${g},${b})`;
 const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => Math.round(a[i]! + (b[i]! - a[i]!) * t)) as RGB;
 
-interface Sheet { img: HTMLImageElement; patches: Map<Expression, ImageData> }
+interface Sheet { base: HTMLCanvasElement; patches: Map<Expression, ImageData> }
 const sheets = new Map<string, Promise<Sheet>>();
 
 /** Paint every expression for one atlas (cached per URL). */
@@ -46,6 +83,7 @@ export function faceSheet(url: string, spec: FaceSpec): Promise<Sheet> {
       c.width = img.width; c.height = img.height;
       const g = c.getContext('2d', { willReadFrequently: true })!;
       g.drawImage(img, 0, 0);
+      if (FACE_PAINT.style === 'bold' && spec.painted) boldPaint(g, spec.painted);
       const px = (x: number, y: number): RGB => { const d = g.getImageData(x, y, 1, 1).data; return [d[0]!, d[1]!, d[2]!]; };
       // Palette from the face itself.
       const skin = px(...spec.skin), shade = px(...spec.shade);
@@ -67,6 +105,9 @@ export function faceSheet(url: string, spec: FaceSpec): Promise<Sheet> {
         }
       }
       const base = g.getImageData(rx, ry, rx1 - rx, ry1 - ry);
+      const baseCanvas = document.createElement('canvas');          // the atlas as cleaned (+ bold), before expressions
+      baseCanvas.width = c.width; baseCanvas.height = c.height;
+      baseCanvas.getContext('2d')!.drawImage(c, 0, 0);
       const patches = new Map<Expression, ImageData>();
       const [ex0, ey0, ex1, ey1] = spec.eye, [mx0, my0, mx1, my1] = spec.mouth, [bx0, by0, bx1, by1] = spec.brow;
       const ew = ex1 - ex0, eh = ey1 - ey0, mw = mx1 - mx0, mcy = Math.round((my0 + my1) / 2);
@@ -117,7 +158,7 @@ export function faceSheet(url: string, spec: FaceSpec): Promise<Sheet> {
         }
         patches.set(e, g.getImageData(rx, ry, rx1 - rx, ry1 - ry));
       }
-      return { img, patches };
+      return { base: baseCanvas, patches };
     })();
     sheets.set(url, p);
   }
@@ -135,8 +176,8 @@ export class Face {
     void faceSheet(url, spec).then((s) => {
       this.sheet = s;
       const ctx = this.texture.getContext();
-      this.texture.scaleTo(s.img.width, s.img.height);
-      ctx.drawImage(s.img, 0, 0);
+      this.texture.scaleTo(s.base.width, s.base.height);
+      ctx.drawImage(s.base, 0, 0);
       (ctx as CanvasRenderingContext2D).putImageData(s.patches.get(this.current)!, spec.region[0], spec.region[1]);   // cleaned-up face
       this.texture.update(false);
       onReady(this.texture);
