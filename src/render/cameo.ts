@@ -13,7 +13,7 @@ import { loadModel } from './models';
  */
 const DIST = 1.25;        // metres in front of the camera
 const DUR = 1.7;          // seconds on screen
-const SCALE = 0.5;        // the bust is life size; on screen it's a corner pop-in
+const SCALE = 0.62;       // the bust is life size; on screen it's a corner pop-in
 
 const ease = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
 
@@ -39,7 +39,7 @@ export class Cameo {
         const m = src.clone(`cameo-${name}`, this.root)!;
         m.setEnabled(true);
         m.renderingGroupId = 2;         // over the scene and the fighters
-        m.material = name === 'head' ? tpl.headMaterial : tpl.material;
+        m.material = tpl.material;       // not the fighters' brighter face material: it washed him out
         return m;
       };
       take('bust'); this.head = take('head'); this.hand = take('hand');
@@ -72,7 +72,8 @@ export class Cameo {
     // The flinch: head snaps back and to the side, then a little shake while the hand covers the mouth.
     const flinch = ease((t - 0.15) / 0.1) * (1 - 0.4 * ease((t - 0.5) / 0.4));
     const shake = t > 0.3 && t < 1.2 ? Math.sin(t * 38) * 0.04 * (1.2 - t) : 0;
-    if (this.head) this.head.rotation.set(-0.35 * flinch, shake, 0.12 * flinch * this.side);
+    // Chin up a little throughout, so the glasses show under the brim (the camera is level with him).
+    if (this.head) this.head.rotation.set(-0.22 - 0.25 * flinch, shake, 0.12 * flinch * this.side);
     if (this.hand) {
       const lift = ease((t - 0.2) / 0.2);
       // From below the frame up to in front of the mouth (head space: mouth ~0.12 up, 0.1 forward).
