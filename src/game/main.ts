@@ -156,6 +156,8 @@ let match: Match | null = null;
 /** DOA2-style: every take plays the same blow from `before` frames ahead; takes 1-2 cut `cut` frames
  *  after it lands and go straight to the next angle. The last runs on: the body goes down, then (at
  *  normal speed once the kill cam's slow motion is over) the winner's victory pose plays out. */
+/** The replay's tracking shot on a severed head or forearm (see the replay camera). */
+const sevCam = { on: false, pos: new Vector3(), hold: 0 };
 const KILL_REPLAY = {
   before: 45, cut: 14, speed: 0.35,
   first: 1, takes: 3,          // takes 1 (over the shoulder) and 2 (low, behind the victim): the live blow counts as the first view
@@ -234,6 +236,7 @@ function startKillReplay(): void {
 }
 /** Next angle: rewind to just before the blow on a fresh copy (fresh puppets: the ragdoll restarts). */
 function nextKillTake(atBlow = false): void {
+  sevCam.on = false; sevCam.hold = 0;
   const kr = killReplay!;
   const last = kr.take + 2 >= KILL_REPLAY.takes;
   const from = Math.max(0, kr.k - (atBlow ? KILL_REPLAY.skipLead : KILL_REPLAY.before)), to = last ? history.length : Math.min(history.length, kr.k + KILL_REPLAY.cut);
@@ -1396,7 +1399,8 @@ function afterTick(m: Match): void {
       if (!killReplay) {
         const def = w.fighters[e.defender]!;
         killSub.set({ spot: killSpot(def, e.zone, e.at), clean: e.clean, riposte, move: att.state.t === 'attack' ? att.state.move : undefined,
-          thrown: e.thrown ? (e.thrown === 'side' ? att.sword.sidearm?.name : att.sword.throwable?.name) ?? 'blade' : undefined });
+          thrown: e.thrown ? (e.thrown === 'side' ? att.sword.sidearm?.name : att.sword.throwable?.name) ?? 'blade' : undefined,
+          sever: views[e.defender]?.severZone === 'head' ? 'head' : views[e.defender]?.severZone ? 'arm' : undefined });
         killSubFor = { m, seq: m.roundSeq };
       }
       if (!killReplay) noteReplay(m, 'callout', `${e.zone}${e.clean ? ' clean' : ''}`);
@@ -2059,7 +2063,10 @@ engine.runRenderLoop(() => {
       // Kill cam, by kind of death: the delayed death is a wide still frame of both standing; the
       // kneeling deaths are shot low; otherwise close in on the wound itself.
       const kind = vv?.deathKind ?? 'ragdoll';
-      if (kind === 'still') { z = -Math.max(4.6, dist * 0.9 + 3.2); y = 1.2; lookY = 1.0; }
+      const sv = vv?.sever;
+      // Dismemberment: frame the piece in flight and the body together.
+      if (sv) { const p = sv.world; midX = (p.x + (victim?.pos.x ?? p.x)) / 2; z = -3.1; y = Math.max(0.55, p.y * 0.6 + 0.5); lookY = Math.max(0.35, p.y * 0.7 + 0.2); }
+      else if (kind === 'still') { z = -Math.max(4.6, dist * 0.9 + 3.2); y = 1.2; lookY = 1.0; }
       else if (kind === 'knees' || kind === 'plant' || kind === 'throat' || kind === 'gut') {
         midX = killShot.at.x; z = killShot.at.z - 2.5; y = Math.max(0.45, killShot.at.y - 0.4); lookY = Math.max(0.5, killShot.at.y - 0.1);
       } else { midX = killShot.at.x; z = killShot.at.z - 2.3; y = killShot.at.y + 0.1; lookY = killShot.at.y; }
@@ -2084,9 +2091,19 @@ engine.runRenderLoop(() => {
     // Kill replay takes 2 and 3: fixed angles (hard cuts, no easing). Over the killer's shoulder,
     // then low on the floor behind the victim looking up at the killer.
     const kr = killReplay, fs = match?.world.fighters, kf = kr && fs ? fs[kr.killer] : undefined, vf = kr && fs ? fs[kr.victim] : undefined;
+    const sv = kr ? views[kr.victim]?.sever : null;
+    if (!sv) sevCam.hold = 0;
     if (kr && kr.take > 0 && kf && vf) {
       const d = Math.sign(vf.pos.x - kf.pos.x) || kf.facing;
-      if (kr.take === 1) { camera.position.set(kf.pos.x - d * 1.5 + sx, 1.55 + sy, -0.9); camera.setTarget(new Vector3(vf.pos.x, 1.2, 0)); }
+      // Last take with a dismemberment: cut to a close tracking shot on the piece the moment it comes
+      // off, follow it down in the slow motion, hold a beat once it lies still, then back to the angle.
+      if (sv && kr.take === KILL_REPLAY.takes - 1 && sevCam.hold < 1.2) {
+        const p = sv.world, want = new Vector3(p.x - d * 0.7, Math.max(0.28, p.y + 0.22), p.z - 1.5);
+        if (!sevCam.on) { sevCam.pos.copyFrom(want); sevCam.on = true; }
+        sevCam.pos = Vector3.Lerp(sevCam.pos, want, 1 - Math.exp(-dt * 7));
+        if (sv.resting) sevCam.hold += dt;
+        camera.position.set(sevCam.pos.x + sx, sevCam.pos.y + sy, sevCam.pos.z); camera.setTarget(p);
+      } else if (kr.take === 1) { camera.position.set(kf.pos.x - d * 1.5 + sx, 1.55 + sy, -0.9); camera.setTarget(new Vector3(vf.pos.x, 1.2, 0)); }
       else { camera.position.set(vf.pos.x + d * 1.3 + sx, 0.35 + sy, -1.1); camera.setTarget(new Vector3(kf.pos.x, 1.35, 0)); }
     }
   }

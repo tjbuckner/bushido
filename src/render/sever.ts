@@ -47,6 +47,11 @@ export class Severed {
     }
   }
 
+  /** Where the piece is in the world (for the camera to follow it). */
+  get world(): Vector3 { return this.bone.getAbsolutePosition(); }
+  /** Lying still on the floor. */
+  get resting(): boolean { return this.rests > 20; }
+
   /** Call after the puppet has been posed for the frame. */
   apply(): void {
     this.bone.position.copyFrom(this.pos);

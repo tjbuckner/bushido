@@ -59,6 +59,7 @@ export interface KillInfo {
   move?: { name?: string; kanji?: string };
   riposte: boolean;        // the kill came from a critical catch
   thrown?: string;         // name of the thrown blade, for a throw kill
+  sever?: 'head' | 'arm';  // the blow took the head or a forearm off (render/sever.ts)
 }
 
 /** How each cut reads in a sentence, by the move's name in the weapon data. */
@@ -78,6 +79,8 @@ export function killLine(k: KillInfo): { line: string; tag: string } {
     : (k.move?.name && VERB[k.move.name]?.(x, adj)) || `Cut down: the ${x}.`;
   const how = k.riposte ? 'RIPOSTE' : k.clean ? 'CLEAN' : 'GLANCING';
   const move = k.thrown ? 'THROWN' : k.move?.name ? `${k.move.name.toUpperCase()}${k.move.kanji ? ` ${k.move.kanji}` : ''}` : '';
+  if (k.sever === 'head') return { line: `${line} The head comes off.`, tag: ['KUBI', how, move].filter(Boolean).join(' · ') };
+  if (k.sever === 'arm') return { line: `${line} The forearm goes with it.`, tag: [k.spot.romaji.toUpperCase(), 'SEVERED', how, move].filter(Boolean).join(' · ') };
   return { line, tag: [k.spot.romaji.toUpperCase(), how, move].filter(Boolean).join(' · ') };
 }
 
@@ -110,7 +113,7 @@ export class KillSubtitle {
   /** Set the line for this kill (shown by `show`). */
   set(k: KillInfo): void {
     const { line, tag } = killLine(k);
-    const html = `<b>${k.spot.jp}</b>${line}<small>${tag}</small>`;
+    const html = `<b>${k.sever === 'head' ? '首' : k.spot.jp}</b>${line}<small>${tag}</small>`;
     if (html !== this.key) { this.text.innerHTML = html; this.key = html; }
   }
 
