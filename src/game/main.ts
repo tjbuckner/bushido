@@ -70,6 +70,7 @@ import { Match, INTRO, INTRO_TICKS, countdownAt } from './match';
 import { BUILD_ID } from '../net/link';
 import { installCrashScreen } from './crash';
 import { Cameo } from '../render/cameo';
+import { Severed } from '../render/sever';
 
 // ------------------------------------------------------------------------------------------
 // Scene
@@ -384,6 +385,8 @@ interface View {
   runPhase: number; runAmt: number;
   rag: Ragdoll | null; killZone: Zone | null; killBack: number;   // death ragdoll and the blow that started it
   swordFlung: boolean;
+  severZone: 'head' | 'armL' | 'armR' | null;   // dismemberment on the killing blow (render/sever.ts)
+  sever: Severed | null;
   heldSide: TransformNode | null;      // the wakizashi in the left hand during a throw's wind-up
   deathKind: DeathKind;                   // how this fighter dies (deaths.ts)
   wound: (() => Vector3) | null;          // world position of the killing wound (follows the body)
@@ -447,7 +450,7 @@ function buildViews(m: Match): void {
     return {
       ...kit, key: kitKey(s), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
-      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, heldSide: null, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null, face: new FaceDriver(),
+      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, severZone: null, sever: null, heldSide: null, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null, face: new FaceDriver(),
     };
   });
 }
@@ -1150,6 +1153,8 @@ function drawThrown(m: Match | null): void {
 /** Dev: ?charge=0.5 makes bots hold that share of their attacks to a full charge. */
 { const c = new URLSearchParams(location.search).get('charge'); if (c !== null) BOT_CHARGE.override = Number(c); }
 /** Dev: ?death=knees|throat|gut|stumble|plant|still|ragdoll forces every death to one kind. */
+/** Dev: &sever=head|arm forces dismemberment on every kill, &sever=0 turns it off. */
+const forcedSever = new URLSearchParams(location.search).get('sever');
 const forcedDeath = ((): DeathKind | null => {
   const d = new URLSearchParams(location.search).get('death');
   return d && ['ragdoll', 'knees', 'throat', 'gut', 'stumble', 'plant', 'still'].includes(d) ? d as DeathKind : null;
@@ -1260,6 +1265,13 @@ function afterTick(m: Match): void {
           riposte, running: (va?.runAmt ?? 0) > 0.3, armed: !def.disarmed, tick: w.tick,
         });
         if (forcedDeath) vd.deathKind = forcedDeath;
+        // Dismemberment: some clean head kills take the head off (deterministic per tick, so the replay
+        // takes repeat it); a killing blow to an arm takes the forearm.
+        const roll = ((w.tick * 2654435761) >>> 0) % 100;
+        const arm = e.zone === 'armL' || e.zone === 'armR' ? e.zone : (att.pos.x - def.pos.x) * def.facing >= 0 ? 'armR' : 'armL';
+        vd.severZone = forcedSever === '0' ? null : forcedSever === 'head' ? 'head' : forcedSever === 'arm' ? arm
+          : e.zone === 'head' && e.clean && roll < 45 ? 'head' : e.zone === 'armL' || e.zone === 'armR' ? e.zone : null;
+        if (vd.severZone && (vd.deathKind === 'still' || vd.deathKind === 'plant')) vd.deathKind = 'knees';
         if (vd.deathKind === 'still' && va) { va.holdT = 1.05; va.holdPose = null; }
         // The killing blow knocks the sword out of the hand (if they still held one). Not when they
         // plant it and die kneeling on it; in the delayed death it slips from the hand as they fall.
@@ -1842,7 +1854,22 @@ engine.runRenderLoop(() => {
         }
         p.setJoints(v.rag.toJoints());
         p.model.rotation.x = 0;
-      } else { v.deathT = 0; v.rag = null; v.killZone = null; v.killBack = -1; v.swordFlung = false; v.wound = null; v.deathKind = 'ragdoll'; p.model.rotation.x = 0; }
+        if (v.severZone) {
+          const bone = p.bones[v.severZone === 'head' ? 'head' : v.severZone === 'armL' ? 'foreArmL' : 'foreArmR'];
+          if (!v.sever) {
+            v.sever = new Severed(bone, v.killBack, v.severZone === 'head' ? 0.1 : 0.05, ((m.roundSeq * 7919 + i * 31) % 1000) / 1000);
+            // The stump: a fountain from the neck (or elbow) that follows the falling body (Sanjuro).
+            const rag = v.rag, model = p.model;
+            const [a, b] = v.severZone === 'head' ? ['neck', 'hips'] as const : v.severZone === 'armL' ? ['elbowL', 'shoulderL'] as const : ['elbowR', 'shoulderR'] as const;
+            const pt = (k: typeof a | typeof b) => { const q = rag.toJoints()[k]; return Vector3.TransformCoordinates(new Vector3(q.x, q.y, q.z), model.getWorldMatrix()); };
+            const at = () => pt(a), dir = () => pt(a).subtract(pt(b)).normalize();
+            effects.blood(at(), dir(), 50);
+            effects.jet(at, dir, v.severZone === 'head' ? 2.4 : 1.6, 110);
+          }
+          v.sever.update(dt * ts);
+          v.sever.apply();
+        }
+      } else { v.deathT = 0; v.rag = null; v.killZone = null; v.killBack = -1; v.swordFlung = false; v.severZone = null; v.sever = null; v.wound = null; v.deathKind = 'ragdoll'; p.model.rotation.x = 0; }
       p.updateShadow();   // after the pose (and ragdoll), so the shadow sits under the body
       p.setDisabled(f.state.t === 'dead' ? [] : (['armL', 'armR', 'legL', 'legR'] as const).filter((z) => zoneDisabled(f, z)));
       p.updateWounds(dt, performance.now() / 1000);
