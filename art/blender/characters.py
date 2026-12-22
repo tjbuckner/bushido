@@ -259,7 +259,8 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
                  ring(0.11, 0.068, 0.066, shade(tc, 0.6))], sides=10, color_fn=pleat, cap_end=False, uv_rect=shin_uv or uv_rect)
         wr = hexrgb(wraps)
         if wrap_uv:   # banded wrap painted in the atlas
-            secs = [ring(0.10 + 0.028 * i, 0.068 - 0.0015 * i - (0.006 if i == 11 else 0), 0.066 - 0.0014 * i - (0.006 if i == 11 else 0), (1.0, 1.0, 1.0)) for i in range(12)]
+            # The bands are painted (uv by height), so the geometry only needs the taper and the ankle step.
+            secs = [ring(0.10 + 0.028 * i, 0.068 - 0.0015 * i - (0.006 if i == 11 else 0), 0.066 - 0.0014 * i - (0.006 if i == 11 else 0), (1.0, 1.0, 1.0)) for i in (0, 4, 8, 10, 11)]
         else:
             secs = [ring(0.20 + 0.025 * i, 0.06 - 0.0021 * i, 0.058 - 0.0019 * i, shade(wr, 0.85) if i % 3 == 1 else wr) for i in range(10)]
         sh.loft(secs, sides=8, uv_rect=wrap_uv, uv_by_t=bool(wrap_uv))
