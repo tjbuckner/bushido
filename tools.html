@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chanbara Clash · dev tools</title>
+  <style>
+    body { margin: 0; background: #0f0d0c; color: #e8e2d4; font: 15px/1.45 system-ui, sans-serif; }
+    main { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+    h1 { font-size: 26px; margin: 0 0 4px; } h1 b { color: #d0101a; }
+    p.lead { color: #9d968a; margin: 0 0 26px; }
+    h2 { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: #d0101a; margin: 30px 0 10px; border-bottom: 1px solid #2a2622; padding-bottom: 6px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+    a.card { display: block; text-decoration: none; color: inherit; background: #171412; border: 1px solid #2a2622; border-left: 3px solid #3a342e; padding: 10px 12px; border-radius: 3px; }
+    a.card:hover { border-left-color: #d0101a; background: #1d1916; }
+    a.card b { display: block; color: #fff; }
+    a.card small { color: #9d968a; }
+    a.card code { color: #c9a66b; font-size: 12px; word-break: break-all; }
+    pre { background: #171412; border: 1px solid #2a2622; padding: 10px 12px; color: #c9a66b; overflow-x: auto; font-size: 13px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Chanbara Clash <b>dev tools</b></h1>
+  <p class="lead">Every tool page and handy dev link in one place. Links are relative, so they work locally and on the deployed site.</p>
+
+  <h2>Tool pages</h2>
+  <div class="grid">
+    <a class="card" href="./"><b>The game</b><small>Title screen and menus.</small></a>
+    <a class="card" href="./characters.html"><b>Character viewer</b><small>Orbit a model, poses and moves; press V to copy a link to the current view.</small></a>
+    <a class="card" href="./characters.html?c=musashi&ui=0&ps1=0&crt=0&alpha=0&beta=1.5&radius=0.85&ty=1.62"><b>Viewer: face close-up</b><small>Musashi's head, no PS1 effect.</small></a>
+    <a class="card" href="./characters.html?axestest=1"><b>Viewer: axes test</b><small>Checks the Blender export axes.</small></a>
+    <a class="card" href="./anims.html"><b>Animation gallery</b><small>Every clip looping in an orbitable grid. Drag, wheel, double-click resets.</small></a>
+    <a class="card" href="./anims.html?only=reverse&speed=0.25"><b>Gallery: vertical cuts, slow</b><code>?only=reverse&amp;speed=0.25</code></a>
+    <a class="card" href="./anims.html?only=back-step"><b>Gallery: one clip</b><code>?only=&lt;name&gt;</code> (dodge, catch, stance, victory…)</a>
+  </div>
+
+  <h2>Mockups</h2>
+  <div class="grid">
+    <a class="card" href="./mockups.html?view=portrait&c=musashi"><b>Portrait bake</b><small>The three-quarter portrait used on select and the HUD.</small></a>
+    <a class="card" href="./mockups.html?view=title-arcade"><b>Title: arcade</b></a>
+    <a class="card" href="./mockups.html?view=title-film"><b>Title: film</b></a>
+    <a class="card" href="./mockups.html?view=select-versus"><b>Select: versus</b></a>
+    <a class="card" href="./mockups.html?view=select-lineup"><b>Select: lineup</b></a>
+    <a class="card" href="./mockups.html?view=tug-run"><b>Tug of war run</b></a>
+    <a class="card" href="./mockups.html?view=the-end"><b>The end</b></a>
+  </div>
+
+  <h2>Game modes</h2>
+  <div class="grid">
+    <a class="card" href="./?mode=bot&a=5"><b>Vs bot</b><code>?mode=bot&amp;a=5</code> (bot level 1–9)</a>
+    <a class="card" href="./?mode=botbot&a=5&b=9&speed=2&hitboxes=1"><b>Bot vs bot + hitboxes</b><code>?mode=botbot&amp;a=5&amp;b=9&amp;speed=2&amp;hitboxes=1</code></a>
+    <a class="card" href="./?mode=botbot&a=7&b=7&tug=1"><b>Tug of war (bots)</b><code>&amp;tug=1</code></a>
+    <a class="card" href="./?mode=demo"><b>Attract / demo mode</b><code>?mode=demo</code></a>
+    <a class="card" href="./?mode=bot&blind=1"><b>Blind prototype</b><code>?mode=bot&amp;blind=1</code></a>
+    <a class="card" href="./?mode=local"><b>Local 2-player</b><code>?mode=local</code></a>
+  </div>
+
+  <h2>Jump to a moment</h2>
+  <div class="grid">
+    <a class="card" href="./?mode=botbot&a=7&b=7&seed=3&until=kill&after=12"><b>Just after the first kill</b><code>&amp;seed=3&amp;until=kill&amp;after=12</code></a>
+    <a class="card" href="./?mode=botbot&a=7&b=7&seed=2&until=clash&after=0&speed=0.1"><b>First blade clash, slow</b><code>&amp;until=clash&amp;after=0&amp;speed=0.1</code></a>
+    <a class="card" href="./?mode=bot&a=3&legs=1"><b>Start with a cut leg (limp)</b><code>&amp;legs=1</code></a>
+    <a class="card" href="./?mode=bot&a=3&legs=2"><b>Start on your knees</b><code>&amp;legs=2</code></a>
+  </div>
+
+  <h2>Looks and stages</h2>
+  <div class="grid">
+    <a class="card" href="./?mode=botbot&a=7&b=7&look=film"><b>Film look</b><code>&amp;look=film</code></a>
+    <a class="card" href="./?mode=botbot&a=7&b=7&look=noir"><b>Noir look</b><code>&amp;look=noir</code></a>
+    <a class="card" href="./?mode=botbot&a=7&b=7&look=game"><b>Video-game look</b><code>&amp;look=game</code></a>
+    <a class="card" href="./?mode=botbot&a=7&b=7&look=colour"><b>Colour look</b><code>&amp;look=colour</code></a>
+    <a class="card" href="./?mode=botbot&a=7&b=7&stage=dojo"><b>Stage: dojo</b><code>&amp;stage=dojo</code></a>
+    <a class="card" href="./?mode=botbot&a=7&b=7&stage=bamboo"><b>Stage: bamboo</b><code>&amp;stage=bamboo</code></a>
+    <a class="card" href="./?mode=botbot&a=7&b=7&stage=snow"><b>Stage: snow</b><code>&amp;stage=snow</code></a>
+    <a class="card" href="./?mode=botbot&a=7&b=7&stage=grass"><b>Stage: grass hill</b><code>&amp;stage=grass</code></a>
+    <a class="card" href="./?mode=botbot&a=7&b=7&models=v1"><b>Primitive models (v1)</b><code>&amp;models=v1</code></a>
+  </div>
+
+  <h2>Online</h2>
+  <div class="grid">
+    <a class="card" href="./?host=TEST"><b>Host room TEST</b><code>?host=ABCD</code> (fixed code, auto-start)</a>
+    <a class="card" href="./?room=TEST"><b>Join room TEST</b><code>?room=ABCD</code></a>
+    <a class="card" href="./?room=TEST&netbot=7"><b>Join with a bot playing for you</b><code>&amp;netbot=7</code></a>
+  </div>
+
+  <h2>Command line</h2>
+  <pre>npm run dev                          dev server (LAN too)
+npm run check                        typecheck + all tests
+npm run rollback                     netcode vs simulated bad networks
+npm run experiment [-- rounds]       bot-vs-bot under each rule variant
+npx tsx scripts/dodge-stats.ts       how dodges turn out
+npx tsx scripts/tug-stats.ts 7 7     tug-of-war balance
+npx tsx scripts/menu-tour.ts         screenshot every menu screen
+npm run models [-- musashi]          rebuild character models (Blender)
+npm run lookdev -- musashi           model review sheet
+npm run poses [-- model]             every pose + arm clipping count
+npm run compare                      model vs target turnaround</pre>
+</main>
+</body>
+</html>

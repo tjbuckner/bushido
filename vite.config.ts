@@ -40,6 +40,7 @@ export default defineConfig({
         characters: resolve(import.meta.dirname, 'characters.html'),
         mockups: resolve(import.meta.dirname, 'mockups.html'),
         anims: resolve(import.meta.dirname, 'anims.html'),
+        tools: resolve(import.meta.dirname, 'tools.html'),
       },
     },
   },
