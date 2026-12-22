@@ -81,7 +81,8 @@ export function stanceHtml(f: Fighter, color: string): string {
 
 export const PROMPTS_CSS = `
 .hud .prompt-wrap { position: absolute; bottom: 14px; width: 300px; height: 175px; }
-.hud .prompt-wrap.right { right: 14px; } .hud .prompt-wrap.left { left: 14px; }
+.hud .prompt-wrap { transform: scale(0.7); }
+.hud .prompt-wrap.right { right: 6px; transform-origin: bottom right; } .hud .prompt-wrap.left { left: 6px; transform-origin: bottom left; }
 .hud .prompts { position: relative; width: 100%; height: 100%; transition: opacity 120ms; font-family: 'Trebuchet MS', sans-serif; }
 .hud .prompts.busy { opacity: 0.6; }
 .hud .pbtn { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%;
@@ -94,7 +95,7 @@ export const PROMPTS_CSS = `
 .hud .pbtn.off { opacity: 0.35; }
 .hud .pkey { position: absolute; right: -9px; top: -10px; min-width: 16px; padding: 1px 3px; border-radius: 3px;
   background: #efe8d8; color: #1a1712; font: bold 10px/13px monospace; text-align: center; box-shadow: 0 1px 0 #6d6656; }
-.hud .pverb { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; color: #f6efdc; font-size: 12px;
+.hud .pverb { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; color: #f6efdc; font-size: 15px;
   font-weight: bold; letter-spacing: 1px; text-transform: uppercase; padding: 1px 6px 2px; border-radius: 3px;
   background: rgba(12, 10, 8, 0.78); text-shadow: 0 1px 0 #000; }
 .hud .stance { display: flex; flex-direction: column; gap: 2px; align-self: center; margin-left: 6px; font: bold 11px/1 serif; }

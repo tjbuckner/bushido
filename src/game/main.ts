@@ -582,8 +582,11 @@ function hideOccluders(): void {
 /** Who plays on this screen: local humans get prompts (P1 bottom-right, or left/right in local 2P). */
 function hudView(m: Match): HudView {
   const players: HudView['players'] = [];
-  const add = (index: number, slot: number, side: 'left' | 'right', keys: typeof P1_KEYS) => {
+  const add = (index: number, slot: number, _side: 'left' | 'right', keys: typeof P1_KEYS) => {
     const fighter = m.world.fighters[index];
+    // On the side of the screen your fighter is on (which flips only when you cross the opponent).
+    const foe = m.world.fighters.find((o) => o.team !== fighter?.team);
+    const side = fighter && foe && fighter.pos.x > foe.pos.x ? 'right' : 'left';
     if (fighter) players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: shownIntents[slot] ?? NO_INTENT, catches: m.world.rules.catches });
   };
   if (mode === 'local') { add(0, 0, 'left', P1_KEYS); add(1, 1, 'right', P2_KEYS); }
