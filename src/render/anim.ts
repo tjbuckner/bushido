@@ -116,29 +116,34 @@ export function bowPose(weapon: WeaponLook, stance: Stance, t: number): Pose {
 }
 
 /** Distance covered by one full step cycle (both feet), metres. */
-export const STRIDE = 0.42;
+export const STRIDE = 1.0;
 /**
- * Suriashi, the sliding footwork of Japanese swordsmanship, layered on a sim pose (presentation
- * only). `phase` is distance travelled forward (local) divided by STRIDE, so feet never slide:
- * each foot is planted for half a cycle (drifting back relative to the body exactly as fast as
- * the body moves) and slides forward low for the other half; the feet are half a cycle apart.
+ * The guarded walk, layered on a sim pose (presentation only). `phase` is distance travelled
+ * forward (local) divided by STRIDE, so feet never slide: each foot is planted for PLANT of the
+ * cycle (drifting back relative to the body exactly as fast as the body moves) and swings forward
+ * through the rest, lifted ~10 cm so the knee bends (the IK does the knee); the feet are half a
+ * cycle apart. The hips dip on each step and shift a little over the planted foot.
  * Walking backwards runs the phase backwards. `amount` 0..1 blends it in and out.
+ * (It was a low suriashi slide: at walk speed that was ten tiny steps a second, lifted less than
+ * a pixel at 240 lines, so the feet looked like they never moved.)
  */
 export function walkPose(p: Pose, phase: number, amount: number): Pose {
   if (amount <= 0.001) return p;
+  const PLANT = 0.55, reach = STRIDE * PLANT / 2;
   const foot = (ph: number) => {
     const u = ph - Math.floor(ph);                                   // 0..1 in the cycle
-    if (u < 0.5) return { z: STRIDE / 4 - (u / 0.5) * (STRIDE / 2), y: 0 };          // planted
-    const s = ease((u - 0.5) / 0.5);                                 // sliding forward
-    return { z: -STRIDE / 4 + s * (STRIDE / 2), y: 0.035 * Math.sin(Math.PI * s) };
+    if (u < PLANT) return { z: reach - (u / PLANT) * 2 * reach, y: 0 };                  // planted
+    const s = (u - PLANT) / (1 - PLANT);                             // swinging forward
+    return { z: -reach + ease(s) * 2 * reach, y: 0.1 * Math.sin(Math.PI * Math.min(1, s * 1.15)) };
   };
   const r = foot(phase), l = foot(phase + 0.5);
-  const bob = 0.012 * Math.abs(Math.sin(Math.PI * 2 * phase));
+  const bob = 0.022 * Math.abs(Math.sin(Math.PI * 2 * phase));
+  const shift = 0.018 * Math.sin(Math.PI * 2 * phase);              // weight over the planted foot
   return {
     ...p,
     footR: add(p.footR, v3(0, r.y * amount, r.z * amount)),
     footL: add(p.footL, v3(0, l.y * amount, l.z * amount)),
-    hips: add(p.hips, v3(0, -bob * amount, 0)),
+    hips: add(p.hips, v3(shift * amount, -bob * amount, 0)),
   };
 }
 
