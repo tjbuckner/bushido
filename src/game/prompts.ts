@@ -62,7 +62,7 @@ const HELD: Record<Btn, (i: Intent) => boolean> = {
   sq: (i) => i.attackNormal, tri: (i) => i.attackReverse, ci: (i) => i.dodge, x: (i) => i.jump, l1: (i) => i.catch,
 };
 
-export function promptsHtml(p: PromptPlayer): string {
+export function promptsHtml(p: PromptPlayer, over = false): string {
   const f = p.fighter;
   const free = (f.state.t === 'idle' || f.state.t === 'dodge') && f.hitstop === 0;
   const v = verbs(p);
@@ -80,7 +80,7 @@ export function promptsHtml(p: PromptPlayer): string {
   const dn = p.pad ? '' : `<span class="pkey low">${keyName(p.keys.down)}</span>`;
   const stickLabel = f.stance === 'low' ? (f.crouching ? 'Rise' : 'Crouch ↓') : 'Stance';
   parts.push(`<div class="pstick" style="left:50px;top:100px">✚${up}${dn}</div><span class="pverb" style="left:50px;top:134px">${stickLabel}</span>`);
-  return `<div class="prompts${free ? '' : ' busy'}">${parts.join('')}</div>`;
+  return `<div class="prompts${over ? ' over' : free ? '' : ' busy'}">${parts.join('')}</div>`;
 }
 
 /** Stance ladder: 上 中 下 with the current stance lit (crouch shows under low). */
@@ -96,13 +96,15 @@ export const PROMPTS_CSS = `
 .hud .prompt-wrap.right { right: 6px; transform-origin: bottom right; } .hud .prompt-wrap.left { left: 6px; transform-origin: bottom left; }
 .hud .prompts { position: relative; width: 100%; height: 100%; transition: opacity 120ms; font-family: 'Trebuchet MS', sans-serif; }
 .hud .prompts.busy { opacity: 0.6; }
+.hud .prompts.over { opacity: 0.45; }
 .hud .pbtn { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #4a4a50, #1b1b1f 70%); border: 2px solid #0b0b0d;
   box-shadow: 0 2px 0 #000, inset 0 0 0 1px #5a5a60; display: grid; place-items: center; transition: transform 60ms; }
 .hud .pbtn.shoulder { width: 54px; height: 22px; margin: -11px 0 0 -27px; border-radius: 9px 9px 5px 5px; }
 .hud .pbtn .pglyph { color: var(--c); font-size: 19px; font-weight: bold; line-height: 1; text-shadow: 0 0 4px rgba(0,0,0,.8); }
 .hud .pbtn.shoulder .pglyph { font-size: 12px; letter-spacing: 1px; }
-.hud .pbtn.held { transform: scale(0.88); box-shadow: 0 0 10px var(--c), inset 0 0 0 1px var(--c); }
+.hud .pbtn.held { transform: scale(0.88); background: #d0101a !important; border-color: #ff4040 !important; box-shadow: 0 0 12px #d0101a; }
+.hud .pbtn.held .pglyph { color: #fff !important; }
 .hud .pbtn.off { opacity: 0.35; }
 .hud .pkey { position: absolute; right: -9px; top: -10px; min-width: 16px; padding: 1px 3px; border-radius: 3px;
   background: #efe8d8; color: #1a1712; font: bold 10px/13px monospace; text-align: center; box-shadow: 0 1px 0 #6d6656; }

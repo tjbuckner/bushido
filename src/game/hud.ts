@@ -161,8 +161,9 @@ export class Hud {
     });
 
     for (const side of ['left', 'right'] as const) {
-      const p = view?.prompts && m.phase === 'fight' ? view.players.find((q) => q.side === side) : undefined;
-      const html = p ? promptsHtml(p) : '';
+      // Prompts stay up through the kill cam and the round end (dimmed), so a learner has time to look.
+      const p = view?.prompts && (m.phase === 'fight' || m.phase === 'outcome' || m.phase === 'intro') ? view.players.find((q) => q.side === side) : undefined;
+      const html = p ? promptsHtml(p, m.phase !== 'fight') : '';
       const el = this.promptEls[side];
       if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
     }
