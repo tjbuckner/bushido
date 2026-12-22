@@ -51,7 +51,11 @@ try {
 
   // Contact sheet: our renders on the left, references on the right.
   const refDir = resolve('reference', id);
-  const refs = existsSync(refDir) ? readdirSync(refDir).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).slice(0, 6).map((f) => join(refDir, f)) : [];
+  // Target art first: ps1-* (the PS1-style turnaround we match 1:1), then concept-*, then the rest.
+  const rank = (f: string) => (f.startsWith('ps1-') ? 0 : f.startsWith('concept-') ? 1 : 2);
+  const refs = existsSync(refDir)
+    ? readdirSync(refDir).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).slice(0, 6).map((f) => join(refDir, f))
+    : [];
   const img = (f: string, label: string) => `<figure><img src="${pathToFileURL(f).href}"><figcaption>${label}</figcaption></figure>`;
   writeFileSync(join(out, 'sheet.html'), `<!doctype html><meta charset="utf-8"><style>
     body{margin:0;background:#111;color:#ddd;font:13px monospace;display:grid;grid-template-columns:2fr 1fr;gap:10px;padding:10px}

@@ -72,13 +72,18 @@ class Part:
             loop[self.uv].uv = uvs[i] if uvs else WHITE_UV
         return f
 
-    def loft(self, sections, sides=8, cap_start=True, cap_end=True, color_fn=None, axis='y', origin=(0, 0, 0), uv_rect=None):
+    def loft(self, sections, sides=8, cap_start=True, cap_end=True, color_fn=None, axis='y', origin=(0, 0, 0), uv_rect=None,
+             uv_by_t=False):
         """
         A tube through elliptical cross-sections, the basic shape of PS1 limbs.
         sections: list of dicts {t, rx, rz, cx?, cz?, drop?, color} along `axis` ('y' or 'z').
         drop slants a 'y' section: its back (-z) edge sits `drop` further along t and its front edge `drop`
         less, so a sleeve hem hangs like cloth instead of ending in a flat ring.
         color_fn(ring_index, side_index, section) -> colour, for stripes such as hakama pleats.
+        uv_rect wraps an atlas rectangle once around the tube: u starts at +x and runs toward +z (front at a quarter);
+        the low-y edge of the rect lands on the LAST section, the high-y edge on the first. Rows are
+        spread evenly per section, or by distance along the tube with uv_by_t (so painted shapes keep their
+        proportions however the sections are spaced).
         """
         ox, oy, oz = origin
         rings = []
@@ -103,13 +108,20 @@ class Part:
                 if uv_rect:   # wrap the atlas rectangle once around the tube, top to bottom
                     u0, v0, u1, v1 = uv_rect
                     U = lambda kk: u0 + (u1 - u0) * kk / sides
-                    V = lambda ss: v1 - (v1 - v0) * ss / n
+                    t0, tn = sections[0]['t'], sections[-1]['t']
+                    V = (lambda ss: v1 - (v1 - v0) * (sections[ss]['t'] - t0) / (tn - t0)) if uv_by_t else (lambda ss: v1 - (v1 - v0) * ss / n)
                     uvs = [(U(k), V(si)), (U(k + 1), V(si)), (U(k + 1), V(si + 1)), (U(k), V(si + 1))]
                 self._face([a, b, c, d], col, uvs=uvs)
+        # Caps of a textured tube sample its own texture (an edge row), never the plain white texel.
+        cap_uv = None
+        if uv_rect:
+            u0, v0, u1, v1 = uv_rect
+            cap_uv = lambda v: [((u0 + u1) / 2, v)] * sides
         if cap_start:
-            self._face(list(reversed(rings[0])), sections[0]['color'], smooth=False)
+            self._face(list(reversed(rings[0])), sections[0]['color'], smooth=False,
+                       uvs=cap_uv(uv_rect[3] - 0.004) if cap_uv else None)
         if cap_end:
-            self._face(rings[-1], sections[-1]['color'], smooth=False)
+            self._face(rings[-1], sections[-1]['color'], smooth=False, uvs=cap_uv(uv_rect[1] + 0.004) if cap_uv else None)
         return rings
 
     def tube(self, points, radii, color, sides=6, flat=1.0, up=(0, 1, 0)):
@@ -184,28 +196,59 @@ class Part:
 # Texture atlas: 128x128. The top-left 64x64 is the face; a white block sits in the bottom-right.
 
 class Atlas:
-    SIZE = 128
+    """
+    The character's texture. Painting uses a 128 x 128 unit grid (atlas regions, UV rects and all paint
+    calls are written in those units); the image itself has PX texels per unit, so details such as
+    lapels and crests are sharper without moving anything.
+    """
+    UNIT = 128
+    PX = 2
+    SIZE = UNIT * PX
 
     def __init__(self, name, skin):
         self.img = bpy.data.images.new(name, self.SIZE, self.SIZE, alpha=False)
         self.px = [1.0] * (self.SIZE * self.SIZE * 4)
-        self.fill(0, 0, self.SIZE, self.SIZE, (0.5, 0.5, 0.5))
+        self.fill(0, 0, self.UNIT, self.UNIT, (0.5, 0.5, 0.5))
         self.fill(0, 64, 64, 64, skin)                       # face region
         self.fill(112, 0, 16, 16, (1, 1, 1))                  # white texel block (WHITE_UV)
 
     def fill(self, x, y, w, h, c):
-        for j in range(max(0, y), min(self.SIZE, y + h)):
-            for i in range(max(0, x), min(self.SIZE, x + w)):
+        P = self.PX
+        x0, y0, x1, y1 = round(x * P), round(y * P), round((x + w) * P), round((y + h) * P)
+        for j in range(max(0, y0), min(self.SIZE, y1)):
+            for i in range(max(0, x0), min(self.SIZE, x1)):
                 o = (j * self.SIZE + i) * 4
                 self.px[o:o + 4] = [c[0], c[1], c[2], 1.0]
 
     def ellipse(self, cx, cy, rx, ry, c, alpha=1.0):
+        P = self.PX
+        cx, cy, rx, ry = cx * P, cy * P, rx * P, ry * P
         for j in range(int(cy - ry) - 1, int(cy + ry) + 2):
             for i in range(int(cx - rx) - 1, int(cx + rx) + 2):
                 if 0 <= i < self.SIZE and 0 <= j < self.SIZE and ((i + 0.5 - cx) / rx) ** 2 + ((j + 0.5 - cy) / ry) ** 2 <= 1:
                     o = (j * self.SIZE + i) * 4
                     for k in range(3):
                         self.px[o + k] = self.px[o + k] * (1 - alpha) + c[k] * alpha
+
+    def mottle(self, x, y, w, h, amount=0.08, cell=1.0, seed=1):
+        """
+        Hand-painted PS1 cloth: every cell (in paint units) gets its own small brightness shift, so flat
+        fills read as fabric at 240p instead of plastic. Deterministic per seed.
+        """
+        rnd = seeded(seed)
+        P = self.PX
+        cy = y
+        while cy < y + h:
+            cx = x
+            while cx < x + w:
+                k = 1 + rnd.uniform(-amount, amount)
+                for j in range(max(0, round(cy * P)), min(self.SIZE, round((cy + cell) * P))):
+                    for i in range(max(0, round(cx * P)), min(self.SIZE, round(min(cx + cell, x + w) * P))):
+                        o = (j * self.SIZE + i) * 4
+                        for c in range(3):
+                            self.px[o + c] = min(1.0, self.px[o + c] * k)
+                cx += cell
+            cy += cell
 
     def save(self, png_path=None):
         self.img.pixels[:] = self.px
@@ -226,9 +269,9 @@ def face_uv(x, y):
 
 
 def face_px(x, y):
-    """Head-local metres -> atlas pixel coordinates (for painting)."""
+    """Head-local metres -> atlas paint units (for painting)."""
     u, v = face_uv(x, y)
-    return u * Atlas.SIZE, v * Atlas.SIZE
+    return u * Atlas.UNIT, v * Atlas.UNIT
 
 
 def make_material(name, atlas_img):

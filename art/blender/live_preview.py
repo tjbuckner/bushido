@@ -19,7 +19,7 @@ def g(x, y, z):
     return Vector((-x, -z, y))
 
 
-def show(model='musashi-0', repo=r'C:\Users\teeja\Desktop\bushido', offset_x=0.0):
+def show(model='musashi-0', repo=r'C:\Users\teeja\Desktop\bushido', offset_x=0.0, stance=0.03, arms=0.3):
     name = 'preview ' + model
     old = bpy.data.collections.get(name)
     if old:
@@ -55,14 +55,14 @@ def show(model='musashi-0', repo=r'C:\Users\teeja\Desktop\bushido', offset_x=0.0
     hand_r = None
     for side, s in (('R', 1), ('L', -1)):
         sh = neck + Vector((s * LIMB['shoulder'], -0.07, 0))
-        d = Vector((s * 0.3, -0.95, 0)).normalized()
+        d = Vector((s * arms, -0.95, 0)).normalized()
         el = sh + d * LIMB['upperArm']
         put('upperArm' + side, sh, d)
         put('foreArm' + side, el, d)
         if side == 'R':
             hand_r = el + d * LIMB['foreArm']
         hp = hips + Vector((s * LIMB['hip'], -0.04, 0))
-        dl = Vector((s * 0.03, -1, 0)).normalized()
+        dl = Vector((s * stance, -1, 0)).normalized()
         kn = hp + dl * LIMB['thigh']
         put('thigh' + side, hp, dl)
         put('shin' + side, kn, dl)
