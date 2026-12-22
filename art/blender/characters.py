@@ -213,6 +213,7 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
     if bare:   # bare legs: thigh and calf shapes in skin, straw sandals, no socks
         th = Part('thigh' + name_suffix)
         th.loft([ring(-0.03, 0.08, 0.085, cloth), ring(0.15, 0.085, 0.09, cloth), ring(0.44, 0.06, 0.062, cloth)], sides=8)
+        th_end = (0.06, 0.062)
         sh = Part('shin' + name_suffix)
         sh.loft([ring(-0.02, 0.058, 0.06, cloth), ring(0.12, 0.062, 0.07, cloth, cz=-0.01), ring(0.40, 0.04, 0.042, cloth),
                  ring(0.44, 0.042, 0.042, cloth)], sides=8)
@@ -220,6 +221,7 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
     else:      # hakama legs, pleated
         th = Part('thigh' + name_suffix)
         tc = (1.0, 1.0, 1.0) if uv_rect else cloth
+        th_end = (0.16, 0.15)
         th.loft([ring(-0.03, 0.125, 0.115, tc), ring(0.14, 0.142, 0.13, tc), ring(0.30, 0.16, 0.148, tc), ring(0.44, 0.168, 0.156, tc)],
                 sides=10, color_fn=pleat, uv_rect=uv_rect)
         sh = Part('shin' + name_suffix)
@@ -250,8 +252,20 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
              dict(t=0.16, rx=0.050, rz=0.030, cy=-0.040, color=hexrgb(tabi)),
              dict(t=0.22, rx=0.036, rz=0.022, cy=-0.046, color=hexrgb(tabi))], sides=8, axis='z')
     ft.box((0, -0.064, 0.085), (0.125, 0.034, 0.3), hexrgb(sole))                        # zori sole
-    for z in (0.03, 0.13):
-        ft.box((0, -0.024, z), (0.116, 0.026, 0.04), hexrgb(strap))                       # thongs
+    # Hanao (thongs): bands that wrap over the instep, a little proud of the foot so they show on
+    # top (they used to sit inside it). Sizes follow the foot loft at that point.
+    st = hexrgb(strap)
+    for z, rx, rz, cy in ((0.045, 0.0495, 0.0385, -0.027), (0.135, 0.0505, 0.0315, -0.038)):
+        ft.loft([dict(t=z - 0.016, rx=rx + 0.008, rz=rz + 0.008, cy=cy, color=st),
+                 dict(t=z + 0.016, rx=rx + 0.008, rz=rz + 0.008, cy=cy, color=st)], sides=8, axis='z')
+    ft.box((0, cy + rz + 0.004, 0.17), (0.012, 0.01, 0.07), st)                             # toe post up the middle
+    # Knee cap: like the elbow cap, a rounded bulge centred on the joint that fills the gap the
+    # rigid thigh and shin open on the front of a bent knee, and hides inside them when straight.
+    k = th_end
+    kc = shade(cloth, 0.62 if not bare else 0.92)   # the painted hakama reads darker than its base colour
+    sh.loft([ring(-0.10, k[0] * 0.3, k[1] * 0.3, kc, cz=0.004), ring(-0.06, k[0] * 0.84, k[1] * 0.84, kc, cz=0.005),
+             ring(0.0, k[0] * 0.95, k[1] * 0.95, kc, cz=0.006), ring(0.06, k[0] * 0.84, k[1] * 0.84, kc, cz=0.005),
+             ring(0.10, k[0] * 0.3, k[1] * 0.3, kc, cz=0.004)], sides=10 if not bare else 8)
     return [th, sh, ft]
 
 
