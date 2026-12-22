@@ -6,6 +6,7 @@
 import { Bot } from '../src/bot/bot';
 import { Match, type Side } from '../src/game/match';
 import { ReplayPlayer, ReplayRecorder } from '../src/game/replay';
+import { chapters, firstEvent } from '../src/game/howto';
 import { MUSASHI, ROSTER } from '../src/render/characters';
 import { DEFAULT_RULES } from '../src/sim/rules';
 import { hashWorld } from '../src/sim/snapshot';
@@ -41,4 +42,7 @@ for (const structure of ['duel', 'tug'] as const) {
   const kb = JSON.stringify(rec.data).length / 1024;
   check(kb < 400, `${structure}: recording is small (${kb.toFixed(0)} KB)`);
 }
+// The How to Play video's big moments still happen on the real sim (timings are searched, so a
+// frame-data change that breaks one shows up here).
+for (const ch of chapters()) if (ch.slow) check(firstEvent(ch, ch.slow) >= 0, `how to play: '${ch.title}' shows its moment`);
 process.exit(failed ? 1 : 0);

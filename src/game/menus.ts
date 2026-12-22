@@ -34,6 +34,8 @@ export interface MenuCtx {
   /** Start a match with the current settings: vs CPU or two local players. */
   startMatch(kind: 'cpu' | 'local'): void;
   startMode(mode: 'botbot' | 'demo'): void;
+  /** The How to Play video (howto.ts). */
+  howTo(): void;
   /** The title screen's attract loop: a demo bout behind the logo. */
   attract(): void;
   inMatch(): boolean;
@@ -111,6 +113,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'VS PLAYER', sub: 'Two players, one machine: shared keyboard or two pads.', act: () => { pending = 'local'; screens.push('setup'); } },
         { label: 'ONLINE', sub: 'Play a friend anywhere with a 4-letter room code.', act: () => screens.push('online') },
         { label: 'TOURNAMENT', sub: 'Brackets for game night (coming later).', act: () => screens.push('tournament') },
+        { label: 'HOW TO PLAY', sub: 'A two-minute video of every move, played on the real game.', act: () => ctx.howTo() },
         { label: 'OPTIONS', sub: 'Rules, video, sound, controls.', act: () => screens.push('options') },
         { label: 'EXTRAS', sub: 'Bot vs bot, attract demo, character viewer, mockups.', act: () => screens.push('extras') },
       ],

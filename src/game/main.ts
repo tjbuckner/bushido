@@ -1,3 +1,4 @@
+import { chapterReplay, chapters, firstEvent, type Chapter } from './howto';
 import { ReplayPlayer, ReplayRecorder, type ReplayData } from './replay';
 import { BOT_CHARGE } from '../bot/bot';
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
@@ -59,7 +60,7 @@ import type { MenuCtx } from './menus';
 import { PS1 } from '../render/ps1';
 import { SOUND, play, setVolume, unlockAudio } from '../render/audio';
 import type { Side } from './match';
-import { Match, INTRO, countdownAt } from './match';
+import { Match, INTRO, INTRO_TICKS, countdownAt } from './match';
 
 // ------------------------------------------------------------------------------------------
 // Scene
@@ -323,6 +324,60 @@ const DEMO_POOL: CharacterLook[] = ROSTER.filter((l) => l.id === 'musashi');
 const PLAYABLE = DEMO_POOL;            // character select offers the same fighters
 const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]!;
 let demoBouts = 0;
+
+/** How to Play (howto.ts): chapters played as scripted replays, captions on the page. */
+let howto: { list: Chapter[]; k: number; slowAt: number; endAt: number } | null = null;
+const GLYPH_HTML: Record<string, [string, string, string]> = {
+  sq: ['□', '#e07ab3', 'normal'], tri: ['△', '#4fc29a', 'reverse'], ci: ['○', '#e2605a', 'dodge'], x: ['✕', '#6f9ee6', 'jump'], l1: ['L1', '#c9c2b4', 'catch'],
+};
+function glyphs(text: string): string {
+  return text.replace(/\[(sq|tri|ci|x|l1)\]/g, (_, b: string) => {
+    const [g, c, k] = GLYPH_HTML[b]!;
+    return `<span class="hg" style="--c:${c}">${g}<i>${keyName(P1_KEYS[k as keyof typeof P1_KEYS])}</i></span>`;
+  });
+}
+function startHowto(): void {
+  start('bot');
+  recorder = null;
+  howto = { list: chapters(), k: -1, slowAt: -1, endAt: 0 };
+  nextHowtoChapter();
+}
+function nextHowtoChapter(): void {
+  if (!howto) return;
+  const k = howto.k + 1;
+  const ch = howto.list[k];
+  if (!ch) { endHowto(); return; }
+  howto.k = k;
+  const p = new ReplayPlayer(chapterReplay(ch), () => MUSASHI);
+  while (p.tick < INTRO_TICKS) p.step();
+  p.match.world.fighters.forEach((f, i) => { f.stance = f.stanceFrom = ch.stances[i]!; });
+  p.match.phaseTick = 1000;   // as chapterMatch: no BEGIN banner
+  player = p; match = p.match;
+  buildViews(match);
+  effects.clear();
+  lastRound = match.roundSeq; lastScreen = match.tug.seq;
+  howto.slowAt = ch.slow ? firstEvent(ch, ch.slow) : -1;
+  howto.endAt = INTRO_TICKS + ch.len;
+  let el = document.querySelector<HTMLElement>('.howto');
+  if (!el) { el = document.createElement('div'); el.className = 'howto'; document.body.appendChild(el); }
+  el.style.display = '';
+  el.innerHTML = `<div class="hh"><span class="hn">${k + 1} / ${howto.list.length}</span><b>${ch.title}</b><span class="hj">${ch.jp}</span></div><p>${glyphs(ch.caption)}</p><div class="hs">any key: skip</div>`;
+}
+function endHowto(): void {
+  if (!howto) return;
+  howto = null; player = null;
+  const el = document.querySelector<HTMLElement>('.howto');
+  if (el) el.style.display = 'none';
+  start('demo', true);
+  screens.reset('title');
+  showMenu(true);
+}
+/** Slow motion around the chapter's big moment. */
+function howtoSpeed(): number {
+  if (!howto || howto.slowAt < 0 || !player) return 1;
+  const t = player.tick - INTRO_TICKS - howto.slowAt;
+  return t > -14 && t < 45 ? 0.25 : 1;
+}
 
 /** Watch a recorded match: the same Match, fed the recorded inputs (nobody can join in). */
 function playReplay(data: ReplayData): void {
@@ -1079,6 +1134,7 @@ for (const ev of ['keydown', 'pointerdown', 'touchstart'] as const) window.addEv
 window.addEventListener('keydown', (e) => {
   if (mode === 'local') usingPad[Object.values(P2_KEYS).includes(e.code) ? 1 : 0] = false; else usingPad[0] = false;
   if (screens.key(e)) { e.preventDefault(); return; }
+  if (howto && !e.repeat) { e.preventDefault(); endHowto(); return; }
   if (menuOpen) return;
   if (e.code === 'Escape') showMenu(true);
   else if (e.code === 'KeyH') { settings.hitboxes = !settings.hitboxes; renderDebug(); }
@@ -1166,7 +1222,7 @@ engine.runRenderLoop(() => {
   const m = match;
   if (m && (!menuOpen || net?.session || mode === 'demo')) {   // online games and the title's attract demo keep running
     const speed = mode === 'botbot' ? settings.speed : 1;
-    if (!paused || net) acc += dt * (killReplay ? KILL_REPLAY.speed : m.timeScale) * speed;
+    if (!paused || net) acc += dt * (killReplay ? KILL_REPLAY.speed : howto ? howtoSpeed() : m.timeScale) * speed;
     if (stepOnce) { acc = Math.max(acc, STEP); }
     let steps = 0;
     while (acc >= STEP && steps < 12) {
@@ -1184,7 +1240,10 @@ engine.runRenderLoop(() => {
           if (kr.copy.phase === 'fight' && kr.copy.world.events.some((e) => e.type === 'hit' && e.fatal)) { kr.copy.phase = 'outcome'; kr.copy.phaseTick = 0; }
           afterTick(kr.copy);
           if (++kr.i >= kr.frames.length + 30 || humanIntents().some((h) => h.attackNormal || h.attackReverse)) { endKillReplay(); input.endTick(); break; }
-        } else if (player) player.step();
+        } else if (player) {
+          player.step();
+          if (howto && player.tick >= howto.endAt) { howto.endAt = Infinity; wipe.start(() => nextHowtoChapter()); }   // wipe.start swaps at once
+        }
         else {
           const ins = renderFrame < quietUntil ? [NO_INTENT, NO_INTENT] : humanIntents();
           if (m.roundSeq !== historySeq) { history = []; historySeq = m.roundSeq; }
@@ -1483,6 +1542,7 @@ const menuCtx: MenuCtx = {
   showroom: (on) => showroom.setActive(on),
   startMatch: (kind) => start(kind === 'cpu' ? 'bot' : 'local'),
   startMode: (m) => start(m),
+  howTo: () => startHowto(),
   attract: () => { if (!match || mode !== 'demo') { if (net) leaveOnline(); start('demo', true); } },
   inMatch: () => match !== null && mode !== 'demo',
   isOnline: () => mode === 'online' && !!net?.session,
@@ -1546,6 +1606,7 @@ applyMono();
   if (q.get('ps1') === '0') S.togglePs1(false);
   const replay = q.get('replay') === 'last' ? localStorage.getItem(REPLAY_KEY) : null;
   if (replay) playReplay(JSON.parse(replay) as ReplayData);
+  else if (qm === 'howto') startHowto();
   else if (qm === 'bot' || qm === 'local' || qm === 'botbot' || qm === 'demo') start(qm);
   else screens.reset('title');
   dev.netbot = Number(q.get('netbot') ?? 0);
