@@ -69,6 +69,7 @@ import type { Side } from './match';
 import { Match, INTRO, INTRO_TICKS, countdownAt } from './match';
 import { BUILD_ID } from '../net/link';
 import { installCrashScreen } from './crash';
+import { Cameo } from '../render/cameo';
 
 // ------------------------------------------------------------------------------------------
 // Scene
@@ -111,6 +112,11 @@ function setStage(id: StageId): void {
   applyEnv(scene, stage.env, S);
 }
 const effects = new Effects(scene);
+/** The director's "ooh" cameo for cuts to the groin (render/cameo.ts). ?cameo=1 shows it on every torso/leg hit (testing). */
+const cameo = new Cameo(scene, camera, import.meta.env.BASE_URL);
+const cameoParam = new URLSearchParams(location.search).get('cameo');
+const cameoAlways = cameoParam === '1';
+cameo.hold = cameoParam === 'hold';
 if (new URLSearchParams(location.search).get('models') === 'v1') MODELS.enabled = false;
 { const af = new URLSearchParams(location.search).get('affine'); if (af !== null) PS1.affine = Number(af); }
 await preloadLooks(scene, ROSTER);
@@ -1200,7 +1206,12 @@ function afterTick(m: Match): void {
         else if (!e.fatal) hud.callout(e.attacker, ZONE_HIT[e.zone], e.clean ? 'clean' : 'shallow', '#6a2a2a', 0.9);
       }
     }
-    if (e.type === 'hit' && !e.blunt) views[w.fighters.findIndex((f) => f.id === e.defender)]?.puppet.flashZone(e.zone);   // the cut limb flashes red
+    if (e.type === 'hit' && !e.blunt) views[w.fighters.findIndex((f) => f.id === e.defender)]?.puppet.flashZone(e.zone);
+    // A cut across the groin (just below the hip joint): the director winces from the corner.
+    if (e.type === 'hit' && !e.blunt && !killReplay && (e.zone === 'torso' || e.zone === 'legL' || e.zone === 'legR')) {
+      const hipY = views[e.defender]?.puppet.bones.pelvis.getAbsolutePosition().y;
+      if (hipY !== undefined && (cameoAlways || (e.at.y - hipY > -0.13 && e.at.y - hipY < 0.03))) { cameo.show(1); play('block', { volume: 0.35, rate: 1.6 }); }
+    }   // the cut limb flashes red
     // Faces react: pain when cut, shock when your cut is caught, dodged or turned aside, a shout when you win the moment.
     const face = (id: number | undefined, ex: Expression, secs: number) => { if (id !== undefined) views[id]?.face.react(ex, secs); };
     if (e.type === 'hit' && !e.fatal) face(e.defender, 'grimace', 0.7);
@@ -1851,6 +1862,8 @@ engine.runRenderLoop(() => {
     if (r.t > 0.6) { r.mesh.dispose(); rings.splice(i, 1); }
   }
   effects.update(dt * ts);
+  if (cameo.hold && !cameo.active) cameo.show(1);
+  cameo.update(dt, engine.getAspectRatio(camera));
   const hzw = m && m.world.stage && m.world.rules.hazards ? m.world : null;
   const hzView: HazardView = { gust: hzw ? gustAt(hzw.stage!, hzw.tick) : null, faller: hzw ? fallerAt(hzw.stage!, hzw.tick, hzw.bounds) : null };
   stage.update(dt * ts, m ? m.world.fighters.flatMap((f) => [bladeSegment(f), f.lastBlade].filter((s): s is NonNullable<typeof s> => !!s)) : [], hzView);
