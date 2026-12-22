@@ -50,7 +50,8 @@ export class Ragdoll {
       const p = j[k];
       // Everyone gets a little backward drift; the hit part a real shove, plus some sideways scatter.
       const hit = zone && HIT_POINTS[zone].includes(k) ? 1 : 0;
-      const vz = back * (0.7 + 1.9 * hit), vy = 0.35 + 0.4 * hit, vx = (Math.random() - 0.5) * 0.6 * (0.3 + hit);
+      // Thrown back like a fighting-game KO: the whole body lifts and flies, the hit part hardest.
+      const vz = back * (2.0 + 2.4 * hit), vy = 1.6 + 0.9 * hit, vx = (Math.random() - 0.5) * 0.6 * (0.3 + hit);
       this.pos[k] = { x: p.x, y: p.y, z: p.z };
       this.old[k] = { x: p.x - vx * step, y: p.y - vy * step, z: p.z - vz * step };
     }
@@ -86,8 +87,10 @@ export class Ragdoll {
       for (const k of POINTS) {
         const p = this.pos[k], o = this.old[k], r = RADIUS[k] ?? 0.05;
         if (p.y < r) {
+          // A small bounce off the floor the first hard landing, then friction.
+          const vy = p.y - o.y;
           p.y = r;
-          // floor friction: kill most sliding along the floor
+          o.y = vy < -0.02 ? p.y + vy * 0.28 : p.y;      // restitution: up ~28% of the landing speed
           o.x = p.x - (p.x - o.x) * 0.6; o.z = p.z - (p.z - o.z) * 0.6;
         }
       }

@@ -146,6 +146,7 @@ interface View {
   vis: number; lastX: number; moved: number; lastStance: string; lastState: string; lastAirborne: boolean;
   walkPhase: number; walkAmt: number; walkX: number;   // footwork (presentation)
   rag: Ragdoll | null; killZone: Zone | null; killBack: number;   // death ragdoll and the blow that started it
+  swordFlung: boolean;
 }
 let views: View[] = [];
 
@@ -161,6 +162,7 @@ function walkJoints(v: View, f: Fighter, dt: number) {
 }
 
 function buildViews(m: Match): void {
+  clearFlyers();
   for (const v of views) { v.puppet.dispose(); v.ghost.dispose(); v.hitboxes.enabled = false; }
   views = m.sides.map((s, i) => {
     const f = m.world.fighters[i]!;
@@ -168,14 +170,15 @@ function buildViews(m: Match): void {
       puppet: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), hitboxes: new HitboxOverlay(scene),
       ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
-      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, rag: null, killZone: null, killBack: -1,
+      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, rag: null, killZone: null, killBack: -1, swordFlung: false,
     };
   });
 }
 
 /** Demo mode draws its fighters from everyone whose weapon the sim can fight with (only the katana
  *  so far); new characters join automatically once their weapon exists. */
-const DEMO_POOL: CharacterLook[] = ROSTER.filter((l) => l.weapon.id === 'katana');
+// Only Musashi for now (owner, 2026-12-22): every mode, attract included. Widen when more fighters are ready.
+const DEMO_POOL: CharacterLook[] = ROSTER.filter((l) => l.id === 'musashi');
 const PLAYABLE = DEMO_POOL;            // character select offers the same fighters
 const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]!;
 let demoBouts = 0;
@@ -430,6 +433,40 @@ function drawDrops(m: Match | null): void {
   });
 }
 
+/** Swords knocked flying by a killing blow (presentation only): spin out of the hand, bounce, settle. */
+interface Flyer { node: TransformNode; v: Vector3; spin: Vector3; bounced: number; resting: boolean }
+let flyers: Flyer[] = [];
+function swordMesh(): TransformNode {
+  const n = new TransformNode('flying-sword', scene);
+  const part = (w: number, h: number, d: number, x: number, color: string) => {
+    const b = MeshBuilder.CreateBox('fly-part', { width: w, height: h, depth: d }, scene);
+    b.material = flat(scene, color); b.parent = n; b.position.x = x;
+  };
+  part(0.72, 0.012, 0.03, 0.12, '#cfd4d8'); part(0.025, 0.03, 0.07, -0.25, '#3a2f22'); part(0.24, 0.028, 0.032, -0.38, '#2a2320');
+  return n;
+}
+function flingSword(from: Vector3, back: number): void {
+  const node = swordMesh();
+  node.position.copyFrom(from);
+  node.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+  flyers.push({ node, v: new Vector3(back * (1.2 + Math.random()), 3.2 + Math.random(), (Math.random() - 0.3) * 1.2),
+    spin: new Vector3(Math.random() * 6 - 3, Math.random() * 4 - 2, 14 + Math.random() * 8), bounced: 0, resting: false });
+}
+function updateFlyers(dt: number): void {
+  for (const f of flyers) {
+    if (f.resting) continue;
+    f.v.y -= 9.8 * dt;
+    f.node.position.addInPlace(f.v.scale(dt));
+    f.node.rotation.addInPlace(f.spin.scale(dt));
+    if (f.node.position.y < 0.03) {
+      f.node.position.y = 0.03;
+      if (f.bounced < 2 && f.v.y < -1) { f.v.y *= -0.3; f.v.x *= 0.5; f.v.z *= 0.5; f.spin.scaleInPlace(0.4); f.bounced++; play('block', { volume: 0.35, rate: 1.8 }); }
+      else { f.resting = true; f.node.rotation.set(0, f.node.rotation.y, 0); }   // lie flat
+    }
+  }
+}
+function clearFlyers(): void { for (const f of flyers) f.node.dispose(); flyers = []; }
+
 /** Kill cam: the killing blow's world point, and the callout pointing at it. */
 const killCall = new KillCallout(document.body);
 let killShot: { at: Vector3; fade: number; bone: TransformNode | null; local: Vector3 | null } | null = null;
@@ -457,7 +494,15 @@ function afterTick(m: Match): void {
     if (e.type === 'hit' && e.fatal) {
       // The ragdoll is thrown away from the killer, hardest at the part that was hit.
       const vd = views[e.defender], att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
-      if (vd) { vd.killZone = e.zone; vd.killBack = (att.pos.x - def.pos.x) * def.facing >= 0 ? -1 : 1; }
+      if (vd) {
+        vd.killZone = e.zone; vd.killBack = (att.pos.x - def.pos.x) * def.facing >= 0 ? -1 : 1;
+        // The sword flies out of the dead hand (if they still held one).
+        if (!def.disarmed && !vd.swordFlung) {
+          vd.swordFlung = true;
+          const hand = vd.puppet.bones.weapon.getAbsolutePosition();
+          flingSword(hand.clone(), Math.sign(def.pos.x - att.pos.x) || -def.facing);
+        }
+      }
     }
     if (e.type === 'hit' && e.fatal && m.structure === 'duel' && mode !== 'demo' && !killShot) {
       const att = w.fighters[e.attacker]!;
@@ -744,7 +789,7 @@ engine.runRenderLoop(() => {
       if (f.hitstop > 0 && (f.state.t === 'stagger' || f.state.t === 'dead')) p.root.position.x += renderFrame % 2 ? 0.025 : -0.025;
       p.root.rotation.y = (f.facing * Math.PI) / 2;
       p.updateShadow();
-      p.bones.weapon.setEnabled(!f.disarmed);              // the sword is on the floor (see drawDrops)
+      p.bones.weapon.setEnabled(!f.disarmed && !v.swordFlung);   // the sword is on the floor (drops) or flying (flyers)
       // After the slow-mo, the round's winner does their victory pose (presentation only).
       const won = m.structure === 'tug' ? m.phase === 'over' && m.matchWinner === i
         : m.phase !== 'fight' && m.phase !== 'intro' && m.log.length > 0 && m.log[m.log.length - 1]!.winner === i && f.state.t !== 'dead';
@@ -790,7 +835,7 @@ engine.runRenderLoop(() => {
         v.rag.update(dt * ts);
         p.setJoints(v.rag.toJoints());
         p.model.rotation.x = 0;
-      } else { v.deathT = 0; v.rag = null; v.killZone = null; v.killBack = -1; p.model.rotation.x = 0; }
+      } else { v.deathT = 0; v.rag = null; v.killZone = null; v.killBack = -1; v.swordFlung = false; p.model.rotation.x = 0; }
       v.hitboxes.enabled = settings.hitboxes && !(blindOn() && i === BLIND_TARGET);
       if (settings.hitboxes) v.hitboxes.update(bodyParts(f), bladeSegment(f));
       if (blindOn() && i === BLIND_TARGET) {
@@ -878,6 +923,8 @@ engine.runRenderLoop(() => {
     }
   }
   drawDrops(m);
+  if (m?.phase === 'intro' && flyers.length) clearFlyers();     // new round: tidy the floor
+  updateFlyers(dt * (m?.timeScale ?? 1));
   hideOccluders();
   if (m && !menuOpen && mode !== 'demo') hud.update(m, blindOn() ? 'blind: you see your opponent only when they make a sound' : '', hudView(m));
   scene.render();
