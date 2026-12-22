@@ -86,6 +86,8 @@ export class Match {
   lastResult = '';
   readonly log: RoundLog[] = [];
   private bots: (Bot | null)[] = [];
+  /** The intents the world was stepped with last tick (bots included). Output only, for kill replays. */
+  lastIntents: Intent[] = [];
   private fatalZone = '';
   private tally = { hits: {} as Partial<Record<Zone, number>>, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, disarms: 0 };
   /** Tug of war state. screen: 0 = middle, + toward side 0's end. seq counts screen changes (the
@@ -141,6 +143,7 @@ export class Match {
       return this.phase === 'fight' && this.tug.hold <= 0 ? live : NO_INTENT;
     });
     stepWorld(w, intents);
+    this.lastIntents = intents;
     for (const e of w.events) {
       if (e.type === 'hit') {
         this.tally.hits[e.zone] = (this.tally.hits[e.zone] ?? 0) + 1;
