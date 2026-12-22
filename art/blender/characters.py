@@ -37,7 +37,7 @@ def face_wrap_uv(gx, gy, gz):
     return (u * 0.5, 0.75 + (gy / lib.FY) * 0.25)
 
 
-def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False):
+def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False, hair=None, hairline=0.075):
     """
     Head as a lofted ellipsoid with a chin, cheekbones and a brow ridge, a wedge nose and ears.
     Front-facing faces sample the painted face texture; the rest use the skin vertex colour.
@@ -85,6 +85,12 @@ def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False):
             # Only faces turned toward the camera: a planar front texture smears on the head's sides,
             # so those stay plain skin, as on PS1 heads.
             f.normal_update()
+            if hair is not None and gy > hairline:
+                # Above the headband line the scalp is hair, not painted forehead (the projected
+                # painting had a higher band in it, which showed above ours).
+                for loop in f.loops:
+                    loop[p.col] = (*hair[:3], 1) if len(hair) >= 3 else hair
+                continue
             if wrap:
                 if -0.13 < gy < 0.12 and f.normal.z > -0.45 and all(abs(math.atan2(-v.co.x, -v.co.y)) < WRAP for v in f.verts):
                     for loop in f.loops:
@@ -97,7 +103,11 @@ def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False):
                     loop[p.uv].uv = lib.face_uv(-v.x, v.z)
                     loop[p.col] = (1, 1, 1, 1)
     for sx in (-1, 1):
-        p.box((sx * 0.092, -0.012, -0.026), (0.018, 0.048, 0.03), shade(skin, 0.9))       # ears, behind the jaw line
+        # Ears: a small rounded shell (lofted), not a slab; lobe at the bottom, rim wider at the top.
+        ec = shade(skin, 0.9)
+        p.loft([ring(-0.038, 0.004, 0.006, ec, cx=sx * 0.091, cz=-0.024), ring(-0.030, 0.009, 0.012, ec, cx=sx * 0.093, cz=-0.025),
+                ring(-0.012, 0.011, 0.017, ec, cx=sx * 0.095, cz=-0.027), ring(0.006, 0.011, 0.018, ec, cx=sx * 0.095, cz=-0.029),
+                ring(0.016, 0.006, 0.01, ec, cx=sx * 0.093, cz=-0.03)], sides=6)
     return rings
 
 
@@ -501,7 +511,7 @@ def musashi(atlas, c):
     atlas.fill(0, 64, 64, 64, skin)                          # the face region starts as plain skin
     paint_face(atlas, skin, brow='#120e0b', stubble='#7a5a44', scowl=1.1)
     h = Part('head')
-    head_base(h, skin, jaw=1.12, wrap=bool(c.get('painted')))
+    head_base(h, skin, jaw=1.12, wrap=bool(c.get('painted')), hair=hair if 'band' in c else None)
     rnd = lib.seeded(7)
     # Hair: a cap hugging the skull (the mockup's is close-cropped at the sides), fuller at the back,
     # with the hairline behind the brow so the face reads in profile.
@@ -510,6 +520,9 @@ def musashi(atlas, c):
             ring(0.0, 0.097, 0.078, hair, cz=-0.05), ring(0.05, 0.101, 0.098, hair, cz=-0.018),
             ring(0.09, 0.09, 0.1, hair, cz=-0.014), ring(0.118, 0.062, 0.074, hair, cz=-0.016),
             ring(0.136, 0.022, 0.026, hair, cz=-0.018)], sides=12, cap_start=False)
+    # Nape: the hair tapers down into the neck at the back instead of ending in a hard edge.
+    h.loft([ring(-0.10, 0.042, 0.022, shade(hair, 0.9), cz=-0.068), ring(-0.07, 0.06, 0.05, hair, cz=-0.066)], sides=12,
+           cap_start=False, cap_end=False)
     if not c.get('neat'):                                    # swept-back clumps: an untidy, hand-cut silhouette
         for i in range(12):
             a = rnd.uniform(-1.9, 1.9) + 3.14159             # top and back
@@ -519,18 +532,22 @@ def musashi(atlas, c):
             h.cone((bx * 0.9, by, bz * 0.9), tip, rnd.uniform(0.035, 0.05), shade(hair, rnd.uniform(0.85, 1.1)), sides=4,
                    tip_color=shade(hair, 1.35))
     # The topknot: a round bun on the crown, leaning back, tied at its base with a pale cord.
-    h.tube([(0, 0.122, -0.03), (0, 0.15, -0.038), (0, 0.178, -0.052), (0, 0.192, -0.078), (0, 0.188, -0.1)],
-           [0.028, 0.04, 0.044, 0.038, 0.02], hair, sides=7)
-    h.tube([(0, 0.13, -0.032), (0, 0.142, -0.035)], 0.033, hexrgb('#cfc4a8'), sides=6)          # cord binding
+    # Smaller than it was and set back on the crown, as in the films and the PS1 target.
+    h.tube([(0, 0.118, -0.04), (0, 0.14, -0.048), (0, 0.16, -0.062), (0, 0.17, -0.082), (0, 0.166, -0.098)],
+           [0.02, 0.028, 0.031, 0.026, 0.014], hair, sides=7)
+    h.tube([(0, 0.124, -0.042), (0, 0.134, -0.045)], 0.024, hexrgb('#cfc4a8'), sides=6)          # cord binding
     if 'band' in c:                                          # hachimaki: low across the brow, knotted behind
         band = hexrgb(c['band'])
         # Hugging the head, sloping down to the knot at the back. The tails are not modelled: the game
         # animates them as cloth (see src/render/ribbons.ts), anchored at the knot.
-        h.loft([ring(0.036, 0.107, 0.116, band, cz=-0.014, drop=-0.03), ring(0.076, 0.103, 0.112, band, cz=-0.017, drop=-0.03)],
-               sides=12, cap_start=False, cap_end=False)
-        h.box((0, 0.012, -0.13), (0.056, 0.046, 0.036), shade(band, 0.85))       # the knot the tails hang from
-    for sx in (-1, 1):                                       # sideburns lying flat in front of the ears
-        h.box((sx * 0.09, -0.004, -0.002), (0.01, 0.042, 0.012), hair)
+        # A rolled cloth band: low on the forehead just above the brows, rising toward the back (drop > 0
+        # puts the front lower), and closing onto the head top and bottom so no gap or inside shows.
+        h.loft([ring(0.046, 0.099, 0.104, shade(band, 0.8), cz=-0.010, drop=0.013),
+                ring(0.056, 0.106, 0.111, band, cz=-0.010, drop=0.013),
+                ring(0.074, 0.107, 0.112, band, cz=-0.011, drop=0.013),
+                ring(0.086, 0.098, 0.103, shade(band, 0.85), cz=-0.012, drop=0.013)], sides=12, cap_start=False, cap_end=False)
+        h.box((0, 0.078, -0.124), (0.05, 0.04, 0.03), shade(band, 0.85))        # the knot the tails hang from
+    # (No modelled sideburns: the face painting has them; a box on top made a second pair.)
     for v in h.bm.verts:                                     # heroic proportions: a smaller head
         v.co *= c.get('head_scale', 1.0)
     parts.append(h)

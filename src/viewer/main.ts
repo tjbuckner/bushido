@@ -23,7 +23,7 @@ const S = createScene(canvas);
 const { engine, scene } = S;
 
 const camera = new ArcRotateCamera('cam', -Math.PI / 2, 1.35, 3.6, new Vector3(0, 1.0, 0), scene);
-camera.lowerRadiusLimit = 1.5;
+camera.lowerRadiusLimit = 0.25;   // close enough for face work
 camera.upperRadiusLimit = 12;
 camera.wheelDeltaPercentage = 0.02;
 camera.minZ = 0.05;
