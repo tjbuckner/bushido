@@ -140,8 +140,20 @@ let match: Match | null = null;
  * back to the paused live match. Presentation only: the live match never sees it.
  */
 /** DOA2-style: every take plays the same blow from `before` frames ahead; takes 1-2 cut `cut` frames
- *  after it lands, only the last runs on (`after` + a tail) to show the body go down. */
-const KILL_REPLAY = { before: 45, cut: 14, after: 60, tail: 40, speed: 0.35, takes: 3 };
+ *  after it lands and go straight to the next angle. The last runs on: the body goes down, then (at
+ *  normal speed once the kill cam's slow motion is over) the winner's victory pose plays out. */
+const KILL_REPLAY = { before: 45, cut: 14, speed: 0.35, takes: 3, victory: 3.6, maxTail: 900, skipLead: 4 };
+/** Only the winner may skip the replay: their attack press cuts to the last angle at the blow itself. */
+function victorSkips(kr: NonNullable<typeof killReplay>): boolean {
+  const c = kr.live.sides[kr.killer]?.control;
+  if (!c || c.kind !== 'human') return false;
+  const h = humanIntents()[c.slot];
+  return !!h && (h.attackNormal || h.attackReverse);
+}
+function killReplaySpeed(): number {
+  const c = killReplay?.copy;
+  return c && c.phase === 'outcome' && c.timeScale === 1 ? 1 : KILL_REPLAY.speed;
+}
 let history: { world: World; intents: Intent[]; kill: boolean }[] = [], historySeq = -1;
 let warmFrames = 0;   // see warmEffects
 /** take: 0 = the exchange from the side, 1 = over the killer's shoulder, 2 = low behind the victim (just the blow). */
@@ -171,30 +183,21 @@ function startKillReplay(): void {
   replayTag(true);
 }
 /** Next angle: rewind to just before the blow on a fresh copy (fresh puppets: the ragdoll restarts). */
-function nextKillTake(): void {
+function nextKillTake(atBlow = false): void {
   const kr = killReplay!;
   const last = kr.take + 2 >= KILL_REPLAY.takes;
-  const from = Math.max(0, kr.k - KILL_REPLAY.before), to = Math.min(history.length, kr.k + (last ? KILL_REPLAY.after : KILL_REPLAY.cut));
-  for (const v of views) { v.puppet.dispose(); v.ghost.dispose(); v.hitboxes.dispose(); }
+  const from = Math.max(0, kr.k - (atBlow ? KILL_REPLAY.skipLead : KILL_REPLAY.before)), to = last ? history.length : Math.min(history.length, kr.k + KILL_REPLAY.cut);
+  retireViews(views);
   views = [];
   kr.copy.world = cloneWorld(history[from]!.world);
   kr.copy.phase = 'fight'; kr.copy.phaseTick = 1e6;
   buildViews(kr.copy);
   kr.frames = history.slice(from, to).map((h) => h.intents); kr.i = 0; kr.take++;
-  replayTag(true);
-  wipeFlash();
-}
-/** A quick white flash between takes (a cut in the film). */
-function wipeFlash(): void {
-  const el = document.createElement('div');
-  Object.assign(el.style, { position: 'fixed', inset: '0', background: '#fff', opacity: '0.85', zIndex: '8', pointerEvents: 'none', transition: 'opacity .25s' });
-  document.body.appendChild(el);
-  requestAnimationFrame(() => requestAnimationFrame(() => { el.style.opacity = '0'; }));
-  setTimeout(() => el.remove(), 400);
+  replayTag(true);   // a hard cut, straight to the next angle
 }
 function endKillReplay(): void {
   if (!killReplay) return;
-  for (const v of views) { v.puppet.dispose(); v.ghost.dispose(); v.hitboxes.dispose(); }
+  retireViews(views);
   views = killReplay.liveViews;
   for (const v of views) v.puppet.root.setEnabled(true);
   match = killReplay.live;
@@ -212,8 +215,8 @@ function replayHint(on: boolean): void {
 function replayTag(on: boolean): void {
   let tag = document.querySelector<HTMLElement>('.replay-tag');
   if (on && !tag) { tag = document.createElement('div'); tag.className = 'replay-tag ui-float'; document.querySelector('.hud')?.appendChild(tag); }
-  document.body.classList.toggle('replay-take', on && !!killReplay && killReplay.take > 0);   // close-up angles: no floating labels
-  if (tag) { tag.style.display = on ? '' : 'none'; tag.textContent = killReplay ? `REPLAY ${['一', '二', '三'][killReplay.take] ?? ''}` : 'REPLAY'; }
+  document.body.classList.toggle('replay-take', on && !!killReplay);   // kill replay: no labels, banners or callouts, just REPLAY
+  if (tag) { tag.style.display = on ? '' : 'none'; tag.textContent = 'REPLAY'; }
 }
 /** Replays (replay.ts): every bot / local match is recorded; ?replay=last plays the latest back. */
 let recorder: ReplayRecorder | null = null, player: ReplayPlayer | null = null, savedRounds = -1;
@@ -309,6 +312,7 @@ function showMenu(on: boolean): void {
 // Fighters on screen
 
 interface View {
+  key: string;                            // pool key (character + costume), see viewPool
   puppet: Puppet; hitboxes: HitboxOverlay;
   ghost: Puppet; ghostFlash: number;      // dodge afterimage
   lastFrame: number;                      // attack frame last tick (for telegraph sounds), -1 = not attacking
@@ -349,16 +353,38 @@ function walkJoints(v: View, f: Fighter, dt: number) {
   return solvePose(pose, f.weapon.offHand);
 }
 
+/**
+ * Puppet pool: building a fighter (cloning ~15 parts, its face texture, ghost, glint) cost 25-35 ms
+ * at every round start. Retired views go back here by character + costume and are reset on reuse.
+ */
+type ViewKit = Pick<View, 'puppet' | 'ghost' | 'hitboxes' | 'glint'>;
+const viewPool = new Map<string, ViewKit[]>();
+const kitKey = (s: Side) => `${s.look.id}|${s.costume > 0 ? 1 : 0}`;
+function retireViews(list: View[]): void {
+  for (const v of list) {
+    v.heldSide?.dispose(); v.heldSide = null;          // parented to the puppet's arm
+    v.puppet.root.setEnabled(false); v.ghost.root.setEnabled(false); v.hitboxes.enabled = false;
+    const k = v.key; if (!viewPool.has(k)) viewPool.set(k, []);
+    viewPool.get(k)!.push({ puppet: v.puppet, ghost: v.ghost, hitboxes: v.hitboxes, glint: v.glint });
+  }
+}
+function takeKit(s: Side, f: Fighter): ViewKit {
+  const kit = viewPool.get(kitKey(s))?.pop();
+  if (kit) { kit.puppet.reset(); kit.ghost.reset(); return kit; }
+  const puppet = new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0);
+  return { puppet, hitboxes: new HitboxOverlay(scene), glint: new Glint(scene, puppet.bones.weapon, f.weapon.bladeStart, f.weapon.bladeLength),
+    ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0) };
+}
+
 function buildViews(m: Match): void {
   clearFlyers();
-  for (const v of views) { v.puppet.dispose(); v.ghost.dispose(); v.hitboxes.dispose(); v.glint.dispose(); }
+  retireViews(views);
   warmFrames = 3;
   views = m.sides.map((s, i) => {
     const f = m.world.fighters[i]!;
-    const puppet = new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0);
+    const kit = takeKit(s, f);
     return {
-      puppet, hitboxes: new HitboxOverlay(scene), glint: new Glint(scene, puppet.bones.weapon, f.weapon.bladeStart, f.weapon.bladeLength),
-      ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), ghostFlash: 0, lastFrame: -1,
+      ...kit, key: kitKey(s), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
       vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, heldSide: null, deathKind: 'ragdoll', wound: null, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null, face: new FaceDriver(),
     };
@@ -1372,7 +1398,7 @@ window.addEventListener('keydown', (e) => {
   if (menuOpen) return;
   if (e.code === 'Escape') showMenu(true);
   else if (e.code === 'KeyH') { settings.hitboxes = !settings.hitboxes; renderDebug(); }
-  else if (e.code === 'KeyR') { if (killReplay) endKillReplay(); else startKillReplay(); }
+  else if (e.code === 'KeyR') { if (!killReplay) startKillReplay(); }   // only the winner's attack skips a replay
   else if (e.code === 'KeyP') S.togglePs1();
   else if (e.code === 'KeyC') S.toggleCrt();
   else if (e.code === 'Backslash') { paused = !paused; renderDebug(); }
@@ -1482,12 +1508,12 @@ engine.runRenderLoop(() => {
   if (padOrder.length) unlockAudio();
   if (menuOpen) screens.pad((b) => padOrder.some((p) => pads.pressed(p, b)));
   else if (padOrder.some((p) => pads.pressed(p, 9))) showMenu(true);                 // Options/Start: pause
-  else if (padOrder.some((p) => pads.pressed(p, 8))) { if (killReplay) endKillReplay(); else startKillReplay(); }   // Share/Select: replay the kill
+  else if (padOrder.some((p) => pads.pressed(p, 8))) { if (!killReplay) startKillReplay(); }   // Share/Select: replay the kill
 
   const m = match;
   if (m && (!menuOpen || net?.session || mode === 'demo')) {   // online games and the title's attract demo keep running
     const speed = mode === 'botbot' ? settings.speed : 1;
-    if (!paused || net) acc += dt * (killReplay ? KILL_REPLAY.speed : howto ? howtoSpeed() : m.timeScale) * speed;
+    if (!paused || net) acc += dt * (killReplay ? killReplaySpeed() : howto ? howtoSpeed() : m.timeScale) * speed;
     if (stepOnce) { acc = Math.max(acc, STEP); }
     let steps = 0;
     while (acc >= STEP && steps < 12) {
@@ -1502,10 +1528,17 @@ engine.runRenderLoop(() => {
           stepWorld(kr.copy.world, kr.frames[kr.i] ?? kr.copy.world.fighters.map(() => NO_INTENT));
           kr.copy.phaseTick++;
           // At the kill, switch the copy to the outcome so the kill cam frames it as it did live.
-          if (kr.copy.phase === 'fight' && kr.copy.world.events.some((e) => e.type === 'hit' && e.fatal)) { kr.copy.phase = 'outcome'; kr.copy.phaseTick = 0; }
+          if (kr.copy.phase === 'fight' && kr.copy.world.events.some((e) => e.type === 'hit' && e.fatal)) {
+            kr.copy.phase = 'outcome'; kr.copy.phaseTick = 0;
+            // The round's result, so the winner's victory pose plays at the end of the last take.
+            const res = kr.live.log[kr.live.log.length - 1];
+            if (res && kr.copy.log.length === 0) kr.copy.log.push(res);
+          }
           afterTick(kr.copy);
-          if (humanIntents().some((h) => h.attackNormal || h.attackReverse)) { endKillReplay(); input.endTick(); break; }
-          if (++kr.i >= kr.frames.length + (kr.take + 1 >= KILL_REPLAY.takes ? KILL_REPLAY.tail : 0)) {
+          if (kr.take + 1 < KILL_REPLAY.takes && victorSkips(kr)) { kr.take = KILL_REPLAY.takes - 2; nextKillTake(true); input.endTick(); break; }
+          const lastTake = kr.take + 1 >= KILL_REPLAY.takes, winner = views[kr.killer];
+          const posed = !winner || winner.winT >= KILL_REPLAY.victory || kr.i >= kr.frames.length + KILL_REPLAY.maxTail;
+          if (++kr.i >= kr.frames.length ? !lastTake || posed : lastTake && posed) {
             if (kr.take + 1 < KILL_REPLAY.takes) nextKillTake();
             else { endKillReplay(); input.endTick(); break; }
           }
@@ -1520,7 +1553,7 @@ engine.runRenderLoop(() => {
           m.step(ins);
           if (before) {
             history.push({ world: before, intents: m.lastIntents, kill: m.world.events.some((e) => e.type === 'hit' && e.fatal) });
-            if (history.length > KILL_REPLAY.before + KILL_REPLAY.after + 400) history.shift();
+            if (history.length > KILL_REPLAY.before + 600) history.shift();
           }
           recorder?.record(ins, m);
           if (recorder && (m.log.length !== savedRounds)) { savedRounds = m.log.length; saveReplay(); }
@@ -1559,7 +1592,7 @@ engine.runRenderLoop(() => {
   // Interpolate positions between sim steps only on faster displays; at 60 Hz draw the newest state
   // (poses aren't interpolated, so a blended position would trail the pose).
   const alpha = vsyncLocked ? 1 : Math.min(1, acc / STEP);
-  const ts = killReplay ? KILL_REPLAY.speed : m?.timeScale ?? 1;
+  const ts = killReplay ? killReplaySpeed() : m?.timeScale ?? 1;
   if (m) {
     m.world.fighters.forEach((f, i) => {
       const v = views[i];

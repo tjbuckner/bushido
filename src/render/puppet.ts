@@ -333,6 +333,18 @@ export class Puppet {
     for (const m of this.meshes) { m.visibility = a; m.isVisible = a > 0.01; }
   }
 
+  /** Back to a fresh fighter (pooled puppets are reused between rounds instead of rebuilt). */
+  reset(): void {
+    this.flash = {}; this.out.clear();
+    for (const list of Object.values(this.zoneMeshes)) for (const m of list ?? []) { m.renderOverlay = false; m.overlayAlpha = 0; }
+    this.lookAt = null;
+    this.model.rotation.set(0, 0, 0);
+    this.setVisibility(1);
+    this.showSidearm(true);
+    this.setFace('neutral');
+    this.root.setEnabled(true);
+  }
+
   private bladeLine: LinesMesh | null = null;
   dispose(): void { this.bladeLine?.material?.dispose(); this.root.dispose(); this.face?.texture.dispose(); this.ownMaterial?.dispose(); }
 
