@@ -38,11 +38,6 @@
       @media (max-width: 640px) { .cname, .doll { display: none; } }
 
       /* Menu */
-      #menu { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; background: rgba(8, 7, 7, 0.72); overflow-y: auto; padding: 16px; box-sizing: border-box; }
-      #menu .box { width: min(640px, 100%); }
-      #menu h1 { margin: 0; font-size: clamp(30px, 8vw, 58px); letter-spacing: 0.14em; line-height: 1; }
-      #menu h1 span { color: var(--blood); }
-      #menu .tag { color: var(--dim); margin: 6px 0 22px; }
       .modes { display: grid; gap: 8px; }
       .mode { text-align: left; padding: 12px 14px; }
       .mode b { display: block; font-size: 16px; }
@@ -67,20 +62,7 @@
   <body>
     <canvas id="c"></canvas>
     <div id="debug"></div>
-    <div id="menu">
-      <div class="box">
-        <h1>CHANBARA <span>CLASH</span></h1>
-        <div class="tag">one cut is all it takes · prototype build</div>
-        <div class="modes" id="modes"></div>
-        <div class="online-box"><b>Online Versus</b><small>play a friend anywhere: create a room and send them the code</small><div id="online"></div></div>
-        <div class="opts" id="opts"></div>
-        <div class="keys">Keyboard P1  A/D move · W/S stance (S at low = crouch) · J normal cut · K reverse cut · Space jump · L dodge
-Keyboard P2  ←/→ move · ↑/↓ stance · , normal · . reverse · / jump · RShift dodge
-Gamepad     stick/d-pad move+stance · □/X normal · △/Y reverse · ✕/A jump · ○/B or R1 dodge · Options: menu
-Anytime     H hitboxes · P PS1 filter · C CRT · Esc menu · \ pause · . (while paused) step one frame</div>
-        <div class="links"><a href="characters.html">Character viewer</a> · <a href="mockups.html">Screen mockups</a></div>
-      </div>
-    </div>
+    <div id="menu"></div>
     <script type="module" src="/src/game/main.ts"></script>
   </body>
 </html>

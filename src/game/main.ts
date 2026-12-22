@@ -32,7 +32,11 @@ import type { Intent } from '../sim/types';
 import { NO_INTENT } from '../sim/types';
 import { Bot } from '../bot/bot';
 import { Hud } from './hud';
-import { play, unlockAudio } from '../render/audio';
+import { Screens } from './screens';
+import { registerMenus } from './menus';
+import type { MenuCtx } from './menus';
+import { PS1 } from '../render/ps1';
+import { SOUND, play, setVolume, unlockAudio } from '../render/audio';
 import type { Side } from './match';
 import { Match } from './match';
 
@@ -76,6 +80,7 @@ const settings = {
   stage: 'dojo' as StageId,
   rules: { ...DEFAULT_RULES } as Ruleset,
   structure: 'duel' as Structure,        // duel rounds, or Nidhogg tug of war
+  picks: { p1: 0, p2: 0, alt1: false, alt2: false },   // character select (indices into PLAYABLE)
 };
 let mode: Mode = 'bot';
 let match: Match | null = null;
@@ -83,6 +88,14 @@ let menuOpen = true;
 let paused = false, stepOnce = false;
 const debugEl = document.getElementById('debug')!;
 const menuEl = document.getElementById('menu')!;
+/** The menu screens (title, main menu, lobby, pause...). While any is open the game ignores input. */
+const screens = new Screens(menuEl);
+screens.onChange = () => {
+  menuOpen = screens.open;
+  hud.visible = !menuOpen && match !== null && mode !== 'demo';
+  renderDebug();
+};
+let quietUntil = 0;                  // render frame until which player input is ignored (after closing a menu)
 
 function el(tag: string, text = '', cls = ''): HTMLElement {
   const e = document.createElement(tag);
@@ -105,55 +118,14 @@ function stepper(parent: HTMLElement, value: number, min: number, max: number, s
   parent.appendChild(row);
 }
 
-function renderMenu(): void {
-  const modes = document.getElementById('modes')!;
-  modes.replaceChildren();
-  const mk = (m: Mode, title: string, sub: string) => {
-    const b = btn(modes, '', false, () => start(m));
-    b.className = 'mode';
-    b.innerHTML = `<b>${title}</b><small>${sub}</small>`;
-  };
-  mk('bot', 'Practice vs Bot', 'you against the CPU, first to 5 · keyboard or any pad');
-  mk('local', 'Local Versus', 'two players on one machine · shared keyboard or two pads');
-  mk('botbot', 'Bot vs Bot (debug)', 'watch two CPUs fight · speed, pause, hitboxes, stats');
-  mk('demo', 'Demo', 'arcade attract loop: CPUs spar while the camera roams · Esc for the menu');
-  renderOnline();
+/** Redraw the open menu screen after outside changes (network, settings). */
+function renderMenu(): void { screens.refresh(); }
 
-  const opts = document.getElementById('opts')!;
-  opts.replaceChildren();
-  opts.appendChild(el('label', 'CPU level'));
-  stepper(opts, settings.botLevel, 1, 9, (v) => { settings.botLevel = v; });
-  opts.appendChild(el('label', 'Blind prototype'));
-  const row = el('div', '', 'row');
-  btn(row, settings.blind ? 'on: you see by sound' : 'off', settings.blind, () => { settings.blind = !settings.blind; renderMenu(); });
-  row.appendChild(el('small', 'vs Bot only: the Blind Wanderer idea'));
-  opts.appendChild(row);
-  opts.appendChild(el('label', 'Match'));
-  const mrow = el('div', '', 'row');
-  btn(mrow, 'duel: first to 5', settings.structure === 'duel', () => { settings.structure = 'duel'; renderMenu(); });
-  btn(mrow, 'tug of war', settings.structure === 'tug', () => { settings.structure = 'tug'; renderMenu(); });
-  mrow.appendChild(el('small', 'tug of war: a kill gives you right of way; run for your end of the map'));
-  opts.appendChild(mrow);
-  opts.appendChild(el('label', 'Stage'));
-  const si = STAGES.findIndex((s) => s.id === settings.stage);
-  stepper(opts, si, 0, STAGES.length - 1, (v) => { settings.stage = STAGES[v]!.id; }, (v) => STAGES[v]!.name);
-  opts.appendChild(el('label', 'Rules'));
-  const rules = el('div', '', 'row');
-  const r = settings.rules;
-  btn(rules, r.armPassThrough ? 'clean cuts pass through arms' : 'arms stop the blade', r.armPassThrough, () => { r.armPassThrough = !r.armPassThrough; renderMenu(); });
-  btn(rules, `guard blocks: ${r.guardBlocks ? 'on' : 'off'}`, r.guardBlocks, () => { r.guardBlocks = !r.guardBlocks; renderMenu(); });
-  btn(rules, `parry window: ${r.parryWindow}f`, r.parryWindow > 0, () => { r.parryWindow = (r.parryWindow + 3) % 12; renderMenu(); });
-  opts.appendChild(rules);
-  opts.appendChild(el('label', 'Fighter'));
-  opts.appendChild(el('span', 'Musashi only for now (the katana is the only weapon in the sim)'));
-}
-
+/** Open the right menu for the moment (pause in a match, else the main menu), or close menus. */
 function showMenu(on: boolean): void {
-  menuOpen = on;
-  menuEl.style.display = on ? '' : 'none';
-  hud.visible = !on && match !== null && mode !== 'demo';
-  if (on) renderMenu();
-  renderDebug();
+  if (!on) { screens.close(); quietUntil = renderFrame + 12; return; }
+  if (match && mode !== 'demo') screens.reset('pause');
+  else screens.reset('title', 'main');
 }
 
 // ------------------------------------------------------------------------------------------
@@ -185,17 +157,21 @@ function buildViews(m: Match): void {
 /** Demo mode draws its fighters from everyone whose weapon the sim can fight with (only the katana
  *  so far); new characters join automatically once their weapon exists. */
 const DEMO_POOL: CharacterLook[] = ROSTER.filter((l) => l.weapon.id === 'katana');
+const PLAYABLE = DEMO_POOL;            // character select offers the same fighters
 const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]!;
 let demoBouts = 0;
 
-function start(m: Mode): void {
+function start(m: Mode, keepMenu = false): void {
   if (m === 'online') return;                       // online matches start from the lobby
   if (net) leaveOnline();
   mode = m;
-  const look = MUSASHI;
-  const c1 = 0, c2 = 1;                                          // mirror match: player 2 gets the alt palette
-  const human = (slot: number, name: string): Side => ({ name, look, costume: slot === 0 ? c1 : c2, control: { kind: 'human', slot }, wins: 0 });
-  const bot = (level: number, costume: number, name = `CPU Lv${level}`): Side => ({ name, look, costume, control: { kind: 'bot', level }, wins: 0 });
+  // Character select picks. A mirror match in the same colours tints player 2.
+  const l1 = PLAYABLE[settings.picks.p1] ?? MUSASHI, l2 = PLAYABLE[settings.picks.p2] ?? MUSASHI;
+  const c1 = settings.picks.alt1 ? 1 : 0;
+  let c2 = settings.picks.alt2 ? 1 : 0;
+  if (l1 === l2 && c1 === c2) c2 = 1 - c1;
+  const human = (slot: number, name: string): Side => ({ name, look: slot === 0 ? l1 : l2, costume: slot === 0 ? c1 : c2, control: { kind: 'human', slot }, wins: 0 });
+  const bot = (level: number, costume: number, name = `CPU Lv${level}`): Side => ({ name, look: costume === c1 ? l1 : l2, costume, control: { kind: 'bot', level }, wins: 0 });
   const sides: [Side, Side] =
     m === 'bot' ? [human(0, 'P1'), bot(settings.botLevel, c2)]
     : m === 'local' ? [human(0, 'P1'), human(1, 'P2')]
@@ -210,7 +186,7 @@ function start(m: Mode): void {
   lastScreen = match.tug.seq;
   paused = false;
   applyBlindLighting(m === 'bot' && settings.blind);
-  showMenu(false);
+  if (!keepMenu) showMenu(false);
 }
 
 function demoSides(bot: (level: number, costume: number, name?: string) => Side): [Side, Side] {
@@ -261,15 +237,17 @@ type OnlineState =
   | { s: 'lobby'; code: string; guestCostume: number | null };
 let online: OnlineState = { s: 'idle' };
 let net: { link: Link; slot: 0 | 1; session: RollbackSession<MatchSnapshot> | null } | null = null;
-const onlineEl = document.getElementById('online')!;
 
 function leaveOnline(error?: string): void {
   net?.link.close();
   net = null;
   if (mode === 'online') match = null;
   online = { s: 'idle', error };
-  showMenu(true);
+  chatLog.length = 0;
+  if (match && mode === 'online') match = null;
+  screens.reset('title', 'main', 'online');
 }
+const chatLog: { from: string; text: string }[] = [];
 
 function wireLink(link: Link, slot: 0 | 1): void {
   net = { link, slot, session: null };
@@ -279,6 +257,7 @@ function wireLink(link: Link, slot: 0 | 1): void {
     else if (w.k === 'bye') leaveOnline('Your opponent left.');
     else if (w.k === 'hello' && online.s === 'lobby') { online = { ...online, guestCostume: w.costume }; renderMenu(); if (dev.autoStart) hostStart(); }
     else if (w.k === 'start') startOnline(w.s, 1);
+    else if (w.k === 'chat') { chatLog.push({ from: slot === 0 ? 'GUEST' : 'HOST', text: String(w.text).slice(0, 160) }); renderMenu(); }
   };
 }
 
@@ -343,37 +322,7 @@ function startOnline(s: StartSettings, slot: 0 | 1): void {
   showMenu(false);
 }
 
-function renderOnline(): void {
-  onlineEl.replaceChildren();
-  const o = online;
-  const row = el('div', '', 'row');
-  if (o.s === 'idle' && net?.session) {
-    btn(row, 'Back to the match', true, () => showMenu(false));
-    btn(row, 'Leave match', false, () => leaveOnline());
-    onlineEl.appendChild(row);
-  } else if (o.s === 'idle') {
-    btn(row, 'Create room', false, () => void hostRoom());
-    const inp = document.createElement('input');
-    inp.placeholder = 'CODE'; inp.maxLength = 4; inp.className = 'code-in';
-    inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') void joinRoom(inp.value); };
-    row.appendChild(inp);
-    btn(row, 'Join', false, () => void joinRoom(inp.value));
-    onlineEl.appendChild(row);
-    if (o.error) onlineEl.appendChild(el('div', o.error, 'net-error'));
-  } else if (o.s === 'working') {
-    onlineEl.appendChild(el('div', o.text, 'net-status'));
-  } else if (o.s === 'hosting' || o.s === 'lobby') {
-    onlineEl.appendChild(el('div', o.code, 'room-code'));
-    const url = `${location.origin}${location.pathname}?room=${o.code}`;
-    btn(row, 'Copy invite link', false, () => { void navigator.clipboard?.writeText(url); });
-    btn(row, 'Leave', false, () => leaveOnline());
-    onlineEl.appendChild(row);
-    const ready = o.s === 'lobby';
-    onlineEl.appendChild(el('div', !ready ? 'Waiting for your opponent… send them the code or the link.'
-      : net?.slot === 0 ? 'Opponent connected. Pick the stage and rules above, then start.' : 'Connected! Waiting for the host to start.', 'net-status'));
-    if (ready && net?.slot === 0) btn(onlineEl, 'Start match', true, hostStart);
-  }
-}
+// renderOnline: replaced by the lobby screen (menus.ts).
 
 // ------------------------------------------------------------------------------------------
 // Feel: screen shake, flashes, blood, sparks, the blind prototype's sound pings.
@@ -554,8 +503,9 @@ function updateStats(): void {
 for (const ev of ['keydown', 'pointerdown', 'touchstart'] as const) window.addEventListener(ev, unlockAudio, { passive: true });
 
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Escape' && match) showMenu(!menuOpen);
-  else if (menuOpen) return;
+  if (screens.key(e)) { e.preventDefault(); return; }
+  if (menuOpen) return;
+  if (e.code === 'Escape') showMenu(true);
   else if (e.code === 'KeyH') { settings.hitboxes = !settings.hitboxes; renderDebug(); }
   else if (e.code === 'KeyP') S.togglePs1();
   else if (e.code === 'KeyC') S.toggleCrt();
@@ -606,11 +556,11 @@ engine.runRenderLoop(() => {
   renderFrame++;
   const pads = scanPads();
   if (padOrder.length) unlockAudio();
-  for (const p of padOrder) if (pads.pressed(p, 9)) showMenu(!menuOpen || !match);   // Options/Start
-  if (menuOpen && padOrder.some((p) => pads.pressed(p, 0))) start(mode);              // Cross/A starts
+  if (menuOpen) screens.pad((b) => padOrder.some((p) => pads.pressed(p, b)));
+  else if (padOrder.some((p) => pads.pressed(p, 9))) showMenu(true);                 // Options/Start: pause
 
   const m = match;
-  if (m && (!menuOpen || net?.session)) {            // online games keep running behind the menu
+  if (m && (!menuOpen || net?.session || mode === 'demo')) {   // online games and the title's attract demo keep running
     const speed = mode === 'botbot' ? settings.speed : 1;
     if (!paused || net) acc += dt * m.timeScale * speed;
     if (stepOnce) { acc = Math.max(acc, STEP); }
@@ -621,7 +571,7 @@ engine.runRenderLoop(() => {
         // Online: the rollback session simulates (and re-simulates) frames; effects fire from onStep.
         net.session.tick(netBot ? netBot.think(m.world) : menuOpen ? NO_INTENT : humanIntents()[0]!);
       } else {
-        m.step(humanIntents());
+        m.step(renderFrame < quietUntil ? [NO_INTENT, NO_INTENT] : humanIntents());
         afterTick(m);
       }
       input.endTick();
@@ -630,7 +580,10 @@ engine.runRenderLoop(() => {
       if (match !== m) break;                          // left the match mid-loop
       if (m.round !== lastRound) {                     // new round or rematch: clean the floor, reset views
         lastRound = m.round;
-        if (mode === 'demo') { wipe.start(() => start('demo')); break; }   // demo: new fighters and stage after every kill
+        if (mode === 'demo') {                        // demo: new fighters and stage after every kill
+          wipe.start(() => { if (match === m) start('demo', menuOpen); });   // ...unless a real match started meanwhile; menus stay open
+          break;
+        }
         wipe.start(() => { effects.clear(); buildViews(m); });
       }
       if (m.tug.seq !== lastScreen) {                  // tug of war: the runner left the screen
@@ -641,6 +594,8 @@ engine.runRenderLoop(() => {
       if (stepOnce) { stepOnce = false; acc = 0; break; }
     }
     if (paused) acc = 0;
+    // Match over (offline): the results screen.
+    if (!menuOpen && match === m && (mode === 'bot' || mode === 'local') && m.phase === 'over' && m.phaseTick > 90) screens.push('results');
     if (renderFrame % 15 === 0) updateStats();
   } else {
     input.endTick();
@@ -760,6 +715,60 @@ engine.runRenderLoop(() => {
   wipe.update(dt);
 });
 
+// ------------------------------------------------------------------------------------------
+// Menus: the screens get the game through this context (see menus.ts for the flow).
+
+const CONTROLS = `Keyboard P1  A/D move · W/S stance (S at low = crouch) · J normal cut · K reverse cut · Space jump · L dodge
+Keyboard P2  ←/→ move · ↑/↓ stance · , normal · . reverse · / jump · RShift dodge
+Gamepad     stick/d-pad move+stance · □/X normal · △/Y reverse · ✕/A jump · ○/B or R1 dodge · Start: pause
+Menus       ↑↓ choose · ←→ change · Enter/J/✕ confirm · Esc/K/○ back
+Anytime     H hitboxes · P PS1 filter · C CRT · \\ pause · . (while paused) step one frame`;
+let crtOn = true;
+const menuCtx: MenuCtx = {
+  settings,
+  stages: STAGES,
+  roster: ROSTER,
+  playable: PLAYABLE,
+  startMatch: (kind) => start(kind === 'cpu' ? 'bot' : 'local'),
+  startMode: (m) => start(m),
+  attract: () => { if (!match || mode !== 'demo') { if (net) leaveOnline(); start('demo', true); } },
+  inMatch: () => match !== null && mode !== 'demo',
+  isOnline: () => mode === 'online' && !!net?.session,
+  resume: () => showMenu(false),
+  restart: () => start(mode),
+  quitToTitle: () => { if (net) leaveOnline(); match = null; screens.reset('title'); },
+  rematch: () => { match?.rematch(); showMenu(false); },
+  results: () => {
+    const m = match;
+    if (!m) return { winner: '', lines: [] };
+    const w = m.sides[m.matchWinner];
+    const sum = (k: 'perfects' | 'evades' | 'blocks') => m.log.reduce((a, r) => a + r[k], 0);
+    return {
+      winner: w ? `${w.name} WINS` : 'DRAW',
+      lines: [`${m.sides[0].name} ${m.sides[0].wins} – ${m.sides[1].wins} ${m.sides[1].name}`,
+        `${m.log.length} ${m.structure === 'tug' ? 'kills' : 'rounds'} · perfect defenses ${sum('perfects')} · perfect dodges ${sum('evades')} · blocks ${sum('blocks')}`],
+    };
+  },
+  online: {
+    view: () => online,
+    slot: () => net?.slot ?? null,
+    host: () => void hostRoom(),
+    join: (code) => void joinRoom(code),
+    leave: () => leaveOnline(),
+    start: () => hostStart(),
+    invite: () => `${location.origin}${location.pathname}?room=${'code' in online ? online.code : ''}`,
+    chat: chatLog,
+    say: (text) => { net?.link.send({ k: 'chat', text }); chatLog.push({ from: 'YOU', text }); renderMenu(); },
+  },
+  video: {
+    ps1: () => PS1.enabled, crt: () => crtOn,
+    togglePs1: () => S.togglePs1(), toggleCrt: () => { crtOn = !crtOn; S.toggleCrt(crtOn); },
+  },
+  sound: { volume: () => SOUND.volume, setVolume },
+  controlsText: CONTROLS,
+};
+registerMenus(screens, menuCtx);
+
 // Debug-friendly deep links: ?mode=botbot&a=5&b=9&speed=2&hitboxes=1
 {
   const q = new URLSearchParams(location.search);
@@ -775,10 +784,10 @@ engine.runRenderLoop(() => {
   if (qs) settings.stage = qs.id;
   if (q.get('ps1') === '0') S.togglePs1(false);
   if (qm === 'bot' || qm === 'local' || qm === 'botbot' || qm === 'demo') start(qm);
-  else showMenu(true);
+  else screens.reset('title');
   dev.netbot = Number(q.get('netbot') ?? 0);
   const room = q.get('room');
-  if (room) void joinRoom(room);              // invite link: ?room=KXQZ
+  if (room) { screens.reset('title', 'main', 'online', 'lobby'); void joinRoom(room); }              // invite link: ?room=KXQZ
   const hostCode = q.get('host');
   if (hostCode) { dev.autoStart = true; void hostRoom(normalizeCode(hostCode)); }
   // Dev: fast-forward a match (no rendering) to just after the first kill, e.g. to inspect the

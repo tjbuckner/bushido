@@ -27,6 +27,11 @@ const buffers = new Map<string, AudioBuffer | null>();
 let master: GainNode | null = null;
 export const SOUND = { volume: 0.7 };
 
+export function setVolume(v: number): void {
+  SOUND.volume = v;
+  if (master) master.gain.value = v;
+}
+
 /** Browsers only allow audio after a user gesture; call this from the first key/click/pad press. */
 export function unlockAudio(): void {
   if (!ctx) {

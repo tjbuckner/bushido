@@ -24,6 +24,9 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - `src/sim/data`: weapons as data. `src/sim/rules.ts`: global feel constants (hitstop, jump, dodge).
 - `src/sim/skeleton.ts`: pose from fighter state + IK -> hit capsules. The renderer draws the same joints.
 - `src/game`: the playable page (`index.html`): menu, `match.ts` round flow (render-free), `hud.ts`, main loop.
+- Menus: `screens.ts` (stack engine: keyboard/pad/mouse), `menus.ts` (every screen + flow, talks to the game via `MenuCtx`),
+  `screens.css` (placeholder look; the PS1 UI pass replaces it). `npx tsx scripts/menu-tour.ts` walks every screen
+  and screenshots `logs/menus/`; `npx tsx scripts/lobby-chat.ts` tests the online lobby + chat with two browsers.
 - `src/bot`: practice bot, levels 1-9. A fake controller: reads the world, returns an `Intent`.
 - `src/input`: keyboard/gamepad → `Intent`. Keyboard must always work with no pad.
 - `src/render`: Babylon.js. `puppet.ts` rigid-segment fighters posed by IK, `characters.ts` /

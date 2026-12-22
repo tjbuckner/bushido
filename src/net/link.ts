@@ -23,6 +23,7 @@ export type Wire =
   | { k: 'net'; m: NetMsg }
   | { k: 'hello'; name: string; costume: number }
   | { k: 'start'; s: StartSettings }
+  | { k: 'chat'; text: string }                  // lobby chat
   | { k: 'ping'; t: number }
   | { k: 'pong'; t: number }
   | { k: 'bye' };
