@@ -8,3 +8,4 @@ logs/
 reference/
 public/sfx/
 __pycache__/
+docs/gpt-prompts/attach/
