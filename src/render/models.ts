@@ -1,4 +1,5 @@
 import '@babylonjs/loaders/glTF/2.0';                      // side effect: registers the .glb loader
+import { FresnelParameters } from '@babylonjs/core/Materials/fresnelParameters';
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
@@ -47,6 +48,9 @@ export function loadModel(scene: Scene, url: string): Promise<ModelTemplate> {
       const mat = ps1Material(scene, `model-${url}`);
       mat.diffuseColor = Color3.White();
       mat.emissiveColor = new Color3(LIGHT.model, LIGHT.model, LIGHT.model);   // multiplied by the texture: a soft fill
+      // Rim light: a pale glow on edges facing away from the camera, so the silhouette separates
+      // from any background (vital in the black-and-white look, helps in colour too).
+      mat.emissiveFresnelParameters = new FresnelParameters({ leftColor: new Color3(0.42, 0.42, 0.4), rightColor: Color3.Black(), power: 2.6, bias: 0 });
       // The atlas PNG sits beside the .glb. Loading it directly keeps it in plain sRGB (the copy
       // embedded in the glTF comes through the PBR pipeline's colour conversion and looks too dark).
       atlas?.dispose();

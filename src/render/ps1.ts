@@ -113,6 +113,11 @@ export const LOOKS = {
   colour: { name: 'Colour film', sub: 'Rich colour with grain, like a 60s print.', mono: 0, keepRed: 0, contrast: 1.12, saturation: 1.25, grain: 0.13 },
 } as const;
 export type LookId = keyof typeof LOOKS;
+/** Player colours for HUD marks: amber/blue in colour looks; red/bone white in black-and-white ones. */
+export function playerColors(): readonly [string, string] {
+  return LOOK.mono ? ['#d8202a', '#ece6d8'] : ['#d8a24a', '#6fa0ff'];
+}
+
 export const LOOK: LookSettings = { ...LOOKS.game };   // the game page applies the player's preset
 
 ShaderStore.ShadersStore['ps1DitherFragmentShader'] = `

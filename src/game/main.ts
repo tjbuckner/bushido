@@ -9,7 +9,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { KillCallout } from './killcam';
 import { FilmGrain } from '../render/film';
-import { LOOK, LOOKS, type LookId } from '../render/ps1';
+import { LOOK, LOOKS, playerColors, type LookId } from '../render/ps1';
 import { downloadLogs, logTick, startLog } from './playlog';
 import { keyName } from './prompts';
 import { Ragdoll } from '../render/ragdoll';
@@ -483,7 +483,6 @@ function drawDrops(m: Match | null): void {
  * you read your opponent. While a stance change is under way the target blinks and an arrow shows
  * the direction. Hidden for the opponent when Options > Enemy stance is off.
  */
-const STANCE_COLORS = ['#d8a24a', '#6fa0ff'];
 const stanceEls: HTMLDivElement[] = [];
 function drawStanceMarkers(m: Match | null): void {
   const show = !!m && mode !== 'demo' && !menuOpen && (m.phase === 'fight' || m.phase === 'intro');
@@ -500,7 +499,7 @@ function drawStanceMarkers(m: Match | null): void {
     const mine = !view || view.players.some((p) => p.index === i);
     const v = views[i];
     if (!show || !v || f.state.t === 'dead' || (!mine && !hudOpts.foeStance && mode !== 'botbot')) { el.style.display = 'none'; return; }
-    const c = STANCE_COLORS[i] ?? '#d8a24a';
+    const c = playerColors()[i] ?? '#d8a24a';
     const changing = f.stanceT > 0 && f.stanceFrom !== f.stance;
     const blink = Math.floor(performance.now() / 70) % 2 === 0;
     const order = ['high', 'mid', 'low'] as const, k = { high: '上', mid: '中', low: '下' } as const;

@@ -22,8 +22,8 @@
 
 /* Title: transparent over the attract demo */
 #menu .screen-title, #menu .screen-title.overlay { background: none; border: none; text-align: center; width: auto; }
-#menu .screen-title .logo-jp { font-size: clamp(56px, 12vw, 140px); font-weight: 900; color: #111; -webkit-text-stroke: 2px #f3ecdc; text-shadow: 0 6px 0 rgba(0,0,0,.5); }
-#menu .screen-title .logo { font-size: clamp(22px, 4vw, 44px); font-weight: 900; letter-spacing: 0.3em; color: #d8141c; text-shadow: 0 3px 0 #000; }
+#menu .screen-title .logo-jp { font-family: 'Dela Gothic One', 'Yu Gothic', sans-serif; font-size: clamp(64px, 13vw, 156px); font-weight: 400; line-height: 1; letter-spacing: -0.02em; color: #d0101a; text-shadow: none; -webkit-text-stroke: 0; }
+#menu .screen-title .logo { font-family: 'Dela Gothic One', Anton, Impact, sans-serif; font-size: clamp(22px, 4vw, 44px); font-weight: 400; letter-spacing: 0.22em; color: #d0101a; text-shadow: none; }
 #menu .screen-title .press { margin-top: 40px; letter-spacing: 0.4em; animation: blink 1s steps(2) infinite; }
 #menu .screen-title .legal { margin-top: 30px; font-size: 11px; color: #cfc6ad; text-shadow: 0 1px 0 #000; }
 @keyframes blink { 50% { opacity: 0; } }

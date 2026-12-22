@@ -1,4 +1,5 @@
 import { PROMPTS_CSS, promptsHtml, type PromptPlayer } from './prompts';
+import { playerColors } from '../render/ps1';
 import { HUMAN_BODY } from '../sim/body';
 import type { Fighter } from '../sim/fighter';
 import type { Zone } from '../sim/types';
@@ -6,7 +7,7 @@ import type { Match, Side } from './match';
 import { countdownAt } from './match';
 import { TUG } from './match';
 
-const P_COLORS = ['#d8a24a', '#6fa0ff'];
+
 
 /** Streets of Rage-style GO sign with 走れ (run!), pointing the runner's way. */
 function runSign(dir: number, color: string): string {
@@ -24,13 +25,13 @@ function tugStrip(m: Match): string {
   const n = TUG.screens, run = m.runner;
   const cells: string[] = [];
   // Side 1's end on the left, side 0's on the right (side 0 runs toward +x).
-  cells.push(`<span style="width:26px;height:26px;display:grid;place-items:center;border:2px solid ${P_COLORS[1]};background:#120f0e;font-family:'Yuji Boku',serif;color:${P_COLORS[1]}">終</span>`);
+  cells.push(`<span style="width:26px;height:26px;display:grid;place-items:center;border:2px solid ${playerColors()[1]};background:#120f0e;font-family:'Yuji Boku',serif;color:${playerColors()[1]}">終</span>`);
   for (let k = -n; k <= n; k++) {
     const cur = k === m.tug.screen;
-    const fill = cur ? (run >= 0 ? P_COLORS[run]! : '#cfc6ad') : '#2c2924';
-    cells.push(`<span style="position:relative;width:${k === 0 ? 14 : 32}px;height:${k === 0 ? 14 : 11}px;${k === 0 ? 'transform:rotate(45deg)' : 'transform:skewX(-14deg)'};background:${fill};border:1px solid #000">${cur && run >= 0 ? `<span style="position:absolute;left:50%;top:-22px;transform:translateX(-50%) ${k === 0 ? 'rotate(-45deg)' : 'skewX(14deg)'};font:12px Anton,Impact,sans-serif;color:${P_COLORS[run]}">${run === 0 ? '▶' : '◀'}</span>` : ''}</span>`);
+    const fill = cur ? (run >= 0 ? playerColors()[run]! : '#cfc6ad') : '#2c2924';
+    cells.push(`<span style="position:relative;width:${k === 0 ? 14 : 32}px;height:${k === 0 ? 14 : 11}px;${k === 0 ? 'transform:rotate(45deg)' : 'transform:skewX(-14deg)'};background:${fill};border:1px solid #000">${cur && run >= 0 ? `<span style="position:absolute;left:50%;top:-22px;transform:translateX(-50%) ${k === 0 ? 'rotate(-45deg)' : 'skewX(14deg)'};font:12px Anton,Impact,sans-serif;color:${playerColors()[run]}">${run === 0 ? '▶' : '◀'}</span>` : ''}</span>`);
   }
-  cells.push(`<span style="width:26px;height:26px;display:grid;place-items:center;border:2px solid ${P_COLORS[0]};background:#120f0e;font-family:'Yuji Boku',serif;color:${P_COLORS[0]}">終</span>`);
+  cells.push(`<span style="width:26px;height:26px;display:grid;place-items:center;border:2px solid ${playerColors()[0]};background:#120f0e;font-family:'Yuji Boku',serif;color:${playerColors()[0]}">終</span>`);
   const who = run >= 0 ? `RIGHT OF WAY: ${m.sides[run]!.name}` : 'FIRST BLOOD TAKES RIGHT OF WAY';
   return `<div style="position:absolute;left:50%;top:3%;transform:translateX(-50%);display:flex;align-items:center;gap:7px;background:rgba(10,9,8,.75);padding:7px 12px;border:1px solid #2a2722">${cells.join('')}</div>
     <div style="position:absolute;left:50%;top:calc(3% + 46px);transform:translateX(-50%);color:#cfc6ad;font-size:11px;letter-spacing:.2em;text-shadow:0 2px 0 #000;white-space:nowrap">${who}</div>`;
@@ -171,7 +172,7 @@ export class Hud {
       // Tug of war: the map, and a RUN! sign while the runner has an open road.
       const run = m.runner, f = run >= 0 ? m.world.fighters[run] : undefined;
       const open = f && f.state.t !== 'dead' && m.world.fighters.some((o, i) => i !== run && o.state.t === 'dead') && m.phase === 'fight';
-      const html = tugStrip(m) + (open ? runSign(run === 0 ? 1 : -1, P_COLORS[run]!) : '');
+      const html = tugStrip(m) + (open ? runSign(run === 0 ? 1 : -1, playerColors()[run]!) : '');
       if (this.tug.dataset.html !== html) { this.tug.innerHTML = html; this.tug.dataset.html = html; }
     } else if (this.tug.dataset.html) { this.tug.innerHTML = ''; this.tug.dataset.html = ''; }
     if (m.phase === 'intro') {
