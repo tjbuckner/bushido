@@ -1,3 +1,4 @@
+import { PERFECT_DODGE_FRAMES } from '../sim/rules';
 /**
  * Training room: you against a dummy that does one thing on purpose, so you can practise against
  * it. The dummy plays slot 1 as a "human" whose intents come from here (no bot brain, no RNG), and
@@ -36,6 +37,8 @@ export class Dummy {
   last = '';
   advantage: number | null = null;
   private watch: { from: number; you: number; dummy: number } | null = null;
+  /** Your current or last dodge: the tick it started and when it ended (for dodge-timing feedback). */
+  private dodge: { start: number; end: number } | null = null;
 
   constructor(private readonly me = 1, private readonly you = 0) {}
 
@@ -86,12 +89,23 @@ export class Dummy {
   observe(w: World): void {
     const you = w.fighters[this.you], me = w.fighters[this.me];
     if (!you || !me) return;
+    // Track your dodge so a cut or a perfect dodge can say where in the window you were.
+    if (you.state.t === 'dodge') { if (!this.dodge || this.dodge.end >= 0) this.dodge = { start: w.tick - you.state.frame, end: -1 }; }
+    else if (this.dodge && this.dodge.end < 0) this.dodge.end = w.tick;
+    const dodgeNote = (): string => {
+      const d = this.dodge;
+      if (!d) return '';
+      const at = w.tick - d.start;
+      if (d.end >= 0 && w.tick - d.end < 40) return ` · your dodge ended ${w.tick - d.end}f before the blade arrived: dodge later`;
+      if (d.end < 0 && at > PERFECT_DODGE_FRAMES) return ` · cut on dodge frame ${at}: the perfect window is frames 1-${PERFECT_DODGE_FRAMES}, dodge earlier`;
+      return '';
+    };
     for (const e of w.events) {
       const who = (id: number) => (id === you.id ? 'you' : 'dummy');
       let text = '';
-      if (e.type === 'hit') text = `${who(e.attacker)} cut ${who(e.defender)}: ${e.zone}${e.fatal ? ' (kill)' : e.clean ? '' : ' (glancing)'}`;
+      if (e.type === 'hit') text = `${who(e.attacker)} cut ${who(e.defender)}: ${e.zone}${e.fatal ? ' (kill)' : e.clean ? '' : ' (glancing)'}${e.defender === you.id ? dodgeNote() : ''}`;
       else if (e.type === 'clash') text = e.block ? `${who(e.b)} blocked` : e.perfect ? `PERFECT DEFENSE by ${who(e.by ?? e.b)}` : e.charged !== undefined ? `charged cut won the clash` : 'clash';
-      else if (e.type === 'evade') text = `perfect dodge by ${who(e.defender)}`;
+      else if (e.type === 'evade') text = `perfect dodge by ${who(e.defender)}${e.defender === you.id && this.dodge ? ` on dodge frame ${w.tick - this.dodge.start} of 1-${PERFECT_DODGE_FRAMES}` : ''}`;
       else if (e.type === 'catch') text = `${who(e.catcher)} caught the cut${e.critical ? ' (riposte)' : ''}`;
       else if (e.type === 'shove') text = `${who(e.shover)} shoved`;
       else if (e.type === 'disarm') text = `${who(e.fighter)} disarmed`;

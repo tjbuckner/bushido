@@ -382,6 +382,12 @@ export class HitboxOverlay {
 
   set enabled(on: boolean) { this.node.setEnabled(on); }
 
+  /** Capsules turn blue during a dodge's perfect-dodge window (a blade crossing the line then = PERFECT DODGE). */
+  set dodgeWindow(on: boolean) {
+    this.mat.diffuseColor = Color3.FromHexString(on ? '#5ab8ff' : '#3cff8a');
+    this.mat.emissiveColor = Color3.FromHexString(on ? '#1d5f9a' : '#1b7a40');
+  }
+
   dispose(): void { this.node.dispose(); this.blade?.dispose(); this.blade?.material?.dispose(); this.mat.dispose(); }
 
   /** Parts and blade in the overlay's space (fighter-local if parented, world otherwise). */

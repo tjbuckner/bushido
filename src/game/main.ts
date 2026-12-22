@@ -25,7 +25,7 @@ import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
 import { lockFeet, newFootLock, type FootLock } from '../render/footlock';
 import { applyFlinch, type Flinch } from '../render/flinch';
 import { applyBounce, type Bounce } from '../render/bounce';
-import { CHARGE, PICKUP } from '../sim/rules';
+import { CHARGE, PERFECT_DODGE_FRAMES, PICKUP } from '../sim/rules';
 import { Glint } from '../render/glint';
 import type { Zone } from '../sim/types';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
@@ -1899,7 +1899,10 @@ engine.runRenderLoop(() => {
       p.setDisabled(f.state.t === 'dead' ? [] : (['armL', 'armR', 'legL', 'legR'] as const).filter((z) => zoneDisabled(f, z)));
       p.updateWounds(dt, performance.now() / 1000);
       v.hitboxes.enabled = settings.hitboxes && !(blindOn() && i === BLIND_TARGET);
-      if (settings.hitboxes) v.hitboxes.update(bodyParts(f), bladeSegment(f));
+      const inDodgeWindow = f.state.t === 'dodge' && !f.state.evaded && f.state.frame <= PERFECT_DODGE_FRAMES;
+      if (settings.hitboxes) { v.hitboxes.update(bodyParts(f), bladeSegment(f)); v.hitboxes.dodgeWindow = inDodgeWindow; }
+      // Training room: a fighter flickers while their dodge is in the perfect-dodge window.
+      if (mode === 'training' && !(blindOn() && i === BLIND_TARGET)) p.setVisibility(inDodgeWindow && renderFrame % 4 < 2 ? 0.45 : 1);
       if (blindOn() && i === BLIND_TARGET) {
         v.vis = Math.max(0, v.vis - dt * 1.4);
         p.setVisibility(f.state.t === 'dead' ? 1 : v.vis);
