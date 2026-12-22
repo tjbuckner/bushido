@@ -6,6 +6,8 @@ import type { AbstractMesh } from '@babylonjs/core';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { KillCallout } from './killcam';
+import { Ragdoll } from '../render/ragdoll';
+import type { Zone } from '../sim/types';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Mesh } from '@babylonjs/core';
 import { InputManager, P1_KEYS, P2_KEYS } from '../input/input';
@@ -141,6 +143,7 @@ interface View {
   // blind prototype bookkeeping
   vis: number; lastX: number; moved: number; lastStance: string; lastState: string; lastAirborne: boolean;
   walkPhase: number; walkAmt: number; walkX: number;   // footwork (presentation)
+  rag: Ragdoll | null; killZone: Zone | null; killBack: number;   // death ragdoll and the blow that started it
 }
 let views: View[] = [];
 
@@ -163,7 +166,7 @@ function buildViews(m: Match): void {
       puppet: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), hitboxes: new HitboxOverlay(scene),
       ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0), ghostFlash: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
-      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x,
+      vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, rag: null, killZone: null, killBack: -1,
     };
   });
 }
@@ -410,6 +413,11 @@ function afterTick(m: Match): void {
   const w = m.world;
   const riposte = w.events.some((e) => e.type === 'catch' && e.critical);
   for (const e of w.events) {
+    if (e.type === 'hit' && e.fatal) {
+      // The ragdoll is thrown away from the killer, hardest at the part that was hit.
+      const vd = views[e.defender], att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
+      if (vd) { vd.killZone = e.zone; vd.killBack = (att.pos.x - def.pos.x) * def.facing >= 0 ? -1 : 1; }
+    }
     if (e.type === 'hit' && e.fatal && m.structure === 'duel' && mode !== 'demo' && !killShot) {
       const att = w.fighters[e.attacker]!;
       // Pin the wound to the victim's body part so the marker follows them as they fall.
@@ -726,10 +734,13 @@ engine.runRenderLoop(() => {
         }
       }
       if (f.state.t === 'dead') {
+        // Ragdoll from the pose at the moment of death (presentation only).
         v.deathT += dt * ts;
-        const u = Math.min(1, v.deathT / 0.7);
-        p.model.rotation.x = -u * u * 1.45;                               // topple backwards
-      } else { v.deathT = 0; p.model.rotation.x = 0; }
+        v.rag ??= new Ragdoll(jointsOf(f), v.killBack, v.killZone);
+        v.rag.update(dt * ts);
+        p.setJoints(v.rag.toJoints());
+        p.model.rotation.x = 0;
+      } else { v.deathT = 0; v.rag = null; v.killZone = null; v.killBack = -1; p.model.rotation.x = 0; }
       v.hitboxes.enabled = settings.hitboxes && !(blindOn() && i === BLIND_TARGET);
       if (settings.hitboxes) v.hitboxes.update(bodyParts(f), bladeSegment(f));
       if (blindOn() && i === BLIND_TARGET) {
