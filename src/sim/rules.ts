@@ -104,8 +104,11 @@ export interface Ruleset {
   /** Slide: while sprinting, press Down. You slide under high and mid cuts (low ones still hit) and
    *  end crouched at low stance (SLIDE). */
   slide: boolean;
+  /** HP-bar mode: hits cost hit points (HP) instead of a head or body wound killing outright; a kill
+   *  is HP reaching 0. Limb wounds still cripple. Off = Bushido Blade (one good cut kills). */
+  hpMode: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, stanceFlick: true, hazards: true, diveKick: true, slide: true };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short
@@ -137,6 +140,9 @@ export const THROW_HEIGHT = { high: 1.6, mid: 1.25, low: 0.9 } as const;   // lo
 export const FLICK = { reach: 0.06, fly: 1.4 } as const;
 
 export const CATCH = { startup: 2, active: 8, recovery: 20, critical: 3, deflectStagger: 30 } as const;
+/** HP-bar mode (Ruleset.hpMode): `max` HP; each wound point (a graze is 1, a clean cut 2) costs
+ *  perWound[zone]; a catch riposte costs `riposte`. */
+export const HP = { max: 100, perWound: { head: 32, torso: 24, armL: 10, armR: 10, legL: 8, legR: 8 }, riposte: 45 } as const;
 /** Dive kick (Ruleset.diveKick): flies forward-down at speed/drop m/s; the foot hits within `reach` m
  *  of a body capsule. Lands `hitRecovery` frames after a hit, `whiffRecovery` after a miss. */
 export const KICK = { speed: 8, drop: 3.6, reach: 0.1, knockdown: 40, push: 0.6, hitRecovery: 8, whiffRecovery: 34, bounce: 3 } as const;

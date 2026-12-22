@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import {
-  BACKSTEP, CATCH, CHARGE, KICK, KNOCK, SLIDE, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
+  BACKSTEP, CATCH, CHARGE, HP, KICK, KNOCK, SLIDE, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
 import type { Ruleset } from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, ThrowDef, Vec3, WeaponDef, Zone } from './types';
@@ -41,6 +41,7 @@ export interface Fighter {
   crouching: boolean;
   state: FState;
   wounds: Record<Zone, number>;
+  hp: number;                          // HP-bar mode only (Ruleset.hpMode); full = HP.max
   disarmed: boolean;
   sidearm: boolean;                    // still carrying the weapon's sidearm (thrown first)
   hitstop: number;                     // frames left frozen (see rules.ts HITSTOP)
@@ -59,7 +60,7 @@ export function createFighter(id: number, team: number, weapon: WeaponDef, x: nu
   for (const zone of ZONES) wounds[zone] = 0;
   return {
     id, team, weapon, sword: weapon, pos: v3(x, 0, 0), vy: 0, facing, stance: 'mid', stanceFrom: 'mid', stanceDur: 0, stanceT: 0, crouching: false,
-    state: { t: 'idle' }, wounds, disarmed: false, sidearm: !!weapon.sidearm, hitstop: 0, push: 0, sprint: false, lastFwd: -999, lastBack: -999, buffer: null,
+    state: { t: 'idle' }, wounds, hp: HP.max, disarmed: false, sidearm: !!weapon.sidearm, hitstop: 0, push: 0, sprint: false, lastFwd: -999, lastBack: -999, buffer: null,
     prev: NO_INTENT, lastBlade: null, lastClashBlade: null,
   };
 }

@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import type { SimEvent } from './combat';
-import { bladeSegment, bodyParts, closestSegSeg } from './combat';
+import { bladeSegment, bodyParts, closestSegSeg, woundOutcome } from './combat';
 import { FISTS } from './data/fists';
 import type { Fighter } from './fighter';
 import { throwDef, zoneDisabled } from './fighter';
@@ -124,7 +124,7 @@ function wound(p: Projectile, def: Fighter, zone: Zone, at: Vec3, fs: readonly F
   const rule = HUMAN_BODY[zone];
   if (!(w.rules.legWounds ?? true) && rule.effect === 'slow') def.wounds[zone] = Math.min(def.wounds[zone], rule.limit - 1);
   const disabled = def.wounds[zone] >= rule.limit;
-  const fatal = disabled && rule.fatal;
+  const { fatal, damage } = woundOutcome(def, zone, p.def.zoneDamage[zone], disabled, w.rules);
   const bothArms = zoneDisabled(def, 'armL') && zoneDisabled(def, 'armR');
   const drops = disabled && (rule.effect === 'dropWeapon' ? !w.rules.swordArmSwitch || bothArms : zone === 'armL' && bothArms);
   if (drops && !def.disarmed) { def.disarmed = true; events.push({ type: 'disarm', fighter: def.id, at }); }
@@ -133,5 +133,5 @@ function wound(p: Projectile, def: Fighter, zone: Zone, at: Vec3, fs: readonly F
   def.hitstop = Math.max(def.hitstop, stop);
   const thrower = fs[p.owner];
   if (thrower) thrower.hitstop = Math.max(thrower.hitstop, stop);
-  events.push({ type: 'hit', attacker: p.owner, defender: def.id, zone, clean: true, fatal, at, thrown: p.kind });
+  events.push({ type: 'hit', attacker: p.owner, defender: def.id, zone, clean: true, fatal, at, thrown: p.kind, damage });
 }

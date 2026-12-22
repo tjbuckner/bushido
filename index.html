@@ -77,6 +77,17 @@
       .card.right .pips { justify-content: flex-end; }
       .pip { width: 18px; height: 18px; border: 2px solid #4a4238; display: grid; place-items: center; font: 14px/1 'Yuji Boku', serif; color: #fbf7ee; }
       .pip.on { background: #d0101a; border-color: #000; transform: rotate(-8deg); }
+      /* HP-bar mode: a chunky pixel bar on the nameplate, and red damage numbers floating off hits. */
+      .hpbar { position: relative; width: 150px; height: 9px; margin-top: 4px; background: #1a1012; border: 2px solid #f4efe4; box-shadow: 2px 2px 0 #000; }
+      .card.right .hpbar { margin-left: auto; }
+      .card.right .hpbar i { right: 0; left: auto; }
+      .hpbar i { position: absolute; left: 0; top: 0; bottom: 0; background: #d0101a; transition: width .25s steps(5); }
+      .hpbar b { position: absolute; top: -15px; right: 0; font: 11px 'DotGothic16', monospace; color: #f4efe4; text-shadow: 1px 1px 0 #000; }
+      .card.right .hpbar b { right: auto; left: 0; }
+      .dmg-pop { position: fixed; left: 0; top: 0; z-index: 6; pointer-events: none; font: bold 26px 'DotGothic16', monospace; color: #ff2a2a;
+        text-shadow: 2px 2px 0 #000, -1px -1px 0 #000; animation: dmgpop .95s steps(12) forwards; }
+      .dmg-pop.big { font-size: 34px; color: #ffe14a; }
+      @keyframes dmgpop { 0% { opacity: 1; translate: -50% -50%; scale: 1.5; } 20% { scale: 1; } 100% { opacity: 0; translate: -50% -230%; } }
       .status { color: #d0101a; font: 13px 'Dela Gothic One', sans-serif; letter-spacing: 0.1em; margin-top: 3px; }
       .doll { width: 26px; height: 39px; }
       .banner { position: absolute; left: 0; right: 0; top: 30%; text-align: center; transition: opacity 120ms; }

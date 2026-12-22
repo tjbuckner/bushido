@@ -157,6 +157,7 @@ export class Hud {
           ${jp ? `<div class="jpname">${jp}</div>` : ''}
           <div class="enname pxfont">${s.look.name.replace(/^The /, '').toUpperCase()}${s.costume > 0 ? ' <i>ALT</i>' : ''}</div>
           <div class="pips">${pips}</div>
+          ${m.world.rules.hpMode ? `<div class="hpbar"><i style="width:${Math.max(0, f.hp)}%"></i><b>${Math.max(0, Math.ceil(f.hp))}</b></div>` : ''}
           ${f.disarmed ? '<div class="status pxfont">DISARMED</div>' : ''}
         </div>
         ${doll(f)}`;

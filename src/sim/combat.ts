@@ -1,7 +1,7 @@
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
 import { isCharged, legsOut, zoneDisabled } from './fighter';
-import { BLOCKED_FRAMES, CATCH, CHARGE, EVADE_FREEZE, HITSTOP, KICK, KNOCK, PERFECT_DODGE_FRAMES, SHOVE } from './rules';
+import { BLOCKED_FRAMES, CATCH, CHARGE, EVADE_FREEZE, HITSTOP, HP, KICK, KNOCK, PERFECT_DODGE_FRAMES, SHOVE } from './rules';
 import type { Ruleset } from './rules';
 import type { Capsule, Seg, Vec3, Zone } from './types';
 import { v3 } from './types';
@@ -116,7 +116,7 @@ function sweepAt(sw: Sweep, k: number, n: number): Seg {
 
 /** Things that happened this tick, for the renderer (sparks, blood, sound) and the game rules. */
 export type SimEvent =
-  | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3; blunt?: boolean; thrown?: 'side' | 'main' }
+  | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3; blunt?: boolean; thrown?: 'side' | 'main'; damage?: number }   // damage: HP lost (HP mode)
   | { type: 'clash'; a: number; b: number; perfect: boolean; by?: number; at: Vec3; block?: boolean; charged?: number }  // block: a = attacker, b = guard; charged: a full charge won it
   | { type: 'evade'; attacker: number; defender: number; at: Vec3 }                       // a perfect dodge
   | { type: 'catch'; catcher: number; attacker: number; critical: boolean; at: Vec3 }     // a caught cut
@@ -178,7 +178,7 @@ function applyHit(h: Hit, events: SimEvent[], rules: Ruleset): void {
   // Without crippling leg wounds (BB2), a leg can be hurt but never put out of action.
   if (!(rules.legWounds ?? true) && rule.effect === 'slow') def.wounds[zone] = Math.min(def.wounds[zone], rule.limit - 1);
   const disabled = def.wounds[zone] >= rule.limit;
-  const fatal = disabled && rule.fatal;
+  const { fatal, damage } = woundOutcome(def, zone, att.weapon.zoneDamage[zone] * (clean ? att.weapon.cleanMultiplier : 1), disabled, rules);
   // The sword arm drops the sword, unless (swordArmSwitch) the other hand can take it; losing the
   // hand that holds it last always disarms.
   const bothArms = zoneDisabled(def, 'armL') && zoneDisabled(def, 'armR');
@@ -189,7 +189,18 @@ function applyHit(h: Hit, events: SimEvent[], rules: Ruleset): void {
   const stop = fatal ? HITSTOP.kill : HITSTOP.hit;
   att.hitstop = Math.max(att.hitstop, stop);
   def.hitstop = Math.max(def.hitstop, stop);
-  events.push({ type: 'hit', attacker: att.id, defender: def.id, zone, clean, fatal, at: h.at });
+  events.push({ type: 'hit', attacker: att.id, defender: def.id, zone, clean, fatal, at: h.at, damage });
+}
+
+/**
+ * Does this wound kill? Bushido Blade: a head or body wound past its limit does. HP mode
+ * (Ruleset.hpMode): the wound costs HP instead, and only HP reaching 0 kills.
+ */
+export function woundOutcome(def: Fighter, zone: Zone, severity: number, disabled: boolean, rules: Ruleset): { fatal: boolean; damage?: number } {
+  if (!rules.hpMode) return { fatal: disabled && HUMAN_BODY[zone].fatal };
+  const damage = Math.min(def.hp, HP.perWound[zone] * severity);
+  def.hp -= damage;
+  return { fatal: def.hp <= 0, damage };
 }
 
 /**
@@ -346,8 +357,17 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
     if (def.state.t !== 'catch' || att.state.t === 'dead') continue;     // the catcher was cut down this tick
     const critical = def.state.frame - CATCH.startup < CATCH.critical;
     events.push({ type: 'catch', catcher: def.id, attacker: att.id, critical, at: h.at });
-    if (critical) {
+    if (critical && rules.hpMode && att.hp > HP.riposte) {
+      // HP mode: the riposte is a heavy cut, not always the end.
+      att.hp -= HP.riposte;
+      att.state = { t: 'stagger', frame: 0, duration: CATCH.deflectStagger };
+      knock(att, def, KNOCK.deflect, rules);
+      att.hitstop = def.hitstop = HITSTOP.hit;
+      events.push({ type: 'hit', attacker: def.id, defender: att.id, zone: 'torso', clean: true, fatal: false, at: h.at, damage: HP.riposte });
+      def.state = { t: 'idle' };
+    } else if (critical) {
       // Lethal riposte: the catcher turns the blade and cuts back.
+      if (rules.hpMode) att.hp = 0;
       att.wounds.torso = Math.max(att.wounds.torso, HUMAN_BODY.torso.limit);
       att.state = { t: 'dead' };
       att.hitstop = def.hitstop = HITSTOP.kill;

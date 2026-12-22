@@ -959,6 +959,19 @@ function updateFlyers(dt: number): void {
 }
 function clearFlyers(): void { for (const f of flyers) f.node.dispose(); flyers = []; }
 
+/** HP mode: a red number pops off the hit and floats up (MMO style); clean cuts in gold, bigger. */
+function damagePop(at: { x: number; y: number; z: number }, dmg: number, clean: boolean): void {
+  const cv = engine.getRenderingCanvas()!;
+  const s = Vector3.Project(new Vector3(at.x, at.y + 0.15, at.z), Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(cv.clientWidth, cv.clientHeight));
+  if (!Number.isFinite(s.x)) return;
+  const el = document.createElement('div');
+  el.className = clean ? 'dmg-pop big' : 'dmg-pop';
+  el.textContent = String(Math.round(dmg));
+  el.style.left = `${(s.x + (Math.random() - 0.5) * 24).toFixed(0)}px`; el.style.top = `${s.y.toFixed(0)}px`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1000);
+}
+
 /** Hazard telegraphs: a 風 sign with the wind's direction, and the first creak / gust sound. */
 const gustSign = document.createElement('div');
 gustSign.className = 'gust-sign';
@@ -1067,6 +1080,7 @@ function afterTick(m: Match): void {
         v.bounce = { t: 0, role, contact: { x: 0, y: e.at.y - f.pos.y, z: (e.at.x - f.pos.x) * f.facing } };
       }
     }
+    if (e.type === 'hit' && e.damage) damagePop(e.at, e.damage, e.clean);
     if (e.type === 'hit' && !e.fatal) {
       // The part that was hit jerks away from the blow (punches too).
       const vd = views[e.defender], att = w.fighters[e.attacker]!, def = w.fighters[e.defender]!;
@@ -1895,6 +1909,7 @@ applyMono();
   const qs = STAGES.find((s) => s.id === q.get('stage'));
   if (qs) settings.stage = qs.id;
   if (q.get('hazards')) settings.rules.hazards = q.get('hazards') === '1';   // dev: &hazards=1|0
+  if (q.get('hp')) settings.rules.hpMode = q.get('hp') === '1';            // dev: &hp=1 HP-bar mode
   if (q.get('ps1') === '0') S.togglePs1(false);
   const replay = q.get('replay') === 'last' ? localStorage.getItem(REPLAY_KEY) : null;
   if (replay) playReplay(JSON.parse(replay) as ReplayData);

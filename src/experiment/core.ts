@@ -25,6 +25,7 @@ export const VARIANTS: Record<string, Ruleset> = {
   'no throws':                     { ...DEFAULT_RULES, throws: false },
   'no stance flick':               { ...DEFAULT_RULES, stanceFlick: false },
   'no dive kick or slide':         { ...DEFAULT_RULES, diveKick: false, slide: false },
+  'HP-bar mode':                   { ...DEFAULT_RULES, hpMode: true },
 };
 export const MATCHUPS: [number, number][] = [[5, 5], [8, 8], [9, 5], [7, 3]];
 

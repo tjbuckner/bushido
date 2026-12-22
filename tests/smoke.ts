@@ -7,6 +7,7 @@ import { NO_INTENT } from '../src/sim/types';
 import type { Intent, MoveDef } from '../src/sim/types';
 import { DEFAULT_RULES, DODGE_FRAMES } from '../src/sim/rules';
 import { bodyParts } from '../src/sim/combat';
+import { hashWorld } from '../src/sim/snapshot';
 import { STAGE_HAZARDS } from '../src/sim/data/stages';
 import { fallerAt, gustAt } from '../src/sim/hazards';
 
@@ -206,6 +207,31 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
     check('flick: same from the other side', b.flicks === 1 && b.w.fighters[0]!.disarmed && b.w.drops[0]!.x < b.w.fighters[0]!.pos.x);
     check('flick: both at once cancel; uncrossed stances or the rule off do nothing',
       flick([0, 1]).flicks === 0 && flick([0], ['high', 'mid']).flicks === 0 && flick([0], ['mid', 'mid'], false).flicks === 0);
+  }
+
+  // HP-bar mode (Ruleset.hpMode): a kill takes HP to 0, not one head/body wound.
+  {
+    const killers = KATANA.moves.filter((mv) => mv.stance === 'high' || mv.stance === 'mid');
+    const swingAt = (rules: typeof DEFAULT_RULES, swings: number) => {
+      for (const mv of killers) for (let d = 0.8; d <= 1.6; d += 0.1) {
+        const w = createDuel(KATANA, KATANA, 3, rules);
+        w.fighters[0]!.pos.x = 0; w.fighters[1]!.pos.x = d; w.fighters[0]!.stance = mv.stance;
+        let hits = 0, dmg = 0;
+        for (let t = 0; t < 90 * swings; t++) {
+          stepWorld(w, [t % 90 === 0 ? press(mv) : NO_INTENT, NO_INTENT]);
+          for (const e of w.events) if (e.type === 'hit') { hits++; dmg += e.damage ?? 0; }
+          w.fighters[1]!.pos.x = d; w.fighters[0]!.pos.x = 0;
+        }
+        const torsoOrHead = w.fighters[1]!.wounds.head + w.fighters[1]!.wounds.torso >= 2;
+        if (hits === swings && torsoOrHead) return { w, hits, dmg };
+      }
+      return null;
+    };
+    const bb = swingAt(DEFAULT_RULES, 1), hp1 = swingAt({ ...DEFAULT_RULES, hpMode: true }, 1);
+    check('HP mode: off, a clean head/body cut kills', !!bb && bb.w.fighters[1]!.state.t === 'dead');
+    check('HP mode: on, the same cut costs HP and they live', !!hp1 && hp1.w.fighters[1]!.state.t !== 'dead' && hp1.dmg > 0 && hp1.w.fighters[1]!.hp === 100 - hp1.dmg);
+    const w = createDuel(KATANA, KATANA, 3, { ...DEFAULT_RULES, hpMode: true });
+    check('HP mode: hit points are hashed (online desync check)', (() => { const a = hashWorld(w); w.fighters[0]!.hp = 50; return hashWorld(w) !== a; })());
   }
 
   // Dive kick and slide (Ruleset.diveKick / slide).
