@@ -41,9 +41,9 @@ export function hashWorld(w: World): number {
   mix(w.tug?.runner ?? -2);
   mix(w.drops.length); for (const d of w.drops) { mix(d.x); mix(d.owner); }
   for (const f of w.fighters) {
-    mix(f.pos.x); mix(f.pos.y); mix(f.pos.z); mix(f.vy); mix(f.facing); mix(f.hitstop); mix(f.push); mix(f.sprint ? 1 : 0); mix(f.lastFwd); mix(f.stanceT); mix(f.stanceDur); mix(['low', 'mid', 'high'].indexOf(f.stanceFrom));
-    mix(['idle', 'attack', 'dodge', 'stagger', 'dead', 'catch', 'shove', 'pickup'].indexOf(f.state.t)); mix(f.weapon.lethal === false ? 1 : 0);
-    if (f.state.t === 'attack' || f.state.t === 'dodge' || f.state.t === 'stagger' || f.state.t === 'catch' || f.state.t === 'shove' || f.state.t === 'pickup') mix(f.state.frame);
+    mix(f.pos.x); mix(f.pos.y); mix(f.pos.z); mix(f.vy); mix(f.facing); mix(f.hitstop); mix(f.push); mix(f.sprint ? 1 : 0); mix(f.lastFwd); mix(f.lastBack); mix(f.stanceT); mix(f.stanceDur); mix(['low', 'mid', 'high'].indexOf(f.stanceFrom));
+    mix(['idle', 'attack', 'dodge', 'stagger', 'dead', 'catch', 'shove', 'pickup', 'backstep'].indexOf(f.state.t)); mix(f.weapon.lethal === false ? 1 : 0);
+    if (f.state.t === 'attack' || f.state.t === 'dodge' || f.state.t === 'stagger' || f.state.t === 'catch' || f.state.t === 'shove' || f.state.t === 'pickup' || f.state.t === 'backstep') mix(f.state.frame);
     if (f.state.t === 'dodge' && f.state.evaded) mix(7);
     mix(['low', 'mid', 'high'].indexOf(f.stance)); mix(f.crouching ? 1 : 0); mix(f.disarmed ? 1 : 0);
     for (const v of Object.values(f.wounds)) mix(v);

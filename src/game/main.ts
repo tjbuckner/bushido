@@ -1129,7 +1129,7 @@ engine.runRenderLoop(() => {
 // ------------------------------------------------------------------------------------------
 // Menus: the screens get the game through this context (see menus.ts for the flow).
 
-const CONTROLS = `Keyboard P1  A/D move (double-tap forward: sprint) · W/S stance (S at low = crouch)
+const CONTROLS = `Keyboard P1  A/D move (double-tap forward: sprint · double-tap back: back-step) · W/S stance (S at low = crouch)
              IJKL = the pad's buttons:  I vertical cut (△) · J horizontal cut (□) · L sidestep (○) · K jump (✕)
              Space catch (L1) · Space + forward: shove
 Keyboard P2  ←/→ move · ↑/↓ stance · , horizontal cut · ; vertical cut · . sidestep · / jump · RShift catch

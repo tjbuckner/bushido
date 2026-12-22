@@ -16,7 +16,7 @@ import { createScene } from '../render/setup';
 import { jointsOf } from '../sim/combat';
 import { KATANA } from '../sim/data/katana';
 import { createFighter, type Fighter } from '../sim/fighter';
-import { CATCH, DEFAULT_RULES, DODGE_DEPTH, DODGE_FRAMES, PICKUP, SHOVE } from '../sim/rules';
+import { CATCH, DEFAULT_RULES, DODGE_DEPTH, DODGE_FRAMES, PICKUP, SHOVE, BACKSTEP } from '../sim/rules';
 import { poseOf, solvePose, type Joints } from '../sim/skeleton';
 import type { Stance } from '../sim/types';
 
@@ -26,7 +26,7 @@ const speed = Number(q.get('speed') ?? 1);
 if (q.get('ps1') === '0') PS1.enabled = false;
 
 /** One looping clip: `len` frames at 60 fps (plus a short idle hold), posed per frame. */
-interface Clip { name: string; sub: string; len: number; pose: (f: Fighter, frame: number) => { j: Joints; y?: number; z?: number } }
+interface Clip { name: string; sub: string; len: number; pose: (f: Fighter, frame: number) => { j: Joints; x?: number; y?: number; z?: number } }
 
 const HOLD = 24;                                   // idle frames between loops, so the start reads
 const sim = (f: Fighter) => ({ j: jointsOf(f) });
@@ -47,7 +47,12 @@ for (const m of KATANA.moves) {
 }
 const dodgeEnd = DODGE_FRAMES + DEFAULT_RULES.dodgeRecovery;
 const dodgeZ = (fr: number) => DODGE_DEPTH * Math.max(0, Math.sin(Math.PI * Math.min(1, fr / DODGE_FRAMES)));
+const bsEnd = BACKSTEP.move + BACKSTEP.recovery;
+// Distance hopped back by frame fr (the sim's per-frame steps, summed).
+const bsX = (fr: number) => { let d = 0; for (let k = 0; k < Math.min(fr, BACKSTEP.move); k++) d += BACKSTEP.dist * (BACKSTEP.move - k) * 2 / (BACKSTEP.move * (BACKSTEP.move + 1)); return d; };
 clips.push(
+  { name: 'back-step', sub: `double-tap back · ${BACKSTEP.move}f + ${BACKSTEP.recovery}f recovery · ${BACKSTEP.dist} m`, len: bsEnd + HOLD,
+    pose: (f, fr) => { const a = after(f, fr, bsEnd, 'mid'); if (a) return { ...a, x: bsX(BACKSTEP.move) }; f.stance = 'mid'; f.state = { t: 'backstep', frame: fr }; return { ...sim(f), x: bsX(fr) }; } },
   { name: 'dodge (sidestep)', sub: `${DODGE_FRAMES}f + ${DEFAULT_RULES.dodgeRecovery}f recovery`, len: dodgeEnd + HOLD,
     pose: (f, fr) => after(f, fr, dodgeEnd, 'mid') ?? (f.state = { t: 'dodge', frame: fr }, { ...sim(f), z: dodgeZ(fr) }) },
   { name: 'perfect dodge', sub: 'evaded: no recovery (attacker freezes in game)', len: DODGE_FRAMES + HOLD,
@@ -172,10 +177,10 @@ engine.runRenderLoop(() => {
   step = 0;
   for (const c of cells) {
     c.frame = (c.frame + adv) % c.clip.len;
-    const { j, y = 0, z = 0 } = c.clip.pose(c.f, c.frame);
+    const { j, x = 0, y = 0, z = 0 } = c.clip.pose(c.f, c.frame);
     c.p.setJoints(j);
     const base = c.cam.target;
-    c.p.root.position.set(base.x, y, base.z + z);
+    c.p.root.position.set(base.x - x, y, base.z + z);   // x: distance moved backwards
   }
   scene.render();
 });

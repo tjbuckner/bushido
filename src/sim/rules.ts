@@ -91,6 +91,9 @@ export const PICKUP = { reach: 0.5, grab: 14, total: 26 } as const;
 
 /** Double-tap forward to sprint (even when close); it lasts while forward is held and you stay idle. */
 export const SPRINT = { window: 14, speedMul: 0.85 } as const;   // speedMul x the weapon's runSpeed
+/** Back-step: double-tap back while engaged. A quick hop `dist` m away over `move` frames (fastest
+ *  at the start), then `recovery` frames before you can act. Gets you out of range of a lunge. */
+export const BACKSTEP = { dist: 1.0, move: 12, recovery: 8 } as const;
 
 export const CATCH = { startup: 2, active: 8, recovery: 20, critical: 3, deflectStagger: 30 } as const;
 export const SHOVE = { startup: 7, active: 3, recovery: 22, reach: 0.95, push: 0.7, knockdown: 36 } as const;

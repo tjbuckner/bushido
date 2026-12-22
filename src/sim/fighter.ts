@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import {
-  CATCH, KNOCK, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
+  BACKSTEP, CATCH, KNOCK, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
 import type { Ruleset } from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, Vec3, WeaponDef, Zone } from './types';
@@ -18,6 +18,7 @@ export type FState =
   | { t: 'catch'; frame: number; stance: Stance }    // a hold, live at that stance's height
   | { t: 'shove'; frame: number }
   | { t: 'pickup'; frame: number }                  // bending to grab a dropped weapon
+  | { t: 'backstep'; frame: number }                // double-tap back: a quick hop away
   | { t: 'dead' };
 
 type Action = 'normal' | 'reverse' | 'jump' | 'dodge' | 'catch' | 'shove';
@@ -42,6 +43,7 @@ export interface Fighter {
   push: number;                        // knockback still to slide, metres along world x (see KNOCK)
   sprint: boolean;                     // double-tapped forward: running (see SPRINT)
   lastFwd: number;                     // tick of the last forward press, for the double tap
+  lastBack: number;                    // tick of the last back press (back-step double tap)
   buffer: { action: Action; ttl: number } | null;
   prev: Intent;                        // last tick's intent, for edge detection
   lastBlade: Seg | null;               // live blade at the end of last tick, for swept hit tests
@@ -53,7 +55,7 @@ export function createFighter(id: number, team: number, weapon: WeaponDef, x: nu
   for (const zone of ZONES) wounds[zone] = 0;
   return {
     id, team, weapon, sword: weapon, pos: v3(x, 0, 0), vy: 0, facing, stance: 'mid', stanceFrom: 'mid', stanceDur: 0, stanceT: 0, crouching: false,
-    state: { t: 'idle' }, wounds, disarmed: false, hitstop: 0, push: 0, sprint: false, lastFwd: -999, buffer: null,
+    state: { t: 'idle' }, wounds, disarmed: false, hitstop: 0, push: 0, sprint: false, lastFwd: -999, lastBack: -999, buffer: null,
     prev: NO_INTENT, lastBlade: null, lastClashBlade: null,
   };
 }
@@ -171,6 +173,12 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
       const fwd = mx * f.facing > 0.5, wasFwd = prev.moveX * f.facing > 0.5;
       if (fwd && !wasFwd) { if (tick - f.lastFwd <= SPRINT.window) f.sprint = true; f.lastFwd = tick; }
       if (!fwd) f.sprint = false;
+      // Back-step: double-tap back while facing an opponent in range.
+      const back = engaged && mx * f.facing < -0.5, wasBack = prev.moveX * f.facing < -0.5;
+      if (back && !wasBack) {
+        if (tick - f.lastBack <= SPRINT.window && f.stanceT === 0) { f.state = { t: 'backstep', frame: 0 }; f.lastBack = -999; break; }
+        f.lastBack = tick;
+      }
       const speed = f.sprint ? Math.max(moveSpeed(f, engaged), f.weapon.runSpeed * SPRINT.speedMul) : moveSpeed(f, engaged);
       f.pos.x += mx * speed / TICK_RATE;
 
@@ -192,6 +200,13 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
       f.pos.z = u < 1 ? DODGE_DEPTH * 4 * u * (1 - u) : 0;   // parabola out and back: no trig in the sim
       // Back on the line, then a short recovery (skipped after a perfect dodge).
       if (s.frame >= DODGE_FRAMES + (s.evaded ? 0 : rules?.dodgeRecovery ?? 0)) { f.pos.z = 0; f.state = { t: 'idle' }; }
+      break;
+    }
+    case 'backstep': {
+      // Fastest at the start, easing out: frame k moves (move - k) / (1 + 2 + ... + move) of the distance.
+      if (s.frame < BACKSTEP.move) f.pos.x -= f.facing * BACKSTEP.dist * (BACKSTEP.move - s.frame) * 2 / (BACKSTEP.move * (BACKSTEP.move + 1));
+      s.frame += 1;
+      if (s.frame >= BACKSTEP.move + BACKSTEP.recovery) f.state = { t: 'idle' };
       break;
     }
     case 'catch':

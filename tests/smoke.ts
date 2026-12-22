@@ -162,6 +162,22 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
     check('double-tap forward sprints', run > walk * 1.4);
   }
 
+  // Back-step: double-tap back while engaged hops away faster than walking back.
+  {
+    const dist = (taps: boolean) => {
+      const w = createDuel(KATANA, KATANA, 2);
+      const f = w.fighters[0]!, x0 = f.pos.x;
+      for (let t = 0; t < 20; t++) {
+        const back = taps ? !(t === 2 || t === 3) : true;
+        stepWorld(w, [{ ...NO_INTENT, moveX: back ? -1 : 0 }, NO_INTENT]);
+      }
+      return { d: x0 - f.pos.x, st: f.state.t };
+    };
+    const walk = dist(false), hop = dist(true);
+    console.log(`back-step: 20 ticks walking back ${walk.d.toFixed(2)} m, double-tap ${hop.d.toFixed(2)} m`);
+    check('double-tap back back-steps (faster than walking back)', hop.d > walk.d * 1.35 && walk.st === 'idle');
+  }
+
   // Catch / shove triangle (cut > shove > catch > cut).
   {
     const cut = KATANA.moves.find((m) => m.stance === 'mid' && m.kind === 'normal')!;

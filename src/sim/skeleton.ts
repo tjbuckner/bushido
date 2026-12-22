@@ -1,5 +1,5 @@
 import type { Fighter } from './fighter';
-import { CATCH, PICKUP, SHOVE } from './rules';
+import { BACKSTEP, CATCH, PICKUP, SHOVE } from './rules';
 import { grounded } from './fighter';
 import type { Capsule, Stance, Vec3, WeaponDef, Zone } from './types';
 import { v3 } from './types';
@@ -152,6 +152,11 @@ export function poseOf(f: Fighter): Pose {
       handL: lerp(v3(-0.2, 1.1, 0.25), v3(-0.02, 1.3, 0.5 + 0.08 * push), u),
       lean: base.lean + 0.12 * u * push,
       footR: add(base.footR, v3(0, 0, 0.14 * u)), hips: add(base.hips, v3(0, -0.03 * u, 0.06 * u)) };
+  } else if (s.t === 'backstep') {
+    // A low hop back: weight on the back foot, lead foot pulled in, guard held, body leaning away.
+    const t = Math.min(1, s.frame / BACKSTEP.move), d = s.frame < BACKSTEP.move ? hump(t, 0.3, 0.5) : 1 - ease((s.frame - BACKSTEP.move) / BACKSTEP.recovery);
+    p = { ...base, lean: base.lean - 0.1 * d, hips: add(base.hips, v3(0, 0.04 * hump(t, 0.35, 0.4) - 0.04 * d, -0.06 * d)),
+      footR: add(base.footR, v3(0, 0.06 * hump(t, 0.3, 0.3), -0.18 * d)), handR: add(base.handR, v3(0, 0.02 * d, -0.06 * d)) };
   } else if (s.t === 'pickup') {
     // Bend down, reach to the floor in front, come back up.
     const t = s.frame / PICKUP.total, d = t < 0.5 ? ease(t / 0.5) : 1 - ease((t - 0.5) / 0.5);
