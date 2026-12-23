@@ -33,6 +33,7 @@ export interface BotTuning {
   moveScale: number;     // how hard it pushes the stick
   charge: number;        // chance an attack is held to a full charge (Ruleset.chargedCuts)
   roll: number;          // chance a close sidestep is a roll past instead (Ruleset.rollPast)
+  mash: number;          // presses per second in a blade lock (Ruleset.bladeLock)
 }
 /** Experiments: force every bot's charge chance, or one per fighter slot (-1 / missing = the level's). */
 export const BOT_CHARGE = { override: -1, bySlot: [] as number[] };
@@ -41,11 +42,11 @@ export const BOT_ROLL = { override: -1 };
 
 const L1: BotTuning = {
   reaction: 40, thinkEvery: 40, aggression: 0.08, read: 0.05, parry: 0.1, punish: 0.05,
-  spacingError: 0.7, mistake: 0.35, moveScale: 0.4, charge: 0, roll: 0,
+  spacingError: 0.7, mistake: 0.35, moveScale: 0.4, charge: 0, roll: 0, mash: 4.5,
 };
 const L9: BotTuning = {
   reaction: 5, thinkEvery: 5, aggression: 0.35, read: 0.95, parry: 0.85, punish: 0.95,
-  spacingError: 0.06, mistake: 0.02, moveScale: 1, charge: 0.1, roll: 0.3,
+  spacingError: 0.06, mistake: 0.02, moveScale: 1, charge: 0.1, roll: 0.3, mash: 8.5,
 };
 
 export function tuningFor(level: number): BotTuning {
@@ -167,6 +168,7 @@ export function bestResponse(rules: Ruleset, mine: WeaponDef, stance: Stance, th
 export class Bot {
   readonly tuning: BotTuning;
   private rng: () => number;
+  private mashT = 0;
   private history: Seen[][] = [];
   private last: Intent = NO_INTENT;
   private nextThink = 0;
@@ -205,6 +207,13 @@ export class Bot {
     const seen = this.history[Math.max(0, this.history.length - 1 - T.reaction)]!;
     const target = this.pickTarget(me, seen);
     const out: Intent = { ...NO_INTENT };
+    // Blade lock: mash attack at the level's rate (a little uneven), releasing between presses.
+    if (me.state.t === 'lock') {
+      this.mashT += (T.mash / 60) * (0.7 + 0.6 * this.rng());
+      if (this.mashT >= 1 && !this.last.attackNormal) { out.attackNormal = true; this.mashT -= 1; }
+      this.last = out; return out;
+    }
+    this.mashT = 0;
     // Tug of war: with right of way, run for our end whenever nobody stands in the way.
     const goal = w.tug && w.tug.runner === me.team ? (me.team === 0 ? 1 : -1) : 0;
     if (goal && me.state.t === 'idle' && (!target || (target.x - me.pos.x) * goal < -0.3)) {

@@ -119,8 +119,11 @@ export interface Ruleset {
   /** Bare hands can catch a blade (shiraha-dori): a catch at the cut's height while unarmed takes the
    *  attacker's sword; they're left empty-handed and staggered. */
   barehandCatch?: boolean;
+  /** Blade lock (tsubazeriai): two swings that meet at nearly the same moment lock; both mash attack,
+   *  the pair slides toward whoever is losing, and the loser is shoved back wide open (LOCK). */
+  bladeLock?: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false, stickyFacing: true, rollPast: true, barehandCatch: true };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false, stickyFacing: true, rollPast: true, barehandCatch: true, bladeLock: true };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short
@@ -151,6 +154,14 @@ export const STICKY = { margin: 0.8, keep: 4.0 } as const;
 export const TURN = { lock: 10 } as const;
 /** Roll past (Ruleset.rollPast): `dist` m along your facing over the sidestep (fastest in the middle). */
 export const ROLL = { dist: 2.4 } as const;
+/**
+ * Blade lock. window: swings that started at most this many ticks apart lock (instead of the later one
+ * staggering). win: net presses that break it. max: ticks before it breaks anyway (whoever is ahead wins;
+ * a dead tie = both recoil). drift: metres per tick the pair slides toward the loser at a full lead.
+ * dist: gap between the two while locked. open: the loser's stagger after the break (long enough to be
+ * cut down); knock: how far the loser is shoved.
+ */
+export const LOCK = { window: 4, win: 8, max: 300, drift: 0.012, dist: 1.0, open: 62, knock: 0.35 } as const;
 
 /** Thrown blades leave the hand at the thrower's stance height: head, chest, belt (throws.ts). */
 export const THROW_HEIGHT = { high: 1.6, mid: 1.25, low: 0.9 } as const;   // low = the belt: at the knees it would pass between the legs

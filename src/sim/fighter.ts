@@ -22,6 +22,7 @@ export type FState =
   | { t: 'throw'; frame: number; kind: 'side' | 'main'; stance: Stance }   // Catch + Back (throws.ts releases it)
   | { t: 'kick'; frame: number; hit?: boolean; land?: number }   // dive kick; land: frames since touching down
   | { t: 'slide'; frame: number }                   // sprint + Down: under high cuts, ends crouched
+  | { t: 'lock'; frame: number; with: number; bal: number }   // blade lock with fighter `with`; bal = my net presses (+ = winning)
   | { t: 'dead' };
 
 type Action = 'normal' | 'reverse' | 'jump' | 'dodge' | 'catch' | 'shove' | 'throw' | 'kick' | 'roll' | 'turn';
@@ -310,6 +311,10 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
       if (s.frame >= SLIDE.move + SLIDE.recovery) { f.state = { t: 'idle' }; f.stance = 'low'; f.crouching = true; }
       break;
     }
+    case 'lock':
+      s.frame += 1;
+      f.buffer = null;                                  // mashing must not queue a cut for afterwards
+      break;
     case 'stagger': {
       s.frame += 1;
       if (s.frame >= s.duration) f.state = { t: 'idle' };

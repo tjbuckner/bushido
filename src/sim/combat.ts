@@ -2,7 +2,7 @@ import { FISTS } from './data/fists';
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
 import { isCharged, legsOut, zoneDisabled } from './fighter';
-import { BLOCKED_FRAMES, CATCH, CHARGE, EVADE_FREEZE, HITSTOP, HP, KICK, KNOCK, PERFECT_DODGE_FRAMES, SHOVE } from './rules';
+import { BLOCKED_FRAMES, CATCH, CHARGE, EVADE_FREEZE, HITSTOP, HP, KICK, KNOCK, LOCK, PERFECT_DODGE_FRAMES, SHOVE } from './rules';
 import type { Ruleset } from './rules';
 import type { Capsule, Seg, Vec3, Zone } from './types';
 import { v3 } from './types';
@@ -118,6 +118,8 @@ function sweepAt(sw: Sweep, k: number, n: number): Seg {
 /** Things that happened this tick, for the renderer (sparks, blood, sound) and the game rules. */
 export type SimEvent =
   | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3; blunt?: boolean; thrown?: 'side' | 'main'; damage?: number }   // damage: HP lost (HP mode)
+  | { type: 'lock'; a: number; b: number; at: Vec3 }                                      // blade lock starts (world.ts steps it)
+  | { type: 'lockbreak'; winner: number; loser: number; tie: boolean }                    // tie: both recoil
   | { type: 'clash'; a: number; b: number; perfect: boolean; by?: number; at: Vec3; block?: boolean; charged?: number }  // block: a = attacker, b = guard; charged: a full charge won it
   | { type: 'evade'; attacker: number; defender: number; at: Vec3 }                       // a perfect dodge
   | { type: 'catch'; catcher: number; attacker: number; critical: boolean; at: Vec3; bare?: boolean }     // a caught cut (bare: caught in bare hands, the sword changes hands)
@@ -219,6 +221,44 @@ function knock(f: Fighter, from: Fighter, m: number, rules: Ruleset): void {
   f.push += away * m;
 }
 
+/**
+ * Blade locks, one tick (after everyone stepped). `mash[i]`: fighter i pressed an attack button this
+ * tick. Each pair's balance moves by the difference in presses (the same number, opposite signs, for
+ * both: no index bias); they're held at LOCK.dist apart, slide toward the one losing, and break at
+ * LOCK.win net presses or after LOCK.max ticks: the loser is shoved back, open; a dead tie, both recoil.
+ */
+export function stepLocks(fs: Fighter[], mash: readonly boolean[], events: SimEvent[], rules: Ruleset): void {
+  for (let i = 0; i < fs.length; i++) {
+    const a = fs[i]!, sa = a.state;
+    if (sa.t !== 'lock') continue;
+    const j = fs.findIndex((x) => x.id === sa.with), b = fs[j];
+    const sb = b?.state;
+    if (!b || !sb || sb.t !== 'lock' || sb.with !== a.id) { a.state = { t: 'stagger', frame: 0, duration: a.weapon.recoilFrames }; continue; }
+    if (j < i) continue;                                     // each pair once; the maths below is symmetric
+    const d = (mash[i] ? 1 : 0) - (mash[j] ? 1 : 0);
+    sa.bal += d; sb.bal -= d;
+    // Held blade to blade, sliding toward the loser.
+    const dir = b.pos.x > a.pos.x ? 1 : b.pos.x < a.pos.x ? -1 : a.facing;
+    const lead = Math.max(-1, Math.min(1, sa.bal / LOCK.win));
+    const mid = (a.pos.x + b.pos.x) / 2 + dir * lead * LOCK.drift;
+    a.pos.x = mid - dir * LOCK.dist / 2; b.pos.x = mid + dir * LOCK.dist / 2;
+    if (Math.abs(sa.bal) < LOCK.win && sa.frame < LOCK.max) continue;
+    if (sa.bal === 0) {
+      a.state = { t: 'stagger', frame: 0, duration: a.weapon.recoilFrames };
+      b.state = { t: 'stagger', frame: 0, duration: b.weapon.recoilFrames };
+      knock(a, b, KNOCK.clash, rules); knock(b, a, KNOCK.clash, rules);
+      events.push({ type: 'lockbreak', winner: a.id, loser: b.id, tie: true });
+      continue;
+    }
+    const [win, lose] = sa.bal > 0 ? [a, b] : [b, a];
+    win.state = { t: 'stagger', frame: 0, duration: win.weapon.recoilFrames };
+    lose.state = { t: 'stagger', frame: 0, duration: LOCK.open };
+    if (rules.knockback) lose.push += (lose.pos.x > win.pos.x ? 1 : -1) * LOCK.knock;
+    win.hitstop = Math.max(win.hitstop, HITSTOP.clash); lose.hitstop = Math.max(lose.hitstop, HITSTOP.clash);
+    events.push({ type: 'lockbreak', winner: win.id, loser: lose.id, tie: false });
+  }
+}
+
 function resolveClash(a: Fighter, b: Fighter, at: Vec3, events: SimEvent[], rules: Ruleset): void {
   if (a.state.t !== 'attack' || b.state.t !== 'attack') return;
   const sa = a.state, sb = b.state;
@@ -241,6 +281,14 @@ function resolveClash(a: Fighter, b: Fighter, at: Vec3, events: SimEvent[], rule
       events.push({ type: 'clash', a: a.id, b: b.id, perfect: false, at, charged: ch.id });
       return;
     }
+  }
+  // Swings that met at nearly the same moment, neither earning it: the blades lock.
+  if (rules.bladeLock && !perfect && Math.abs(sa.startTick - sb.startTick) <= LOCK.window && a.weapon.lethal !== false && b.weapon.lethal !== false) {
+    a.state = { t: 'lock', frame: 0, with: b.id, bal: 0 };
+    b.state = { t: 'lock', frame: 0, with: a.id, bal: 0 };
+    a.hitstop = Math.max(a.hitstop, HITSTOP.clash); b.hitstop = Math.max(b.hitstop, HITSTOP.clash);
+    events.push({ type: 'lock', a: a.id, b: b.id, at });
+    return;
   }
   if (sa.startTick === sb.startTick) {
     a.state = { t: 'stagger', frame: 0, duration: a.weapon.recoilFrames };

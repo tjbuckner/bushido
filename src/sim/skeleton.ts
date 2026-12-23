@@ -1,5 +1,5 @@
 import type { Fighter } from './fighter';
-import { BACKSTEP, CATCH, KICK, PICKUP, SHOVE, SLIDE, THROW_HEIGHT } from './rules';
+import { BACKSTEP, CATCH, KICK, LOCK, PICKUP, SHOVE, SLIDE, THROW_HEIGHT } from './rules';
 import { gripsLeft, grounded, legsOut, throwDef, zoneDisabled } from './fighter';
 import type { Capsule, Stance, Vec3, WeaponDef, Zone } from './types';
 import { v3 } from './types';
@@ -206,6 +206,13 @@ export function poseOf(f: Fighter): Pose {
     p = { ...low, hips: lerp(low.hips, v3(0, 0.3, -0.1), d), lean: low.lean - 1.1 * d,
       footR: lerp(low.footR, v3(0.1, 0.08, 0.75), d), footL: lerp(low.footL, v3(-0.12, 0.08, 0.35), d),
       handR: lerp(low.handR, v3(0.3, 0.45, 0.15), d), dir: lerp(norm(low.dir), v3(0.1, 0.15, 1), d) };
+  } else if (s.t === 'lock') {
+    // Blade lock: guards pressed together at chest height, blades up and crossed, leaning into it
+    // (harder when winning), knees bent, a small strain shake.
+    const lead = Math.max(-1, Math.min(1, s.bal / LOCK.win)), sh = (s.frame % 6 < 3 ? 1 : -1) * 0.01;
+    p = { ...base, handR: v3(0.08, 1.24 + sh + 0.05 * lead, 0.42 + 0.06 * lead), dir: norm(v3(0.12, 0.8, 0.5 + 0.1 * lead)),
+      lean: base.lean + 0.14 + 0.1 * lead, hips: add(base.hips, v3(0, -0.07, 0.02 * lead)),
+      footL: add(base.footL, v3(0, 0, -0.14)), footR: add(base.footR, v3(0, 0, 0.04)) };
   } else if (s.t === 'stagger' && s.down) {
     // Knocked down: sit back hard, then get up over the last third.
     const t = s.frame / s.duration, d = t < 0.65 ? Math.min(1, t / 0.12) : 1 - ease((t - 0.65) / 0.35);

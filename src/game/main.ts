@@ -28,7 +28,7 @@ import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
 import { lockFeet, newFootLock, type FootLock } from '../render/footlock';
 import { applyFlinch, type Flinch } from '../render/flinch';
 import { applyBounce, type Bounce } from '../render/bounce';
-import { CHARGE, DODGE_FRAMES, PERFECT_DODGE_FRAMES, PICKUP } from '../sim/rules';
+import { CHARGE, DODGE_FRAMES, LOCK, PERFECT_DODGE_FRAMES, PICKUP } from '../sim/rules';
 import { Glint } from '../render/glint';
 import type { Vec3, Zone } from '../sim/types';
 import type { Joints } from '../sim/skeleton';
@@ -1265,6 +1265,34 @@ function deathsDone(m: Match): boolean {
 
 /** Kill cam: the killing blow's world point, and the callout pointing at it. */
 const killSub = new KillSubtitle(document.body);
+/** Blade lock meter: a tug bar (the marker slides toward whoever is losing) and the mash prompt. */
+const lockEl = document.createElement('div');
+lockEl.className = 'ui-float lockmeter';
+lockEl.innerHTML = `<div class="lm-title"><b>連打</b> MASH ATTACK</div><div class="lm-bar"><i></i></div>
+<style>
+  .lockmeter { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); z-index: 6; display: none; pointer-events: none; text-align: center; }
+  .lockmeter .lm-title { font: bold 20px 'Trebuchet MS', sans-serif; color: #fff8e4; letter-spacing: 3px; text-shadow: 2px 2px 0 #000;
+    animation: lm-pulse 0.25s infinite alternate; }
+  .lockmeter .lm-title b { color: #e8383f; font: 900 26px 'Yu Mincho', serif; margin-right: 8px; }
+  .lockmeter .lm-bar { width: 340px; height: 14px; margin-top: 6px; background: linear-gradient(90deg, #6a1a1a, #2a2a2a 50%, #6a1a1a); border: 2px solid #000; position: relative; }
+  .lockmeter .lm-bar i { position: absolute; top: -5px; width: 6px; height: 20px; margin-left: -3px; background: #fff8e4; border: 2px solid #000; left: 50%; }
+  @keyframes lm-pulse { from { transform: scale(1); } to { transform: scale(1.08); } }
+</style>`;
+document.body.appendChild(lockEl);
+const lockMark = lockEl.querySelector('i')!;
+let lockShown = false;
+/** Show the meter while two fighters are locked (marker: the left fighter's lead pushes it right). */
+function updateLockMeter(m: Match | null): void {
+  const fs = m?.world.fighters ?? [];
+  const a = fs.find((f) => f.state.t === 'lock');
+  const b = a && a.state.t === 'lock' ? fs[a.state.with] : undefined;
+  const on = !!a && !!b && mode !== 'demo' && !killReplay;
+  if (on !== lockShown) { lockShown = on; lockEl.style.display = on ? 'block' : 'none'; }
+  if (!on || a.state.t !== 'lock') return;
+  const left = a.pos.x <= b!.pos.x ? a : b!, ls = left.state;
+  const bal = ls.t === 'lock' ? ls.bal : 0;
+  lockMark.style.left = `${50 + 50 * Math.max(-1, Math.min(1, bal / LOCK.win))}%`;
+}
 /** The spoken kill call (voice.html tunes it; &voice=1 turns it on for this visit). */
 const voiceOn = new URLSearchParams(location.search).get('voice') === '1';
 /** A match bark (start, end, events, Kurosawa): only with the voice on, its barks ticked, sound up, and live play. */
@@ -1331,6 +1359,20 @@ function afterTick(m: Match): void {
   const before = lastStates.get(m);
   lastStates.set(m, w.fighters.map((f) => { const s = f.state; return s.t === 'attack' ? (s.frame < s.move.startup ? 'windup' : s.frame >= s.move.startup + s.move.active ? 'recovery' : 'active') : s.t; }));
   for (const e of w.events) {
+    // Blade lock: the bind and the break.
+    if (e.type === 'lock' || e.type === 'lockbreak') {
+      const fa = w.fighters[e.type === 'lock' ? e.a : e.winner]!, fb = w.fighters[e.type === 'lock' ? e.b : e.loser]!;
+      const at = e.type === 'lock' ? new Vector3(e.at.x, e.at.y, e.at.z) : new Vector3((fa.pos.x + fb.pos.x) / 2, 1.3, 0);
+      effects.sparks(at, e.type === 'lock' ? 26 : 36);
+      effects.clashStar(at, e.type === 'lock' ? 0.8 : 1.1);
+      play('clash', { volume: 1, rate: e.type === 'lock' ? 0.8 : 1.1 });
+      shake = Math.max(shake, e.type === 'lock' ? 0.1 : 0.16);
+      if (mode !== 'demo' && !killReplay) {
+        if (e.type === 'lock') { hud.callout(e.a, 'BLADE LOCK', '鍔迫り合い · mash attack!', '#c8902a', 1.4); hud.callout(e.b, 'BLADE LOCK', '鍔迫り合い · mash attack!', '#c8902a', 1.4); }
+        else if (!e.tie) hud.callout(e.winner, 'OVERPOWERED', 'they are wide open: finish it', '#b8202a', 1.4);
+      }
+      continue;
+    }
     if (mode !== 'demo' && m.structure !== 'iai') {
       // Side callouts for the big moments (on the side of the player who did it).
       if (!killReplay) {
@@ -2140,6 +2182,9 @@ engine.runRenderLoop(() => {
         midX = killShot.at.x; z = killShot.at.z - 2.5; y = Math.max(0.45, killShot.at.y - 0.4); lookY = Math.max(0.5, killShot.at.y - 0.1);
       } else { midX = killShot.at.x; z = killShot.at.z - 2.3; y = killShot.at.y + 0.1; lookY = killShot.at.y; }
     } else if (m.phase === 'outcome' && victim && m.timeScale < 1) { midX = victim.pos.x; z = -2.9; y = 1.15; }
+    // Blade lock: push in close on the bind.
+    const locked = fs.find((f) => f.state.t === 'lock');
+    if (locked && locked.state.t === 'lock') { const o = fs[locked.state.with]; if (o) { midX = (locked.pos.x + o.pos.x) / 2; offX = 0; z = -2.3; y = 1.35; lookY = 1.25; } }
     if (iaiShot) { midX = 0; offX = 0; z = -4.9; y = 0.42; lookY = 1.3; }
     camLookY += (lookY - camLookY) * (1 - Math.exp(-dt * 5));
     const k = 1 - Math.exp(-dt * 5);
@@ -2202,6 +2247,7 @@ engine.runRenderLoop(() => {
     }
   } else if (!m || m.phase === 'intro' || m.phase === 'over') killShot = null;
   // The kill subtitle: letterbox bars and one line, from the blow through every replay take, until the next round.
+  updateLockMeter(m);
   killSub.show(labelOk && !!killSubFor && (!!killReplay || (!!m && m === killSubFor.m && m.roundSeq === killSubFor.seq && (m.phase === 'outcome' || m.phase === 'fight'))));
 
   // Countdown clicks and the start call (from the match's deterministic intro ticks).
@@ -2405,8 +2451,21 @@ applyMono();
   if (started && legs > 0) { const f = started.world.fighters[0]!; f.wounds.legR = 2; if (legs > 1) f.wounds.legL = 2; }
   // dev: ?arm=1 off-hand arm cut (one-handed grip), ?arm=r sword arm cut (left hand takes the sword)
   if (started && q.get('arm')) started.world.fighters[0]!.wounds[q.get('arm') === 'r' ? 'armR' : 'armL'] = 2;
-  if (started && q.get('until') === 'clash') {
-    // Dev: stop just after the first blade clash (e.g. to look at sparks with &speed=0.1).
+  // Dev: ?lock=1 skips the intro and starts the round in a blade lock (try the mash; bots mash too).
+  if (started && q.get('lock') === '1') {
+    const m = started;
+    while (m.phase === 'intro') { m.step(humanIntents()); afterTick(m); }
+    const [fa, fb] = m.world.fighters;
+    if (fa && fb) {
+      const mid = (fa.pos.x + fb.pos.x) / 2;
+      fa.pos.x = mid - LOCK.dist / 2; fb.pos.x = mid + LOCK.dist / 2; fa.facing = 1; fb.facing = -1;
+      fa.state = { t: 'lock', frame: 0, with: fb.id, bal: 0 }; fb.state = { t: 'lock', frame: 0, with: fa.id, bal: 0 };
+      m.world.events.push({ type: 'lock', a: fa.id, b: fb.id, at: { x: mid, y: 1.3, z: 0 } }); afterTick(m);
+    }
+  }
+  if (started && (q.get('until') === 'clash' || q.get('until') === 'lock')) {
+    // Dev: stop just after the first blade clash (e.g. to look at sparks with &speed=0.1), or blade lock.
+    const want = q.get('until') === 'lock' ? 'lock' : 'clash';
     const m = started;
     let since = -1;
     const after = Number(q.get('after') ?? 2);
@@ -2414,7 +2473,7 @@ applyMono();
       m.world.fighters.forEach((f, i) => views[i]?.prev.set(f.pos.x, f.pos.y, f.pos.z));
       m.step(humanIntents());
       if (since >= 0) since++;
-      else if (m.world.events.some((e) => e.type === 'clash')) since = 0;
+      else if (m.world.events.some((e) => e.type === want)) since = 0;
       if (since < after) afterTick(m);
     }
   }

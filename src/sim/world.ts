@@ -1,5 +1,5 @@
 import type { SimEvent } from './combat';
-import { bladeSegment, closestSegSeg, guardSegment, resolveCombat, resolveKicks, resolveShoves } from './combat';
+import { bladeSegment, closestSegSeg, guardSegment, resolveCombat, resolveKicks, resolveShoves, stepLocks } from './combat';
 import type { Fighter } from './fighter';
 import { createFighter, isAlive, stepFighter, zoneDisabled } from './fighter';
 import { DEFAULT_RULES, ENGAGE_RANGE, FLICK, MIN_SEPARATION, PICKUP, STICKY } from './rules';
@@ -118,6 +118,8 @@ export function stepWorld(w: World, intents: readonly Intent[]): void {
       if (closestSegSeg(a.a, a.b, b.a, b.b).dist2 <= r * r) touching.push([fs[i]!, fs[j]!]);
     }
   }
+  // Blade lock: who pressed an attack button this tick (before stepFighter overwrites last tick's intent).
+  const mash = fs.map((f, i) => { const it = intents[i] ?? NO_INTENT; return f.state.t === 'lock' && ((it.attackNormal && !f.prev.attackNormal) || (it.attackReverse && !f.prev.attackReverse)); });
   const stanceBefore = fs.map((f) => f.stance);
   fs.forEach((f, i) => stepFighter(f, intents[i] ?? NO_INTENT, w.tick, foes[i] ?? null, w.rules, behind[i]));
   const flicked = fs.map((f, i) => f.state.t === 'idle' && f.stance !== stanceBefore[i]);
@@ -128,6 +130,8 @@ export function stepWorld(w: World, intents: readonly Intent[]): void {
     const [by, on] = fa ? [a, b] : [b, a];
     if (!on.disarmed && on.state.t === 'idle') flicks.push({ by, on });
   }
+
+  stepLocks(fs, mash, w.events, w.rules);
 
   // Enemies standing on the same plane can't overlap. Push both apart equally.
   for (let i = 0; i < fs.length; i++) {
