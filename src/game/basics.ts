@@ -24,7 +24,7 @@ export function basicsRows(r: Ruleset): Row[] {
     { jp: '守り', title: 'DEFENCE', lines: [
       `${CI} sidestep out of the way.${r.perfectDodge ? ' Right as the cut lands: <b>perfect dodge</b>, they freeze.' : ''}`,
       ...(r.guardBlocks ? ['Standing still with your sword out blocks some cuts.'] : []),
-      ...(r.catches ? [`${L1} catch a cut at your stance's height (just as it lands). ${L1}+${FWD} shove: beats a catch, knocks down.`] : []),
+      ...(r.catches ? [`${L1} catch a cut at your stance's height (just as it lands)${r.holdBlock ? '; <b>hold</b> it to block that height' : ''}. ${L1}+${FWD} shove: beats a catch, knocks down.`] : []),
     ] },
   ];
   const more: string[] = [];
@@ -68,6 +68,7 @@ export function tips(r: Ruleset): string[] {
     'A cut to the arm can make them drop their sword.',
   ];
   if (r.catches) t.push('Catch a cut at your stance\u2019s height, just as it lands. A shove beats a catch.');
+  if (r.catches && r.holdBlock) t.push('Hold the catch button to block at your stance\u2019s height. Change height and they\u2019re open.');
   if (r.bladeLock) t.push('Blade lock: mash the cut buttons. Whoever loses is left wide open.');
   if (r.chargedCuts) t.push('Hold a cut to charge it: a full charge wins a clash.');
   if (r.throws) t.push((r.throwButton ? 'R1 (O) throws your short sword. Then your katana, if you dare.' : 'Catch + away throws your short sword. Then your katana, if you dare.'));

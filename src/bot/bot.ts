@@ -118,9 +118,9 @@ function observe(f: Fighter): Seen {
 // stance S: what should I do?" Answered by test-running each response in a throwaway world and
 // scoring the result. Cached, so each situation is simulated once. Deterministic.
 
-export type Response = AttackKind | 'hold' | 'dodge' | 'back' | 'backstep' | 'catch';
+export type Response = AttackKind | 'hold' | 'dodge' | 'back' | 'backstep' | 'catch' | 'brace';
 // Order matters on ties: when nothing changes the outcome, prefer the safest choice.
-const RESPONSES: Response[] = ['hold', 'dodge', 'backstep', 'back', 'catch', 'normal', 'reverse'];
+const RESPONSES: Response[] = ['hold', 'dodge', 'backstep', 'back', 'catch', 'normal', 'reverse', 'brace'];
 /** Experiments: per fighter slot, false = this bot never back-steps (missing = it does). */
 export const BOT_BACKSTEP = { bySlot: [] as boolean[], bonus: 1, neutral: 0.3 };
 const responseCache = new Map<string, Response>();
@@ -133,6 +133,7 @@ export function bestResponse(rules: Ruleset, mine: WeaponDef, stance: Stance, th
   let best: Response = 'back', bestScore = -Infinity;
   for (const r of RESPONSES) {
     if (r === 'backstep' && !backstep) continue;
+    if (r === 'brace' && !rules.holdBlock) continue;   // hold to block (Ruleset.holdBlock): press catch and keep it held
     const w = createDuel(theirs, mine, d, rules);
     const [att, me] = w.fighters as [Fighter, Fighter];
     att.stance = move.stance;
@@ -141,7 +142,8 @@ export function bestResponse(rules: Ruleset, mine: WeaponDef, stance: Stance, th
     for (let t = 0; t < 50; t++) {
       const ia: Intent = t === 0 ? { ...NO_INTENT, attackNormal: move.kind === 'normal', attackReverse: move.kind === 'reverse' } : NO_INTENT;
       let im: Intent = NO_INTENT;
-      if (t === delta && r !== 'hold' && r !== 'back') im = { ...NO_INTENT, attackNormal: r === 'normal', attackReverse: r === 'reverse', dodge: r === 'dodge', catch: r === 'catch' };
+      if (t === delta && r !== 'hold' && r !== 'back') im = { ...NO_INTENT, attackNormal: r === 'normal', attackReverse: r === 'reverse', dodge: r === 'dodge', catch: r === 'catch' || r === 'brace' };
+      if (r === 'brace' && t > delta) im = { ...NO_INTENT, catch: true };
       if (r === 'back' && t >= delta) im = { ...NO_INTENT, moveX: 1 };   // fighter 1 starts on the right: +x is away
       if (r === 'backstep' && (t === delta || t === delta + 2)) im = { ...NO_INTENT, moveX: 1 };   // double tap away
       stepWorld(w, [ia, im]);
@@ -200,6 +202,7 @@ export class Bot {
   private retreatUntil = -1;
   private stepSeq = -1;        // >= 0: tapping back twice for a back-step (tick of the sequence)
   private holdUntil = -1;
+  private braceUntil = -1;                // hold to block: keep Catch held until this tick
   private judged = new Set<string>();       // enemy swings already reacted to / punished
 
   private sheatheSeq = -1;     // >= 0: pressing then holding Up at high to sheathe (iai style)
@@ -344,6 +347,7 @@ export class Bot {
           if (pick === 'hold') this.holdUntil = w.tick + 18;
           else if (pick === 'backstep') this.stepSeq = 0;
           else if (pick === 'back') this.retreatUntil = w.tick + 12;
+          else if (pick === 'brace') { this.queued = 'catch'; this.braceUntil = w.tick + 30; }
           else this.queued = pick;
         }
       }
@@ -447,6 +451,7 @@ export class Bot {
       if (this.charging.left-- > 0 && (me.state.t === 'attack' || this.charging.fresh)) { this.charging.fresh = false; if (this.charging.kind === 'normal') out.attackNormal = true; else out.attackReverse = true; }
       else this.charging = null;
     }
+    if (me.state.t === 'catch' && w.tick < this.braceUntil) out.catch = true;   // braced: keep holding
     if (this.judged.size > 32) this.judged.clear();
     return this.finish(out);
   }

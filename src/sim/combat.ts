@@ -388,6 +388,11 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
     for (const def of fighters) {
       const ds = def.state;
       if (!enemies(att, def) || ds.t !== 'catch' || ds.stance !== att.state.move.stance) continue;
+      if (ds.brace) {   // braced (Ruleset.holdBlock): blocked like a guard, at the point it would have struck
+        const h = findHit(att, def, sw, n, rules);
+        if (h && h.k < kClash[i]! && h.k < kBlock[i]!) { kBlock[i] = h.k; blocks.push({ i, j: fighters.indexOf(def), k: h.k, at: h.at }); break; }
+        continue;
+      }
       if (ds.frame < CATCH.startup || ds.frame >= CATCH.startup + CATCH.active) continue;
       const h = findHit(att, def, sw, n, rules);
       if (h && h.k < kClash[i]! && h.k < kBlock[i]!) { caught.push({ att, def, h }); break; }
@@ -472,7 +477,7 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
 
   for (const b of blocks) {
     const att = fighters[b.i]!, def = fighters[b.j]!;
-    if (att.state.t !== 'attack' || b.k !== kBlock[b.i] || def.state.t !== 'idle') continue;
+    if (att.state.t !== 'attack' || b.k !== kBlock[b.i] || !(def.state.t === 'idle' || (def.state.t === 'catch' && def.state.brace))) continue;
     att.state = { t: 'stagger', frame: 0, duration: BLOCKED_FRAMES };
     knock(att, def, KNOCK.block, rules);
     att.hitstop = Math.max(att.hitstop, HITSTOP.clash);

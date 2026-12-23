@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import {
-  BACKSTEP, DIRT, DYING, SHEATHE, ROLL, TURN, CATCH, CHARGE, HP, KICK, KNOCK, SLIDE, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
+  BACKSTEP, BRACE, DIRT, DYING, SHEATHE, ROLL, TURN, CATCH, CHARGE, HP, KICK, KNOCK, SLIDE, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
 import type { Ruleset } from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, ThrowDef, Vec3, WeaponDef, Zone } from './types';
@@ -15,7 +15,7 @@ export type FState =
   | { t: 'attack'; move: MoveDef; frame: number; startTick: number; hasHit: boolean; cut?: string[]; charge?: number; held?: boolean; draw?: boolean }   // draw: an iai draw-cut from the scabbard (Ruleset.sheathe)
   | { t: 'dodge'; frame: number; evaded?: boolean; roll?: boolean }   // evaded: a perfect dodge (no recovery); roll: rolling past (Ruleset.rollPast)
   | { t: 'stagger'; frame: number; duration: number; down?: boolean }   // down: knocked down by a shove
-  | { t: 'catch'; frame: number; stance: Stance }    // a hold, live at that stance's height
+  | { t: 'catch'; frame: number; stance: Stance; brace?: boolean }    // a hold, live at that stance's height; brace: held on (Ruleset.holdBlock)
   | { t: 'shove'; frame: number; landed?: boolean; dirt?: boolean }   // landed: it has knocked someone down (lands once); dirt: a dirt kick (Ruleset.dirtKick)
   | { t: 'pickup'; frame: number }                  // bending to grab a dropped weapon
   | { t: 'backstep'; frame: number }                // double-tap back: a quick hop away
@@ -324,7 +324,16 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
       break;
     }
     case 'catch':
+      if (s.brace) {
+        // Braced: blocks at its height while Catch is held; a slow walk; letting go costs a short recovery.
+        if (!intent.catch) { s.brace = false; s.frame = CATCH.startup + CATCH.active + CATCH.recovery - BRACE.release; break; }
+        const dx = foe ? foe.pos.x - f.pos.x : 0;
+        f.pos.x += Math.max(-1, Math.min(1, intent.moveX)) * moveSpeed(f, foe !== null && Math.abs(dx) <= ENGAGE_RANGE) * BRACE.walkMul / TICK_RATE;
+        break;
+      }
       s.frame += 1;
+      // Still held when the catch's live frames end: brace instead of recovering (a press too early just blocks).
+      if (rules?.holdBlock && intent.catch && s.frame === CATCH.startup + CATCH.active) { s.brace = true; break; }
       if (s.frame >= CATCH.startup + CATCH.active + CATCH.recovery) f.state = { t: 'idle' };
       break;
     case 'pickup':
@@ -352,6 +361,15 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
       break;
     }
     case 'slide': {
+      // Slide cut (Ruleset.slideCut): a cut pressed while still sliding comes out at once as the low sweep;
+      // what's left of the slide carries on as a push, so the cut travels.
+      const cut = f.buffer && (f.buffer.action === 'normal' || f.buffer.action === 'reverse') ? f.buffer.action : null;
+      if (rules?.slideCut && cut && s.frame < SLIDE.move && !f.disarmed) {
+        let left = 0;
+        for (let k = s.frame; k < SLIDE.move; k++) left += SLIDE.dist * (SLIDE.move - k) * 2 / (SLIDE.move * (SLIDE.move + 1));
+        f.stance = f.stanceFrom = 'low'; f.crouching = true; f.buffer = null;
+        if (startAttack(f, 'normal', tick)) { if (f.state.t === 'attack') f.state.held = false; f.push += f.facing * left; break; }
+      }
       // Fastest at the start, easing out (like the back-step), then get up into a low crouch.
       if (s.frame < SLIDE.move) f.pos.x += f.facing * SLIDE.dist * (SLIDE.move - s.frame) * 2 / (SLIDE.move * (SLIDE.move + 1));
       s.frame += 1;

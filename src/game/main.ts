@@ -2251,7 +2251,7 @@ function hudView(m: Match): HudView {
       if (changed) try { localStorage.setItem('chanbara.used', JSON.stringify(usedCounts)); } catch { /* private mode */ }
     }
     const learned = hudOpts.learn ? Object.fromEntries(BTN_OF.map(([b]) => [b, (usedCounts[b] ?? 0) >= LEARNED])) as Partial<Record<Btn, boolean>> : undefined;
-    players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: it, catches: m.world.rules.catches && controlLevels[slot] !== 'beginner', throws: m.world.rules.throws && controlLevels[slot] !== 'beginner', throwBtn: !!m.world.rules.throwButton, bareCatch: !!m.world.rules.barehandCatch, dirt: !!m.world.rules.dirtKick && controlLevels[slot] === 'expert', sheathe: !!m.world.rules.sheathe && controlLevels[slot] === 'expert', jump: controlLevels[slot] !== 'beginner',
+    players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: it, catches: m.world.rules.catches && controlLevels[slot] !== 'beginner', throws: m.world.rules.throws && controlLevels[slot] !== 'beginner', throwBtn: !!m.world.rules.throwButton, bareCatch: !!m.world.rules.barehandCatch, dirt: !!m.world.rules.dirtKick && controlLevels[slot] === 'expert', sheathe: !!m.world.rules.sheathe && controlLevels[slot] === 'expert', jump: controlLevels[slot] !== 'beginner', holdBlock: !!m.world.rules.holdBlock,
       nearDrop: fighter.disarmed && m.world.drops.some((d) => Math.abs(d.x - fighter.pos.x) <= PICKUP.reach), hint: promptHint(m, fighter), learned });
   };
   if (mode === 'local') { add(0, 0, 'left', P1_KEYS); add(1, 1, 'right', P2_KEYS); }

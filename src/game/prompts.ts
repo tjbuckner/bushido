@@ -45,6 +45,7 @@ export interface PromptPlayer {
   throwBtn?: boolean;    // rules.throwButton: R1 throws (else Back + L1)
   sheathe?: boolean;     // rules.sheathe (and Expert controls): hold Up at high sheathes
   jump?: boolean;        // false: this player's control level has no jump (Beginner)
+  holdBlock?: boolean;   // rules.holdBlock: holding catch braces (blocks at that height)
   hint?: string | null;  // a one-line tip for the moment (enemy behind you, they're open...)
   learned?: Partial<Record<Btn, boolean>>;   // used often enough: the label fades (unless it says something unusual)
 }
@@ -65,7 +66,8 @@ function verbs(p: PromptPlayer): Record<Btn, Label> {
     ci: { text: 'Sidestep' },
     x: p.jump === false ? null : { text: 'Jump' },
     r1: p.throwBtn && p.throws && !f.disarmed && !f.sheathed && thrown ? { text: 'Throw' } : null,   // short: it sits beside the △ label
-    l1: f.sheathed ? null : p.nearDrop ? { text: 'Pick up' } : dn && !fwd && !back && p.dirt && f.pos.y <= 0 ? { text: 'Dirt kick' } : back && !p.throwBtn && p.throws && !f.disarmed && thrown ? { text: `Throw ${thrown.name.toLowerCase()}` } : !p.catches ? null : fwd ? { text: 'Shove' } : f.disarmed ? (p.bareCatch ? { text: `Blade catch ${f.stance}` } : null) : { text: `Catch ${f.stance}` },
+    l1: f.sheathed ? null : p.nearDrop ? { text: 'Pick up' } : dn && !fwd && !back && p.dirt && f.pos.y <= 0 ? { text: 'Dirt kick' } : back && !p.throwBtn && p.throws && !f.disarmed && thrown ? { text: `Throw ${thrown.name.toLowerCase()}` } : !p.catches ? null : fwd ? { text: 'Shove' } : f.disarmed ? (p.bareCatch ? { text: `Blade catch ${f.stance}` } : null)
+      : f.state.t === 'catch' && f.state.brace ? { text: `Blocking ${f.state.stance}` } : { text: `Catch ${f.stance}`, kanji: p.holdBlock ? 'hold: block' : undefined },
   };
 }
 
@@ -85,7 +87,7 @@ export function promptsHtml(p: PromptPlayer, over = false): string {
     const cls = `pbtn${b === 'l1' || b === 'r1' ? ' shoulder' : ''}${on ? '' : ' off'}${HELD[b](p.intent) ? ' held' : ''}`;
     const key = p.pad ? '' : `<span class="pkey">${keyName(p.keys[KEY_OF[b]])}</span>`;
     // Learned: the usual label fades; unusual ones (Shove, Throw, Blade catch, Dirt kick, MASH!) always show.
-    const usual = b === 'l1' ? !!verb && verb.text.startsWith('Catch') : b === 'r1' ? false : verb?.text !== 'MASH!';
+    const usual = b === 'l1' ? !!verb && (verb.text.startsWith('Catch') || verb.text.startsWith('Blocking')) : b === 'r1' ? false : verb?.text !== 'MASH!';
     const text = verb && !(p.learned?.[b] && usual) ? `<span class="pverb" style="left:${x}px;top:${y + (b === 'l1' || b === 'r1' ? 22 : verb?.kanji ? 37 : 30)}px">${verb.text}${verb.kanji ? `<em>${verb.kanji}</em>` : ''}</span>` : '';
     return `<div class="${cls}" style="left:${x}px;top:${y}px;--c:${COLOR[b]}"><span class="pglyph">${GLYPH[b]}</span>${key}</div>${on ? text : ''}`;
   });

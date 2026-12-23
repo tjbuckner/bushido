@@ -110,6 +110,13 @@ export interface Ruleset {
   /** Slide: while sprinting, press Down. You slide under high and mid cuts (low ones still hit) and
    *  end crouched at low stance (SLIDE). */
   slide: boolean;
+  /** Slide cut: a cut pressed during a slide comes out at once as the low sweep, carrying the rest of the
+   *  slide's momentum (the knee-slide cut). Off: the press waits until you're up. */
+  slideCut?: boolean;
+  /** Hold to block: keep Catch held past the catch's live frames and you brace your sword (BRACE): every
+   *  cut at your stance's height is blocked, but you can't attack and you walk slowly. A tap timed to the
+   *  cut is still a catch. A different height, a charged cut, a throw or a shove gets through. */
+  holdBlock?: boolean;
   /** HP-bar mode: hits cost hit points (HP) instead of a head or body wound killing outright; a kill
    *  is HP reaching 0. Limb wounds still cripple. Off = Bushido Blade (one good cut kills). */
   hpMode: boolean;
@@ -138,7 +145,7 @@ export interface Ruleset {
   /** Sheathe mid-fight (iai): Up at high stance sheathes; the next cut is a fast draw-cut (SHEATHE). No guard meanwhile. */
   sheathe?: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false, stickyFacing: true, rollPast: true, barehandCatch: true, bladeLock: true, bushidoCode: true, dirtKick: true, dyingBlow: true, sheathe: true, throwButton: true };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false, stickyFacing: true, rollPast: true, barehandCatch: true, bladeLock: true, bushidoCode: true, dirtKick: true, dyingBlow: true, sheathe: true, throwButton: true, slideCut: true, holdBlock: true };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short
@@ -193,6 +200,8 @@ export const HP = { max: 100, perWound: { head: 32, torso: 24, armL: 10, armR: 1
 export const KICK = { speed: 8, drop: 3.6, reach: 0.1, knockdown: 40, push: 0.6, hitRecovery: 8, whiffRecovery: 34, bounce: 3 } as const;
 /** Slide (Ruleset.slide): `dist` m over `move` frames (fastest first), then `recovery` frames, ending crouched. */
 export const SLIDE = { dist: 2.4, move: 22, recovery: 14 } as const;
+/** Hold to block (Ruleset.holdBlock): walking speed while braced (x walkSpeed) and the recovery after letting go. */
+export const BRACE = { walkMul: 0.4, release: 8 } as const;
 export const SHOVE = { startup: 7, active: 3, recovery: 22, reach: 0.95, push: 0.7, knockdown: 36 } as const;
 /** Dirt kick (Ruleset.dirtKick, Down + Catch): a shove-timed flick of the foot that throws dirt in the eyes of an enemy
  *  in front within `reach`: `blind` frames unable to catch (bots lose their reads; a human's screen goes dark). A long recovery. */
