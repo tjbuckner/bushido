@@ -45,7 +45,7 @@ export interface SilPalette {
 /** The sky's own meshes, replaced by the silhouette sky. */
 const SKY = new Set(['sun', 'dusk-sky', 'dusk-sun', 'dusk-cloud']);
 /** Light sources: painted `light`. The dojo's shoji wall is backlit paper. */
-const LIGHTS = new Set(['toro-light', 'lantern', 'wall']);
+const LIGHTS = new Set(['toro-light', 'lantern', 'wall', 'chochin']);
 /** Things that keep their own look (blood in the puddles, decal shadows). */
 const KEEP = new Set(['rain-bloom', 'faller-shadow']);
 /** Reflect the sky: puddles, the river. */

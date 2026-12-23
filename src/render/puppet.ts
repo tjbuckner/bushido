@@ -10,6 +10,18 @@ import type { AbstractMesh, LinesMesh, Mesh, Scene } from '@babylonjs/core';
 import '@babylonjs/core/Rendering/outlineRenderer';   // side effect: renderOverlay (wound flashes)
 import { flat, flatOwn, makeDecal } from './ps1';
 
+/** A weapon material drawn unlit in its own colours (texture x vertex colour), for silhouettes. */
+const steelMats = new WeakMap<StandardMaterial, StandardMaterial>();
+function steelMat(src: StandardMaterial): StandardMaterial {
+  let m = steelMats.get(src);
+  if (!m) {
+    m = src.clone(`${src.name}-steel`);
+    m.disableLighting = true; m.emissiveColor = Color3.White(); m.fogEnabled = false;
+    steelMats.set(src, m);
+  }
+  return m;
+}
+
 /** One unlit pure-black material per scene for silhouettes (vertex-snapped like everything else). */
 const silMats = new WeakMap<Scene, Map<string, StandardMaterial>>();
 function silhouetteMat(scene: Scene, color: string): StandardMaterial {
@@ -344,6 +356,10 @@ export class Puppet {
    * along the edges as white specks. Wound flashes still use the overlay (red over black).
    */
   silhouette = false;
+  private isWeapon(m: AbstractMesh): boolean {
+    for (let n = m.parent; n; n = n.parent) if (n === this.bones.weapon) return true;
+    return false;
+  }
   private silColor = '#000000';
   setSilhouette(on: boolean, color = '#000000'): void {
     if (on === this.silhouette && color === this.silColor) return;
@@ -352,7 +368,10 @@ export class Puppet {
     const black = silhouetteMat(this.root.getScene(), color);
     for (const m of new Set([...this.root.getChildMeshes(), ...this.meshes])) {   // meshes: includes the ribbons (world space)
       if (m.metadata?.bladeLine) continue;
-      if (on) { m.metadata = { ...m.metadata, silOrig: m.material }; m.material = black; }
+      // The sword stays bright (owner, 2026-12-23): reading the other blade is the game. Its own colours, unlit,
+      // so the steel shines and the grip wrap stays dark.
+      const blade = m.material && this.isWeapon(m);
+      if (on) { m.metadata = { ...m.metadata, silOrig: m.material }; m.material = blade ? steelMat(m.material as StandardMaterial) : black; }
       else if (m.metadata && 'silOrig' in m.metadata) { m.material = m.metadata.silOrig; delete m.metadata.silOrig; }
     }
   }

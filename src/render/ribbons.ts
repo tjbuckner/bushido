@@ -67,7 +67,15 @@ export class Ribbon {
   }
 
   private step(dt: number): void {
-    if (!this.mesh.isEnabled()) return;
+    // The strip lives in world space, not under the fighter: when the fighter is hidden (pooled between
+    // rounds, swapped out for the kill replay's copy) it must hide too, or it hangs in the air where the
+    // head was, like a headband left behind. Back on: re-hang from the head.
+    const on = this.bone.isEnabled();
+    if (on !== this.mesh.isEnabled()) {
+      this.mesh.setEnabled(on);
+      if (on) { const a = this.anchor(); this.pts = this.pts.map((_, i) => a.add(new Vector3(0, -i * this.link, 0))); this.prev = this.pts.map((p) => p.clone()); }
+    }
+    if (!on) return;
     dt = Math.min(dt, 1 / 30);
     if (dt <= 0) return;
     this.t += dt;

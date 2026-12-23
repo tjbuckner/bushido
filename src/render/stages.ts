@@ -278,7 +278,7 @@ function snowBridge(scene: Scene, half: number, broken = false): Omit<Stage, 'ro
   const river = MeshBuilder.CreateGround('river', { width: RW, height: 40, subdivisionsX: Math.ceil(RW / 3), subdivisionsY: 14 }, scene);
   river.position.set(0, broken ? -5.45 : -2.15, 10);
   river.material = flat(scene, '#141c2a');
-  const deckMat = flat(scene, '#e9edf2'), plankMat = flat(scene, '#c9cfd8'), woodMat = flat(scene, '#4a3022'), railMat = flat(scene, '#5a3b2a'), capMat = flat(scene, '#f2f4f7');
+  const deckMat = flat(scene, '#e9edf2'), plankMat = flat(scene, '#c9cfd8'), woodMat = flat(scene, '#a8221a'), railMat = flat(scene, SHU), capMat = flat(scene, '#f2f4f7');   // a vermilion-lacquered bridge: red on snow at night
   const underMat = flat(scene, '#2e241c');
   for (const [a, b] of spans) {
     const W = b - a, cx = (a + b) / 2;
@@ -293,7 +293,7 @@ function snowBridge(scene: Scene, half: number, broken = false): Omit<Stage, 'ro
     }
     // Front curb stays low so it never hides legs (stance and crouch are gameplay information).
     const curb = MeshBuilder.CreateBox('curb', { width: W, height: 0.14, depth: 0.14 }, scene);
-    curb.position.set(cx, 0.07, -0.95); curb.material = woodMat;
+    curb.position.set(cx, 0.07, -0.95); curb.material = flat(scene, '#3a2a20');   // dark: a long red strip along the front was too heavy
     const rail = MeshBuilder.CreateBox('rail', { width: W, height: 0.08, depth: 0.08 }, scene);
     rail.position.set(cx, 0.85, 1.45); rail.material = railMat;
     const snowCap = MeshBuilder.CreateBox('cap', { width: W, height: 0.04, depth: 0.1 }, scene);
@@ -378,7 +378,7 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
   const sun = MeshBuilder.CreateDisc('sun', { radius: 3.2, tessellation: 24 }, scene);
   sun.position.set(-4, 5, 28);
   const sm = new StandardMaterial('sunmat', scene);
-  sm.emissiveColor = Color3.FromHexString('#d2452b');
+  sm.emissiveColor = Color3.FromHexString('#f6ead0');   // pale: Sunset Field has the red sun; here the red is the lilies
   sm.disableLighting = true;
   sm.fogEnabled = false;
   sun.material = sm;
@@ -462,6 +462,29 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
   band(-1.3, -0.45, 380, 0.45, 0.75);     // in front: tall enough to hide a crouch or a low stance
   // One thin-instance set per colour (swarm.ts): 4 draw calls instead of 3,440 scene nodes.
   const grass = protos.map((pr, j) => new Swarm(pr, blades.filter((b) => b.proto === j).length));
+  // Red spider lilies (higanbana) in drifts through the grass: a stem and a head of curled petals with long
+  // stamens, baked with the origin at the root so they sway with the grass. The hill's red accent.
+  const lilyStem = MeshBuilder.CreateBox('lily-stem', { width: 0.018, height: 0.62, depth: 0.018 }, scene);
+  lilyStem.position.y = 0.31; lilyStem.bakeCurrentTransformIntoVertices(); lilyStem.material = flat(scene, '#5f6e2e'); lilyStem.isVisible = false;
+  const parts: Mesh[] = [];
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI * 2;
+    const petal = MeshBuilder.CreateBox('lily-head', { width: 0.11, height: 0.022, depth: 0.03 }, scene);
+    petal.position.set(Math.cos(a) * 0.05, 0.64, Math.sin(a) * 0.05); petal.rotation.y = -a; petal.rotation.z = 0.5;
+    const stamen = MeshBuilder.CreateBox('lily-head', { width: 0.15, height: 0.006, depth: 0.006 }, scene);
+    stamen.position.set(Math.cos(a) * 0.08, 0.7, Math.sin(a) * 0.08); stamen.rotation.y = -a; stamen.rotation.z = -0.7;
+    parts.push(petal, stamen);
+  }
+  const lilyHead = Mesh.MergeMeshes(parts, true)!; lilyHead.name = 'lily-head';
+  const lilyMat = flat(scene, '#d0181c').clone('lily');
+  lilyMat.emissiveColor = Color3.FromHexString('#d0181c').scale(0.45);   // reads red in the shade of the grass too
+  lilyHead.material = lilyMat; lilyHead.isVisible = false;
+  const lilies: { x: number; z: number; s: number; phase: number }[] = [];
+  for (const [cx, cz, n] of [[-6.5, 1.4, 22], [-2.8, 2.6, 16], [1.2, 1.1, 20], [4.6, 2.2, 18], [7.8, 1.5, 16], [-4.4, -0.9, 9], [3.4, -1.0, 8], [-10, 2.5, 14], [11, 2.8, 14]] as const)
+    for (let i = 0; i < n; i++) lilies.push({ x: cx + rnd(-1.1, 1.1), z: cz + rnd(-0.45, 0.45), s: rnd(0.8, 1.2), phase: Math.random() * 6 });
+  const stems = new Swarm(lilyStem, lilies.length), heads = new Swarm(lilyHead, lilies.length);
+  lilies.forEach((l, i) => { const ry = rnd(0, 6); for (const sw of [stems, heads]) sw.set(i, l.x, 0, l.z, 0, ry, 0, l.s, l.s, l.s); });
+  stems.flush(); heads.flush();
   const used = protos.map(() => 0);
   for (const b of blades) { b.i = used[b.proto]!++; grass[b.proto]!.set(b.i, b.x, 0, b.z, 0, b.ry, 0, 1, b.h, 1); }
   for (const g of grass) g.flush();
@@ -478,6 +501,11 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
       const gust = Math.abs(windNow), wdir = windNow >= 0 ? 1 : -1;
       for (const b of blades) grass[b.proto]!.rot[b.i * 3 + 2] = Math.sin(t * 2.1 + b.x * 0.7 + b.phase * 0.3) * Math.min(gust, 0.5) * 0.6 - wdir * gust * 0.6;
       for (const g of grass) g.flushYawRoll();
+      for (let i = 0; i < lilies.length; i++) {
+        const l = lilies[i]!, roll = Math.sin(t * 2.1 + l.x * 0.7 + l.phase * 0.3) * Math.min(gust, 0.5) * 0.45 - wdir * gust * 0.45;
+        stems.rot[i * 3 + 2] = roll; heads.rot[i * 3 + 2] = roll;
+      }
+      stems.flushYawRoll(); heads.flushYawRoll();
       for (const h of halves) {
         if (h.life <= 0) continue;
         h.life -= dt; h.vel.y -= dt * 1.6; h.vel.scaleInPlace(1 - dt * 1.5);
@@ -728,8 +756,28 @@ function rainVillage(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'
       const post = MeshBuilder.CreateBox('rain-beam', { width: 0.14, height: h, depth: 0.14 }, scene);
       post.position.set(x + px, h / 2, z - d / 2 - 0.02); post.material = beam;
     }
+    // Red paper lanterns (chōchin) glowing under the eaves: the village's red accent, unfogged so they
+    // shine through the rain.
+    for (const px of [-w / 4, w / 4]) chochin(x + px, h - 0.45, z - d / 2 - 0.3);
+  };
+  const lanternMat = new StandardMaterial('chochin', scene);
+  lanternMat.emissiveColor = Color3.FromHexString('#d81a16'); lanternMat.diffuseColor = Color3.Black();
+  lanternMat.disableLighting = true; lanternMat.fogEnabled = false; lanternMat.specularColor = Color3.Black();
+  const capMat = flat(scene, '#141010');
+  const chochin = (lx: number, ly: number, lz: number) => {
+    const body = MeshBuilder.CreateSphere('chochin', { diameter: 0.42, segments: 4 }, scene);
+    body.scaling.y = 1.35; body.position.set(lx, ly, lz); body.material = lanternMat;
+    for (const dy of [-0.27, 0.27]) {
+      const cap = MeshBuilder.CreateCylinder('chochin-cap', { height: 0.05, diameter: 0.2, tessellation: 6 }, scene);
+      cap.position.set(lx, ly + dy, lz); cap.material = capMat;
+    }
   };
   house(-12, 11, 6, 4, 2.6); house(-3, 15, 7, 4.5, 2.8); house(7, 12, 6.5, 4, 2.5); house(17, 16, 7, 5, 3); house(-22, 17, 6, 4, 2.6);
+  // A red oil-paper umbrella (wagasa) dropped in the mud behind the line, open, on its side.
+  const umb = MeshBuilder.CreateCylinder('wagasa', { height: 0.32, diameterTop: 0.05, diameterBottom: 1.05, tessellation: 14 }, scene);
+  umb.position.set(2.6, 0.36, 1.6); umb.rotation.set(0.25, 0.4, 1.25); umb.material = flat(scene, SHU);
+  const handle = MeshBuilder.CreateCylinder('wagasa-handle', { height: 0.75, diameter: 0.025, tessellation: 4 }, scene);
+  handle.position.set(2.95, 0.18, 1.7); handle.rotation.set(0.1, 0.4, 1.45); handle.material = flat(scene, '#2a2019');
   // The stockade: a ragged line of sharpened posts between the path and the houses.
   const post = flat(scene, '#2b2119');
   for (let x = -half - 10; x < half + 10; x += rnd(0.35, 0.6)) {
@@ -823,6 +871,34 @@ function prop(scene: Scene, w: number, h: number, d: number, x: number, y: numbe
 }
 
 /** A stone lantern (tōrō): base, post, firebox with a lit window, roof cap. */
+/**
+ * Red accents (owner, 2026-12-23): one red thing per stage, so the B&W film look (only red stays in colour)
+ * has a point of colour beyond the blood. The renderer saturates colours, so these are clear, mid-bright reds;
+ * check new ones in the film sheet (scripts/stage-shots.ts).
+ */
+const SHU = '#c4201a';   // shu-iro, vermilion lacquer: torii, bridge rails, shrines
+
+/** A torii gate (s = scale; 1 = 3.2 m tall): vermilion pillars and tie beam, a black top beam with upturned ends. */
+function torii(scene: Scene, x: number, z: number, s = 1, color = SHU, misty = true): void {
+  // Out of the fog (misty = false): deep in the bamboo mist the vermilion washed to grey in the film look.
+  const red = misty ? flat(scene, color) : flatOwn(scene, color, 'torii'), black = flat(scene, '#141010');
+  if (!misty) red.fogEnabled = false;
+  for (const dx of [-1, 1]) {
+    const pil = MeshBuilder.CreateCylinder('torii', { height: 2.9 * s, diameterTop: 0.2 * s, diameterBottom: 0.26 * s, tessellation: 8 }, scene);
+    pil.position.set(x + dx * 0.95 * s, 1.45 * s, z); pil.material = red;
+    prop(scene, 0.32 * s, 0.22 * s, 0.32 * s, x + dx * 0.95 * s, 0.11 * s, z, '#141010', 'torii-foot');
+  }
+  for (const [w, h, d, y] of [[2.5, 0.14, 0.16, 2.35], [0.14, 0.4, 0.12, 2.6], [2.9, 0.18, 0.24, 2.86]] as const) {   // nuki (tie beam), strut, shimaki
+    const b = MeshBuilder.CreateBox('torii', { width: w * s, height: h * s, depth: d * s }, scene);
+    b.position.set(x, y * s, z); b.material = red;
+  }
+  prop(scene, 3.0 * s, 0.12 * s, 0.28 * s, x, 3.0 * s, z, '#141010', 'torii-top');          // kasagi (black)
+  for (const dx of [-1, 1]) {                                                                // its upturned ends
+    const tip = MeshBuilder.CreateBox('torii-top', { width: 0.45 * s, height: 0.12 * s, depth: 0.28 * s }, scene);
+    tip.position.set(x + dx * 1.65 * s, 3.05 * s, z); tip.rotation.z = dx * 0.28; tip.material = black;
+  }
+}
+
 function toro(scene: Scene, x: number, z: number, s = 1, cap = '#6d6f72'): void {
   const stone = '#7d7f80';
   prop(scene, 0.5 * s, 0.14 * s, 0.5 * s, x, 0.07 * s, z, stone, 'toro');
@@ -847,7 +923,7 @@ function dojoProps(scene: Scene, half: number): void {
   g.fillStyle = paper; g.fillRect(0, 0, 16, 40);
   g.fillStyle = '#141010'; g.font = 'bold 15px "Yu Mincho", "MS Mincho", serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('道', 8, 15);
-  g.fillStyle = '#b0101a'; g.fillRect(10, 30, 3, 3);
+  g.fillStyle = '#c0101a'; g.fillRect(9, 29, 4, 4);
   tex.update(true);
   const sm = new StandardMaterial('scroll', scene); sm.diffuseTexture = tex; sm.specularColor = Color3.Black();
   const sheet = MeshBuilder.CreatePlane('scroll', { width: 0.46, height: 1.2 }, scene);
@@ -873,7 +949,7 @@ function dojoProps(scene: Scene, half: number): void {
   tags.position.set(nx, 2.6, 2.43); tags.material = nm;
   // Kamidana shrine shelf on the beam, with a sakaki branch each side.
   prop(scene, 1.3, 0.06, 0.4, 0.5, 3.18, 2.2, wood, 'kamidana');
-  prop(scene, 0.5, 0.32, 0.28, 0.5, 3.37, 2.2, '#c9b48a', 'kamidana-shrine');
+  prop(scene, 0.5, 0.32, 0.28, 0.5, 3.37, 2.2, SHU, 'kamidana-shrine');   // red lacquer: the dojo's red accent
   const shRoof = MeshBuilder.CreateCylinder('kamidana-roof', { height: 0.14, diameterTop: 0.05, diameterBottom: 0.7, tessellation: 4 }, scene);
   shRoof.position.set(0.5, 3.6, 2.2); shRoof.rotation.y = Math.PI / 4; shRoof.scaling.z = 0.6; shRoof.material = flat(scene, '#3a2a20');
   for (const dx of [-0.45, 0.45]) prop(scene, 0.12, 0.2, 0.12, 0.5 + dx, 3.31, 2.2, '#3d5a2c', 'sakaki');
@@ -887,7 +963,7 @@ function dojoProps(scene: Scene, half: number): void {
   }
   // A drum (taiko) on a stand by the far pillar, and a dark border strip along the front of the floor.
   const drum = MeshBuilder.CreateCylinder('taiko', { height: 0.45, diameter: 0.6, tessellation: 8 }, scene);
-  drum.rotation.x = Math.PI / 2; drum.position.set(5.9, 0.72, 2.1); drum.material = flat(scene, '#6a2a1a');
+  drum.rotation.x = Math.PI / 2; drum.position.set(5.9, 0.72, 2.1); drum.material = flat(scene, '#6a3e1e');   // brown (a red-brown read as red in the film look)
   for (const dz of [-0.23, 0.23]) {
     const head = MeshBuilder.CreateCylinder('taiko-head', { height: 0.02, diameter: 0.56, tessellation: 8 }, scene);
     head.rotation.x = Math.PI / 2; head.position.set(5.9, 0.72, 2.1 + dz); head.material = flat(scene, '#d8cfb4');
@@ -923,6 +999,8 @@ function snowProps(scene: Scene, half: number, broken: boolean): void {
 }
 
 function bambooProps(scene: Scene, half: number): void {
+  // A red torii deep in the grove, half hidden by stalks and mist: the shrine path the grove grew over.
+  torii(scene, -1.5, 6.5, 1.15, SHU, false);
   // A mossy stone lantern and boulders behind the line, a small jizō statue with a red bib.
   toro(scene, -half + 1.4, 1.5, 1.15, '#5d6a4a');
   for (let i = 0; i < 6; i++) {
