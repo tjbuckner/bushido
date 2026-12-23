@@ -184,7 +184,7 @@ function bamboo(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
 
   return {
     id: 'bamboo', name: 'Bamboo Grove',
-    env: { clear: '#5e7356', fogStart: 4, fogEnd: 16, hemi: 0.85, sun: 0.55, ground: '#4a4430' },
+    env: { clear: '#b4c9ad', fogStart: 3, fogEnd: 17, hemi: 0.85, sun: 0.55, ground: '#4a4430' },
     update(dt, blades, hz) {
       const fv = hz?.faller ?? null;
       if (fv && (!faller || faller.k !== fv.k)) {
@@ -273,8 +273,10 @@ function snowBridge(scene: Scene, half: number, broken = false): Omit<Stage, 'ro
   // Knocked off an end, you fall to the river (sim/hazards.ts ring-out).
   const GAP = 2.6, FAR = 14;
   const spans: [number, number][] = broken ? [[-half - FAR, -half - GAP], [-half, half], [half + GAP, half + FAR]] : [[-half - 2, half + 2]];
-  const river = MeshBuilder.CreateBox('river', { width: half * 2 + 60, height: 0.1, depth: 40 }, scene);
-  river.position.set(0, broken ? -5.5 : -2.2, 10);
+  // Tiled like ground(): one 40 m box had huge triangles that wobbled under the PS1 vertex snap.
+  const RW = half * 2 + 60;
+  const river = MeshBuilder.CreateGround('river', { width: RW, height: 40, subdivisionsX: Math.ceil(RW / 3), subdivisionsY: 14 }, scene);
+  river.position.set(0, broken ? -5.45 : -2.15, 10);
   river.material = flat(scene, '#141c2a');
   const deckMat = flat(scene, '#e9edf2'), plankMat = flat(scene, '#c9cfd8'), woodMat = flat(scene, '#4a3022'), railMat = flat(scene, '#5a3b2a'), capMat = flat(scene, '#f2f4f7');
   const underMat = flat(scene, '#2e241c');
@@ -466,7 +468,7 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
   let t = 0, windNow = 0;
   return {
     id: 'grass', name: 'Windswept Hill',
-    env: { clear: '#8a7458', fogStart: 6, fogEnd: 26, hemi: 0.8, sun: 0.6, ground: '#5d5a37' },
+    env: { clear: '#cbb98f', fogStart: 9, fogEnd: 32, hemi: 0.8, sun: 0.6, ground: '#5d5a37' },
     update(dt, _blades, hz) {
       t += dt;
       // The sim's gusts (sim/hazards.ts) drive the wind: it builds through the warning, then howls.
@@ -527,19 +529,22 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
     const g = sky.getContext() as unknown as CanvasRenderingContext2D;
     const grad = g.createLinearGradient(0, 48, 0, 0);   // canvas rows map to the card bottom-up (the texture is flipped)
     // The camera sees y ~1-12 at the card (fractions ~0.55-0.85): the glow peaks just above the hills.
-    grad.addColorStop(0, '#120c26'); grad.addColorStop(0.35, '#2a1236'); grad.addColorStop(0.52, '#6e1630');
-    grad.addColorStop(0.64, '#c43a26'); grad.addColorStop(0.74, '#f08a3a'); grad.addColorStop(0.8, '#f8c872'); grad.addColorStop(0.86, '#fbe3a6'); grad.addColorStop(1, '#fbe3a6');
+    grad.addColorStop(0, '#120c26'); grad.addColorStop(0.35, '#2a1236'); grad.addColorStop(0.5, '#3a1a4e');
+    // The sun is the one red thing (the film look keeps only red in colour). The renderer saturates these
+    // (blue and green drop), so plum and crimson came out pure red: a violet that steps straight to a
+    // yellowish orange, no in-between shades.
+    grad.addColorStop(0.565, '#3a1a4e'); grad.addColorStop(0.585, '#d0781c'); grad.addColorStop(0.66, '#e08a2a'); grad.addColorStop(0.74, '#f0a040'); grad.addColorStop(0.8, '#f8c872'); grad.addColorStop(0.86, '#fbe3a6'); grad.addColorStop(1, '#fbe3a6');
     g.fillStyle = grad; g.fillRect(0, 0, 4, 48); sky.update(false);
   }
   const card = MeshBuilder.CreatePlane('dusk-sky', { width: 170, height: 36 }, scene);
   card.position.set(0, 13.5, 44); card.material = unlit('dusk-sky', sky);
   // The sun: one plain vermilion disc (no halo rings), low and half sunk behind the far hills.
   const sun = MeshBuilder.CreateDisc('dusk-sun', { radius: 8.5, tessellation: 40 }, scene);
-  sun.position.set(-3, 3.2, 43); sun.material = unlit('dusk-sun', null, '#e8361c');
+  sun.position.set(-3, 3.2, 43); sun.material = unlit('dusk-sun', null, '#e01020');
   // Cloud bands across the sun (Red Fuji's flat strips): dark plum low, warm-lit higher up.
   const clouds: Mesh[] = [];
   for (const [x, y, w, h, c] of [[-14, 5.2, 26, 0.45, '#3a1028'], [6, 6.6, 34, 0.32, '#4a1430'], [-6, 3.9, 18, 0.28, '#3a1028'],
-    [18, 11, 30, 0.5, '#8a2a2c'], [-22, 13.5, 40, 0.6, '#5a1a32'], [10, 17, 50, 0.7, '#2e1234']] as const) {
+    [18, 11, 30, 0.5, '#8c5a18'], [-22, 13.5, 40, 0.6, '#4a1a3a'], [10, 17, 50, 0.7, '#2e1234']] as const) {
     const m = MeshBuilder.CreatePlane('dusk-cloud', { width: w, height: h }, scene);
     m.position.set(x, y, 42.5); m.material = unlit('dusk-cloud', null, c); clouds.push(m);
   }
@@ -604,7 +609,7 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
   blade.material = unlit('dusk-blade', null, '#0a0304');
   const plume = MeshBuilder.CreateBox('dusk-plume', { width: 0.045, height: 0.2, depth: 0.02 }, scene);
   plume.position.y = 0.1; plume.bakeCurrentTransformIntoVertices();
-  plume.material = unlit('dusk-plume', null, '#8e4426');   // tips only faintly sunlit: brighter reads as flame
+  plume.material = unlit('dusk-plume', null, '#8e6a26');   // tips only faintly sunlit: brighter reads as flame
   const blades: { x: number; z: number; ry: number; phase: number; plume: number; h: number }[] = [];
   let plumeCount = 0;
   const band = (z0: number, z1: number, count: number, hMin: number, hMax: number, plumes = 0) => {
@@ -897,7 +902,8 @@ function snowProps(scene: Scene, half: number, broken: boolean): void {
     const h = rnd(7, 12), x = -half - 18 + i * rnd(4.5, 6);
     const m = MeshBuilder.CreateCylinder('mountain', { height: h, diameterTop: 0, diameterBottom: h * 1.6, tessellation: 5 }, scene);
     m.position.set(x, h / 2 - 2, rnd(17, 20)); m.rotation.y = rnd(0, 3); m.material = flat(scene, i % 2 ? '#5a6478' : '#4c556a');
-    const cap = MeshBuilder.CreateCylinder('mountain-snow', { height: h * 0.3, diameterTop: 0, diameterBottom: h * 0.48, tessellation: 5 }, scene);
+    // A shade wider than the cone at that height (0.48 h): exactly on its faces, the two z-fought (flicker).
+    const cap = MeshBuilder.CreateCylinder('mountain-snow', { height: h * 0.3, diameterTop: 0, diameterBottom: h * 0.53, tessellation: 5 }, scene);
     cap.position.set(x, h - 2 - h * 0.15 + 0.02, m.position.z); cap.rotation.y = m.rotation.y; cap.material = flat(scene, '#dfe4ec');
   }
   // Stone lanterns and a few snow mounds on the far bank.

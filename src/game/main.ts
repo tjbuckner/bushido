@@ -577,10 +577,9 @@ function iaiTick(st: IaiState, t: number): void {
 // An overlay pass in flat near-black over each mesh (no material swap: the puppets are pooled and
 // their own materials stay untouched for the other modes).
 function silhouette(p: Puppet, on: boolean): void { p.setSilhouette(on, stage.silhouette ?? '#000000'); }
-/** The fighter and its dodge afterimages (ghost, trail): otherwise a lit, coloured copy flashes up beside the shape. */
+/** The fighter on a silhouette stage (its dodge afterimages are tinted separately: afterTint). */
 function silhouetteView(v: Pick<View, 'puppet' | 'ghost' | 'trail'>, on: boolean): void {
-  silhouette(v.puppet, on); silhouette(v.ghost, on);
-  for (const t of v.trail) silhouette(t, on);
+  silhouette(v.puppet, on);   // the ghost and trail use their own materials, tinted by afterTint()
 }
 
 /**
@@ -1354,15 +1353,21 @@ const PUFF_COLOR: Record<string, string> = { snow: '#eef2f6', dojo: '#9c8466', b
 let trailMatCache: StandardMaterial | null = null;
 /** The afterimage trail's colour: BB2's cyan (the mono look keeps only red, so it greys out there). */
 function trailMat(): StandardMaterial {
-  if (trailMatCache && trailMatCache.getScene() === scene) return trailMatCache;
+  if (trailMatCache && trailMatCache.getScene() === scene) return afterTint(trailMatCache, '#38e0ff');
   const g = new StandardMaterial('trail', scene);
   g.disableLighting = true; g.emissiveColor = Color3.FromHexString('#38e0ff');
   g.diffuseColor = Color3.Black(); g.specularColor = Color3.Black(); g.needDepthPrePass = true;
   return (trailMatCache = g);
 }
 let ghostMatCache: StandardMaterial | null = null;
+/** Afterimages on a silhouette stage are shadows in its dark tone, not a lit cyan copy. */
+function afterTint(m: StandardMaterial, normal: string): StandardMaterial {
+  const want = stage.silhouette ?? normal;
+  if (m.metadata !== want) { m.emissiveColor = Color3.FromHexString(want); m.metadata = want; }
+  return m;
+}
 function ghostMat(): StandardMaterial {
-  if (ghostMatCache && ghostMatCache.getScene() === scene) return ghostMatCache;
+  if (ghostMatCache && ghostMatCache.getScene() === scene) return afterTint(ghostMatCache, '#9cc8ff');
   const g = new StandardMaterial('ghost', scene);
   g.disableLighting = true;
   g.emissiveColor = Color3.FromHexString('#9cc8ff');
