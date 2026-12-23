@@ -8,7 +8,7 @@ import { flat } from './ps1';
  * Real stages (bamboo grove, rain-soaked town...) replace this later.
  */
 export function buildDojo(scene: Scene, halfWidth: number): void {
-  const W = halfWidth * 2 + 6;
+  const W = halfWidth * 2 + 22;   // well past the end walls: the attract camera pans past them (it saw a black void)
   // Small tiles, not one box: huge triangles wobble under the PS1 vertex snap (see stages.ts ground()).
   const floor = MeshBuilder.CreateGround('floor', { width: W, height: 6, subdivisionsX: Math.ceil(W / 1.5), subdivisionsY: 4 }, scene);
   floor.position.set(0, 0, 1);
@@ -44,5 +44,15 @@ export function buildDojo(scene: Scene, halfWidth: number): void {
     const end = MeshBuilder.CreateBox('end', { width: 0.3, height: 3.4, depth: 6 }, scene);
     end.position.set(side * (halfWidth + 0.55), 1.7, 1);
     end.material = flat(scene, '#2e2018');
+    // Its inner face: fusuma (sliding doors), pale panels in dark frames, so the end reads as a wall, not a post.
+    const fx = side * (halfWidth + 0.55 - 0.16);
+    for (const [z, w] of [[-1.1, 1.3], [0.3, 1.3], [1.7, 1.3]] as const) {
+      const panel = MeshBuilder.CreateBox('fusuma', { width: 0.02, height: 2.5, depth: w - 0.12 }, scene);
+      panel.position.set(fx, 1.3, z); panel.material = flat(scene, '#c8b48c');
+      const pull = MeshBuilder.CreateBox('fusuma', { width: 0.03, height: 0.12, depth: 0.05 }, scene);
+      pull.position.set(fx - side * 0.01, 1.2, z + (w / 2 - 0.2) * (z < 0.5 ? 1 : -1)); pull.material = flat(scene, '#1a120c');
+    }
+    const lintel = MeshBuilder.CreateBox('fusuma', { width: 0.04, height: 0.5, depth: 4.2 }, scene);
+    lintel.position.set(fx, 2.85, 0.3); lintel.material = flat(scene, '#d9cfb8');
   }
 }

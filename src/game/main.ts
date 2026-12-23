@@ -2169,6 +2169,7 @@ function showroomPicks() {
   return [{ look: l1, costume: c1 }, { look: l2, costume: c2 }];
 }
 const camTarget = new Vector3(0, 1, 0);
+const camXParam = new URLSearchParams(location.search).get('camx') !== null ? Number(new URLSearchParams(location.search).get('camx')) : null;
 const showcase = new ShowcaseCamera();
 
 // Demo camera cheat: scenery between the camera and a fighter (a bamboo stalk, a post) is hidden
@@ -2706,6 +2707,7 @@ engine.runRenderLoop(() => {
     camPos.x += (midX + offX - camPos.x) * k; camPos.y += (y - camPos.y) * k; camPos.z += (z - camPos.z) * k;
     camTarget.x += (midX - camTarget.x) * k;
   }
+  if (camXParam !== null) { camPos.x = camXParam; camTarget.x = camXParam; }   // dev: &camx=N parks the camera (stage ends, scenery)
   if (punch > 0.001) {                // push the camera a little toward what it looks at
     const k = punch * 0.28;
     camPos.set(camPos.x + (camTarget.x - camPos.x) * k * 0.2, camPos.y, camPos.z + (camTarget.z - camPos.z) * k * 0.2);

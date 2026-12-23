@@ -83,6 +83,7 @@ export function buildStage(scene: Scene, id: StageId, half: number, opts: { haza
       dojoProps(scene, half);
       stage = { id: 'dojo', name: 'Dojo', env: { clear: '#141216', fogStart: 8, fogEnd: 22, hemi: 0.75, sun: 0.8, ground: '#5a4230' }, update() {} };
   }
+  stageEnds(scene, id, half);
   adopt();
   const pal = opts.variant === 'sil' ? SIL_PALETTES[id] : undefined;
   if (pal) {
@@ -413,8 +414,8 @@ function blossomWind(scene: Scene, half: number) {
     }
   };
   const petalProto = MeshBuilder.CreateBox('petal', { width: 0.045, height: 0.008, depth: 0.03 }, scene);
-  petalProto.material = flatOwn(scene, '#f4d6e4', 'petal');   // a cool pale pink (warm pinks turn red in the film look)
-  (petalProto.material as StandardMaterial).emissiveColor = Color3.FromHexString('#b89aa8');   // glows a little: grey specks against the dusk otherwise
+  petalProto.material = flatOwn(scene, '#d8aabc', 'petal');   // a cool pale pink (warm pinks turn red in the film look)
+  (petalProto.material as StandardMaterial).emissiveColor = Color3.FromHexString('#6e4c5a');   // glows a little (grey specks against the dusk otherwise; brighter read as snow)
   const petals: { s: number; line: boolean }[] = [];
   const petalSw = new Swarm(petalProto, 340);     // thin instances (swarm.ts)
   for (let i = 0; i < petalSw.count; i++) {
@@ -1084,4 +1085,95 @@ function ganryu(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
       }
     },
   };
+}
+
+// ------------------------------------------------------------------------------------------
+/**
+ * Stage ends (2026-12-23): something at both ends of the fighting line, in the stage's own world, so the
+ * attract camera and tug runs meet an edge instead of scenery that just stops. Dojo: end walls (arena.ts);
+ * snow: the broken bridge (its ring-out). Placed just past the arena bounds (half), across the path.
+ */
+function stageEnds(scene: Scene, id: StageId, half: number): void {
+  for (const side of [-1, 1]) {
+    // Built round x = 0, then the whole piece is turned ~40 degrees toward the camera (a stage-set cheat): square
+    // to the path, gates and ropes were edge-on from the side-view camera.
+    const before = new Set(scene.meshes), beforeN = new Set(scene.transformNodes);
+    const x = 0;
+    if (id === 'bamboo') {
+      // A thicket closing the path: thick old stalks close together, a shimenawa (straw rope) with zigzag
+      // paper shide tied between the two biggest: the grove beyond is sacred.
+      const stalk = flat(scene, '#5f7a3c'), old = flat(scene, '#4a5e30');
+      for (let i = 0; i < 14; i++) {
+        const s = MeshBuilder.CreateCylinder('bamboo-end', { height: 9, diameter: rnd(0.12, 0.2), tessellation: 6 }, scene);
+        s.position.set(x + side * rnd(0, 1.6), 4.5, rnd(-2.2, 3)); s.rotation.z = rnd(-0.04, 0.04); s.material = i % 3 ? stalk : old;
+      }
+      const a = -1.3, b = 1.4;
+      for (const z of [a, b]) {
+        const p = MeshBuilder.CreateCylinder('bamboo-end', { height: 9, diameter: 0.26, tessellation: 6 }, scene);
+        p.position.set(x, 4.5, z); p.material = old;
+      }
+      const rope = MeshBuilder.CreateCylinder('shimenawa', { height: b - a, diameter: 0.09, tessellation: 6 }, scene);
+      rope.rotation.x = Math.PI / 2; rope.position.set(x, 1.75, (a + b) / 2); rope.material = flat(scene, '#c8b27a');
+      for (let k = 0; k < 4; k++) {
+        const z = a + (b - a) * (k + 0.5) / 4;
+        for (let j = 0; j < 3; j++) {
+          const shide = MeshBuilder.CreateBox('shide', { width: 0.01, height: 0.12, depth: 0.07 }, scene);
+          shide.position.set(x, 1.62 - j * 0.11, z + (j % 2 ? 0.03 : -0.03)); shide.material = flat(scene, '#f2efe6');
+        }
+      }
+    } else if (id === 'grass' || id === 'dusk') {
+      // The path ends at a bamboo fence (yotsume-gaki) and a weathered stone marker.
+      const pole = flat(scene, '#7a6a48'), tie = flat(scene, '#2a1a10');
+      for (let k = 0; k < 7; k++) {
+        const z = -1.8 + k * 0.6;
+        const p = MeshBuilder.CreateCylinder('fence', { height: 1.1, diameter: 0.06, tessellation: 5 }, scene);
+        p.position.set(x, 0.55, z); p.material = pole;
+      }
+      for (const y of [0.35, 0.75, 1.0]) {
+        const r = MeshBuilder.CreateCylinder('fence', { height: 3.8, diameter: 0.04, tessellation: 5 }, scene);
+        r.rotation.x = Math.PI / 2; r.position.set(x - side * 0.04, y, 0); r.material = y === 1.0 ? tie : pole;
+      }
+      const stone = MeshBuilder.CreateBox('marker', { width: 0.3, height: 1.2, depth: 0.25 }, scene);
+      stone.position.set(x - side * 0.5, 0.6, 1.6); stone.rotation.y = 0.2; stone.material = flat(scene, '#5c5a54');
+      const cap = MeshBuilder.CreateCylinder('marker', { height: 0.12, diameterTop: 0.1, diameterBottom: 0.42, tessellation: 4 }, scene);
+      cap.position.set(x - side * 0.5, 1.26, 1.6); cap.rotation.y = 0.2 + Math.PI / 4; cap.material = flat(scene, '#4c4a44');
+    } else if (id === 'rain') {
+      // The village's kido: a wooden town gate across the street, roofed, one slatted door shut, one ajar.
+      const wood = flat(scene, '#3a2c22'), dark = flat(scene, '#1e1712'), roof = flat(scene, '#2c2a2c');
+      for (const z of [-1.6, 1.9]) prop(scene, 0.22, 3.1, 0.22, x, 1.55, z, '#3a2c22', 'kido');
+      const beam = MeshBuilder.CreateBox('kido', { width: 0.24, height: 0.22, depth: 4.2 }, scene);
+      beam.position.set(x, 2.8, 0.15); beam.material = wood;
+      const r = MeshBuilder.CreateBox('kido', { width: 1.0, height: 0.08, depth: 4.7 }, scene);
+      r.position.set(x, 3.2, 0.15); r.rotation.z = side * 0.18; r.material = roof;
+      // shut door (the far half) and the near one swung open toward the camera
+      for (let k = 0; k < 9; k++) {
+        const slat = MeshBuilder.CreateBox('kido', { width: 0.05, height: 2.3, depth: 0.08 }, scene);
+        slat.position.set(x, 1.3, 0.3 + k * 0.17); slat.material = k % 2 ? wood : dark;
+      }
+      for (const y of [0.4, 2.2]) prop(scene, 0.07, 0.1, 1.6, x - side * 0.03, y, 1.0, '#2a2018', 'kido');
+      const door = new TransformNode('kido-door', scene);
+      door.position.set(x, 0, -1.5); door.rotation.y = side * 1.1;
+      for (let k = 0; k < 9; k++) {
+        const slat = MeshBuilder.CreateBox('kido', { width: 0.05, height: 2.3, depth: 0.08 }, scene);
+        slat.parent = door; slat.position.set(0, 1.3, k * 0.17); slat.material = k % 2 ? wood : dark;
+      }
+      // a paper lantern on the gate post (the town's red, lit)
+      const lamp = MeshBuilder.CreateSphere('chochin', { diameter: 0.34, segments: 6 }, scene);
+      lamp.scaling.y = 1.3; lamp.position.set(x - side * 0.25, 2.35, -1.6);
+      const lm = flatOwn(scene, '#d81a16', 'chochin-end'); lm.emissiveColor = Color3.FromHexString('#d81a16'); lm.disableLighting = true; lm.fogEnabled = false;
+      lamp.material = lm;
+    } else if (id === 'beach') {
+      // The beach runs out into rocks heaped across the sand.
+      const mats = ['#5e5c64', '#6c6a72', '#55535a'].map((c) => flat(scene, c));
+      for (const [dx, z, d, sy] of [[0.2, -1.6, 2.2, 0.7], [0.5, 0, 2.8, 0.8], [0.1, 1.5, 2.0, 0.65], [1.6, -0.6, 3.4, 0.9], [1.4, 2.0, 2.6, 0.7], [-0.4, 0.9, 1.0, 0.6], [-0.5, -0.9, 0.8, 0.5]] as const) {
+        const r = MeshBuilder.CreateSphere('rock', { diameter: d, segments: 3 }, scene);
+        r.scaling.y = sy; r.position.set(x + side * dx, d * sy * 0.3, z); r.rotation.y = rnd(0, 3);
+        r.material = mats[Math.floor(rnd(0, 3))]!; r.convertToFlatShadedMesh();
+      }
+    }
+    const node = new TransformNode('stage-end', scene);
+    node.position.x = side * (half + 1.1); node.rotation.y = id === 'beach' ? 0 : -side * 0.7;
+    for (const m of scene.meshes) if (!before.has(m) && !m.parent) m.parent = node;
+    for (const t of scene.transformNodes) if (t !== node && !beforeN.has(t) && !t.parent) t.parent = node;
+  }
 }
