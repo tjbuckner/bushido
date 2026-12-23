@@ -183,6 +183,8 @@ const toLocal = (f: Fighter, p: Vec3): Vec3 => v3(-(p.z - f.pos.z) * f.facing, p
 const fq = new URLSearchParams(location.search);
 const freezeMove = slotsWeaponMove(fq.get('move'));
 const freeze = freezeMove ? { move: freezeMove, frame: Number(fq.get('frame') ?? 0) } : null;
+// Dev: &slide=N holds frame N of the slide (or &slide=play loops it).
+const slideQ = fq.get('slide');
 function slotsWeaponMove(id: string | null) {
   return id ? KATANA.moves.find((m) => m.id.endsWith(id)) ?? null : null;
 }
@@ -197,7 +199,10 @@ scene.onBeforeRenderObservable.add(() => {
     if (s.sim) {
       const f = s.sim;
       f.stance = state.stance;
-      if (freeze && i === state.index) {
+      if (slideQ !== null && i === state.index) {
+        const n = slideQ === 'play' ? Math.floor(time * 60) % 50 : Number(slideQ);
+        f.state = { t: 'slide', frame: n };
+      } else if (freeze && i === state.index) {
         f.stance = freeze.move.stance;
         f.state = { t: 'attack', move: freeze.move, frame: freeze.frame, startTick: 0, hasHit: false };
       } else if (state.swing && i === state.index && !state.lineup) {

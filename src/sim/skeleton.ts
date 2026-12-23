@@ -280,7 +280,9 @@ export function solvePose(p: Pose, offHand: number): Joints {
   const chest = turn(k), pelvis = turn(k * TWIST.pelvis);
   const up = norm(add(scale(chest.fwd, p.lean), v3(0, LIMB.torso, 0)));
   const neck = add(p.hips, scale(up, LIMB.torso));
-  const head = add(neck, v3(0, 0.17, p.lean * 0.3));
+  // Leaning far back (the slide) the head follows the spine; the old offset left it floating behind the shoulders.
+  // Normal leans keep the original offset (unchanged hit capsules); the two meet near lean -0.3.
+  const head = p.lean >= -0.3 ? add(neck, v3(0, 0.17, p.lean * 0.3)) : add(neck, scale(up, 0.17));
   const shoulderR = add(add(neck, scale(chest.right, LIMB.shoulder)), v3(0, -0.07, 0));
   const shoulderL = add(add(neck, scale(chest.right, -LIMB.shoulder)), v3(0, -0.07, 0));
   // Elbows bend out and down, in the chest's frame.

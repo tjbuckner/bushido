@@ -74,7 +74,7 @@ export function buildStage(scene: Scene, id: StageId, half: number, opts: { haza
   switch (id) {
     case 'bamboo': stage = bamboo(scene, half); break;
     case 'snow': stage = snowBridge(scene, half, !!opts.hazards); break;
-    case 'grass': stage = { ...duskField(scene, half), id: 'grass' }; break;   // Windswept Hill merged into Sunset Field (gusts: sim data 'grass')
+    case 'grass': stage = { ...duskField(scene, half, false), id: 'grass' }; break;   // Windswept Hill merged into Sunset Field (gusts: sim data 'grass')
     case 'dusk': stage = duskField(scene, half); break;
     case 'rain': stage = rainVillage(scene, half); break;
     case 'beach': stage = ganryu(scene, half); break;
@@ -478,7 +478,7 @@ function blossomWind(scene: Scene, half: number) {
  * gold to deep red, hills and grass in black. Fighters are drawn as silhouettes against it (main.ts),
  * the end of Sanjuro by way of a PS1 title screen. The sky, sun and hills are unlit and unfogged.
  */
-function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
+function duskField(scene: Scene, half: number, draw = true): Omit<Stage, 'root' | 'dispose'> {
   // Art direction (reference/sunset/): Shibata Zeshin's "Rising Sun" (one plain red disc on a pale glow),
   // Kawase Hasui's Ikegami sunset (a row of black pines against a low sun), Hiroshige's graded skies
   // (a dark band at the top) and Hokusai's flat cloud bands. Everything but the sky is a silhouette.
@@ -548,7 +548,8 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
     const [x, z, h, lean] = PINES[p]!;
     perches.push([x + lean * h * 0.72 + dx * h / 7, h * 0.72 + 0.25 * h / 7 + 0.08, z]);
   }
-  for (const [x, z] of [[-6.5, 8], [-4.2, 9], [-2.6, 7.5], [-0.5, 8.5], [1.8, 9]] as const) perches.push([x, 0.95, z]);
+  // (draw only: in a normal bout they just read as black blocks on the horizon)
+  if (draw) for (const [x, z] of [[-6.5, 8], [-4.2, 9], [-2.6, 7.5], [-0.5, 8.5], [1.8, 9]] as const) perches.push([x, 0.95, z]);
   for (const [hx, hy, hz] of perches) {
     const node = new TransformNode('dusk-crow', scene);
     const body = MeshBuilder.CreateBox('dusk-crow', { width: 0.42, height: 0.16, depth: 0.14 }, scene); body.parent = node; body.material = crowMat;
