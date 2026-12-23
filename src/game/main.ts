@@ -502,7 +502,7 @@ function buildViews(m: Match): void {
       vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, severZone: null, sever: null, heldSide: null, deathKind: 'ragdoll', wound: null, notoBy: -1, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null, face: new FaceDriver(),
     };
   });
-  for (const v of views) silhouette(v.puppet, m.structure === 'iai');
+  for (const v of views) silhouette(v.puppet, m.structure === 'iai' || !!stage.silhouette);
   applyMono();
 }
 
@@ -573,13 +573,7 @@ function iaiTick(st: IaiState, t: number): void {
 /** The iaijutsu draw shows the fighters as black silhouettes against the sunset (Sunset Field). */
 // An overlay pass in flat near-black over each mesh (no material swap: the puppets are pooled and
 // their own materials stay untouched for the other modes).
-const SIL_COLOR = new Color3(0.035, 0.012, 0.018);
-function silhouette(p: Puppet, on: boolean): void {
-  for (const mesh of new Set([...p.root.getChildMeshes(), ...p.meshes])) {   // meshes: includes the ribbons (world space)
-    if (mesh.metadata?.bladeLine) continue;
-    mesh.renderOverlay = on; mesh.overlayColor = SIL_COLOR; mesh.overlayAlpha = on ? 1 : 0;
-  }
-}
+function silhouette(p: Puppet, on: boolean): void { p.setSilhouette(on); }
 
 /**
  * Shader warm-up: effects that stay hidden until something happens (charge glint, dodge ghost, wound
@@ -601,7 +595,7 @@ function warmEffects(on: boolean): void {
       for (const t of v.trail) t.setVisibility(0);
       const pm = v.puppet.root.getChildMeshes()[0];
       if (pm) { pm.renderOverlay = false; pm.overlayAlpha = 0; }
-      if (match?.structure === 'iai') silhouette(v.puppet, true);   // the warm-up borrowed the overlay
+      if (match?.structure === 'iai' || stage.silhouette) silhouette(v.puppet, true);   // the warm-up borrowed the overlay
     }
   }
 }

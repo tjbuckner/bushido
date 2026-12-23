@@ -35,6 +35,8 @@ export interface Stage {
   name: string;
   env: Env;
   root: TransformNode;
+  /** Fighters are drawn as flat black silhouettes here (Sunset Field), in every mode. */
+  silhouette?: boolean;
   /** Called every frame with the world-space blades currently live (for cuttable scenery). */
   update(dt: number, blades: Seg[], hz?: HazardView): void;
   /** Moments the game tells the scenery about: the draw's signal (crows take off), a new round (they settle again). */
@@ -508,31 +510,33 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
     if (tex) { m.emissiveTexture = tex; m.diffuseTexture = tex; } else m.emissiveColor = Color3.FromHexString(color);
     return m;
   };
-  // Sky: Hiroshige's bokashi, indigo at the top through crimson to a pale gold glow on the horizon.
-  // Low-res and nearest-sampled, so it bands like a PS1 backdrop.
+  // Silhouette look (owner, 2026-12-23; Donkey Kong Country: Tropical Freeze's sunset levels): a pale sky,
+  // one red sun, grey far hills, and everything near (ground, pines, grass, crows, the fighters) pure
+  // flat black so it pops. Sky: near-white on the horizon to a pale warm grey above, banded like a PS1 backdrop.
   const sky = new DynamicTexture('dusk-sky', { width: 4, height: 48 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
   {
     const g = sky.getContext() as unknown as CanvasRenderingContext2D;
     const grad = g.createLinearGradient(0, 48, 0, 0);   // canvas rows map to the card bottom-up (the texture is flipped)
     // The camera sees y ~1-12 at the card (fractions ~0.55-0.85): the glow peaks just above the hills.
-    grad.addColorStop(0, '#120c26'); grad.addColorStop(0.35, '#2a1236'); grad.addColorStop(0.52, '#6e1630');
-    grad.addColorStop(0.64, '#c43a26'); grad.addColorStop(0.74, '#f08a3a'); grad.addColorStop(0.8, '#f8c872'); grad.addColorStop(0.86, '#fbe3a6'); grad.addColorStop(1, '#fbe3a6');
+    grad.addColorStop(0, '#9c958c'); grad.addColorStop(0.4, '#bdb6ab'); grad.addColorStop(0.58, '#ddd6ca');
+    grad.addColorStop(0.7, '#f1ece2'); grad.addColorStop(0.8, '#fbf8f1'); grad.addColorStop(1, '#fdfbf6');
     g.fillStyle = grad; g.fillRect(0, 0, 4, 48); sky.update(false);
   }
   const card = MeshBuilder.CreatePlane('dusk-sky', { width: 170, height: 36 }, scene);
   card.position.set(0, 13.5, 44); card.material = unlit('dusk-sky', sky);
   // The sun: one plain vermilion disc (no halo rings), low and half sunk behind the far hills.
   const sun = MeshBuilder.CreateDisc('dusk-sun', { radius: 8.5, tessellation: 40 }, scene);
-  sun.position.set(-3, 3.2, 43); sun.material = unlit('dusk-sun', null, '#e8361c');
+  sun.position.set(-3, 3.2, 43); sun.material = unlit('dusk-sun', null, '#d41c16');
   // Cloud bands across the sun (Red Fuji's flat strips): dark plum low, warm-lit higher up.
   const clouds: Mesh[] = [];
-  for (const [x, y, w, h, c] of [[-14, 5.2, 26, 0.45, '#3a1028'], [6, 6.6, 34, 0.32, '#4a1430'], [-6, 3.9, 18, 0.28, '#3a1028'],
-    [18, 11, 30, 0.5, '#8a2a2c'], [-22, 13.5, 40, 0.6, '#5a1a32'], [10, 17, 50, 0.7, '#2e1234']] as const) {
+  // Thin pale bands: two across the sun (cut out of it, sky-coloured), the rest faint grey streaks.
+  for (const [x, y, w, h, c] of [[-14, 5.6, 26, 0.38, '#f3eee5'], [-4, 7.4, 20, 0.26, '#f3eee5'],
+    [18, 11, 30, 0.35, '#c9c2b7'], [-22, 13.5, 40, 0.45, '#b9b2a7'], [10, 17, 50, 0.5, '#aaa398']] as const) {
     const m = MeshBuilder.CreatePlane('dusk-cloud', { width: w, height: h }, scene);
     m.position.set(x, y, 42.5); m.material = unlit('dusk-cloud', null, c); clouds.push(m);
   }
   // Far hills: a low purple ridge with one tall peak off to the side, in front of the sun's lower half.
-  const ridge = unlit('dusk-ridge', null, '#3c1a36'), nearRidge = unlit('dusk-ridge2', null, '#1e0c18');
+  const ridge = unlit('dusk-ridge', null, '#c4bdb2'), nearRidge = unlit('dusk-ridge2', null, '#8d867c');   // aerial perspective: paler = further
   for (const [x, w, h, z, mat] of [[-40, 46, 3.4, 40, ridge], [-6, 40, 1.9, 40, ridge], [26, 50, 2.8, 40, ridge],
     [-24, 36, 1.6, 34, nearRidge], [14, 44, 2.2, 35, nearRidge], [48, 30, 3, 36, nearRidge]] as const) {
     const hill = MeshBuilder.CreateSphere('dusk-hill', { diameter: 1, segments: 5 }, scene);
@@ -542,7 +546,7 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
   peak.position.set(30, 4, 41); peak.material = ridge;
   // Hasui's pines: black umbrella pines (a leaning trunk and flat layered crowns) in a row on the right,
   // one lone pine on the left. Behind the fighting line.
-  const pineMat = unlit('dusk-pine', null, '#0c0408');
+  const pineMat = unlit('dusk-pine', null, '#000000');
   const pine = (x: number, z: number, h: number, lean: number) => {
     const trunk = MeshBuilder.CreateBox('dusk-pine', { width: 0.22 * h / 6, height: h, depth: 0.22 }, scene);
     trunk.position.set(x + lean * h / 2, h / 2, z); trunk.rotation.z = -lean; trunk.material = pineMat;
@@ -556,7 +560,7 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
   const PINES = [[9, 16, 7.5, 0.05], [12.5, 18, 9, -0.04], [15.5, 15, 6.5, 0.08], [19, 19, 8.5, 0.02], [23, 17, 7, -0.06], [27, 20, 9.5, 0.04], [-17, 13, 8, -0.1]] as const;
   for (const [x, z, h, lean] of PINES) pine(x, z, h, lean);
   // Crows perched on the pine tops. In the draw (iai) they are the signal: they burst up all at once.
-  const crowMat = unlit('dusk-crow', null, '#050203');
+  const crowMat = unlit('dusk-crow', null, '#000000');
   const crows: { node: TransformNode; wingL: TransformNode; wingR: TransformNode; home: Vector3; vel: Vector3; t: number; flying: boolean }[] = [];
   // On the lowest branches (the tops are out of shot in the low draw camera), and a few in the grass
   // in front of the sun so they lift right across it.
@@ -565,7 +569,7 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
     const [x, z, h, lean] = PINES[p]!;
     perches.push([x + lean * h * 0.72 + dx * h / 7, h * 0.72 + 0.25 * h / 7 + 0.08, z]);
   }
-  for (const [x, z] of [[-6.5, 8], [-4.2, 9], [-2.6, 7.5], [-0.5, 8.5], [1.8, 9]] as const) perches.push([x, 0.95, z]);
+  for (const [x, z] of [[-9, 19], [-5.5, 20], [-3, 18.5], [0.5, 19.5], [3.5, 20]] as const) perches.push([x, 1.05, z]);   // in the horizon grass
   for (const [hx, hy, hz] of perches) {
     const node = new TransformNode('dusk-crow', scene);
     const body = MeshBuilder.CreateBox('dusk-crow', { width: 0.42, height: 0.16, depth: 0.14 }, scene); body.parent = node; body.material = crowMat;
@@ -581,18 +585,19 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
     node.position.copyFrom(home); node.scaling.setAll(1.6); node.rotation.y = Math.random() < 0.5 ? 0 : Math.PI;
     crows.push({ node, wingL: wing(1), wingR: wing(-1), home, vel: Vector3.Zero(), t: Math.random() * 5, flying: false });
   }
-  // The field: warm dark earth on the path, darker grass beyond.
+  // The ground: a pale field fading into the sky, and one black band (the platform) the fighters stand on,
+  // so their legs read against the light behind them instead of vanishing into black earth.
   const ground = MeshBuilder.CreateGround('dusk-ground', { width: 200, height: 80, subdivisionsX: 100, subdivisionsY: 40 }, scene);   // small tiles: see ground()
-  ground.position.set(0, -0.005, 30); ground.material = unlit('dusk-ground', null, '#1c0c08');
-  const path = MeshBuilder.CreateGround('dusk-path', { width: half * 2 + 30, height: 1.6, subdivisionsX: Math.ceil(half + 15), subdivisionsY: 1 }, scene);
-  path.position.set(0, 0.002, 0); path.material = unlit('dusk-path', null, '#2c160e');
+  ground.position.set(0, -0.005, 30); ground.material = unlit('dusk-ground', null, '#d6cfc3');
+  const path = MeshBuilder.CreateGround('dusk-path', { width: half * 2 + 30, height: 7.6, subdivisionsX: Math.ceil(half + 15), subdivisionsY: 4 }, scene);
+  path.position.set(0, 0.02, -2.6); path.material = unlit('dusk-path', null, '#000000');   // z -6.4 .. 1.2: under the camera up to just behind the fighting line
   // Susuki (pampas grass): black blades, and feathery plumes whose tips catch the low sun.
   const blade = MeshBuilder.CreateBox('dusk-blade', { width: 0.03, height: 1, depth: 0.01 }, scene);
   blade.position.y = 0.5; blade.bakeCurrentTransformIntoVertices();
-  blade.material = unlit('dusk-blade', null, '#0a0304');
+  blade.material = unlit('dusk-blade', null, '#000000');
   const plume = MeshBuilder.CreateBox('dusk-plume', { width: 0.045, height: 0.2, depth: 0.02 }, scene);
   plume.position.y = 0.1; plume.bakeCurrentTransformIntoVertices();
-  plume.material = unlit('dusk-plume', null, '#8e4426');   // tips only faintly sunlit: brighter reads as flame
+  plume.material = unlit('dusk-plume', null, '#000000');   // all black: any lit tip broke the silhouette
   const blades: { x: number; z: number; ry: number; phase: number; plume: number; h: number }[] = [];
   let plumeCount = 0;
   const band = (z0: number, z1: number, count: number, hMin: number, hMax: number, plumes = 0) => {
@@ -601,8 +606,8 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
       blades.push({ x, z, ry, phase: Math.random() * 6, h, plume: Math.random() < plumes ? plumeCount++ : -1 });
     }
   };
-  band(1.2, 6, 700, 0.4, 1.1, 0.05);
-  band(6, 26, 900, 0.4, 1.0, 0.04);        // a black fringe along the horizon
+  band(1.15, 1.6, 260, 0.2, 0.45);         // the platform's ragged back edge
+  band(18, 28, 700, 0.5, 1.2);             // a black fringe along the horizon
   band(-0.45, 0.45, 120, 0.06, 0.16);      // short tufts on the path (never hide feet)
   band(-1.6, -0.7, 240, 0.35, 0.7);       // (no plumes in front of the fighters)
   // Thin instances (swarm.ts): two draw calls instead of ~2,000 scene nodes.
@@ -626,7 +631,8 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
         else { c.flying = false; c.node.position.copyFrom(c.home); c.node.setEnabled(true); c.wingL.rotation.x = -1.3; c.wingR.rotation.x = 1.3; }
       }
     },
-    env: { clear: '#120c26', fogStart: 30, fogEnd: 90, hemi: 0.35, sun: 0.25, ground: '#140806' },
+    env: { clear: '#fdfbf6', fogStart: 30, fogEnd: 90, hemi: 0.35, sun: 0.25, ground: '#000000' },
+    silhouette: true,
     update(dt) {
       t += dt;
       const wind = 0.18 + 0.12 * Math.sin(t * 0.7);

@@ -8,7 +8,15 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import type { AbstractMesh, LinesMesh, Mesh, Scene } from '@babylonjs/core';
 import '@babylonjs/core/Rendering/outlineRenderer';   // side effect: renderOverlay (wound flashes)
-import { flat , makeDecal } from './ps1';
+import { flat, flatOwn, makeDecal } from './ps1';
+
+/** One unlit pure-black material per scene for silhouettes (vertex-snapped like everything else). */
+const silMats = new WeakMap<Scene, StandardMaterial>();
+function silhouetteMat(scene: Scene): StandardMaterial {
+  let m = silMats.get(scene);
+  if (!m) { m = flatOwn(scene, '#000000', 'silhouette'); m.disableLighting = true; m.emissiveColor = new Color3(0, 0, 0); silMats.set(scene, m); }
+  return m;
+}
 import { loadedModel, preloadModel } from './models';
 import { Face, type Expression, type FaceSpec } from './faces';
 import { Ribbon } from './ribbons';
@@ -327,6 +335,23 @@ export class Puppet {
 
   /** Which zones are out of action (they keep a faint red pulse). */
   setDisabled(zones: Zone[]): void { this.out = new Set(zones); }
+
+  /**
+   * Flat black silhouette (Sunset Field, the draw): every mesh swaps to one unlit black material (and back).
+   * A material swap, not an overlay: the overlay pass isn't vertex-snapped, so the lit model peeked out
+   * along the edges as white specks. Wound flashes still use the overlay (red over black).
+   */
+  silhouette = false;
+  setSilhouette(on: boolean): void {
+    if (on === this.silhouette) return;
+    this.silhouette = on;
+    const black = silhouetteMat(this.root.getScene());
+    for (const m of new Set([...this.root.getChildMeshes(), ...this.meshes])) {   // meshes: includes the ribbons (world space)
+      if (m.metadata?.bladeLine) continue;
+      if (on) { m.metadata = { ...m.metadata, silOrig: m.material }; m.material = black; }
+      else if (m.metadata && 'silOrig' in m.metadata) { m.material = m.metadata.silOrig; delete m.metadata.silOrig; }
+    }
+  }
 
   updateWounds(dt: number, t: number): void {
     for (const z of Object.keys(ZONE_BONES) as Zone[]) {
