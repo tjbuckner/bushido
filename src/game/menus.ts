@@ -82,6 +82,8 @@ const h = (tag: string, cls: string, text = ''): HTMLElement => {
 
 /** Title-screen logo choice, kept in localStorage. */
 const LOGO_KEY = 'chanbara.titleLogo';
+/** Idle time on the title before the logo tucks into the corner (?tuck=ms to test). */
+const TUCK_AFTER_MS = Number(new URLSearchParams(location.search).get('tuck')) || 12000;
 const titleLogo = (): 'chunky' | 'brush' => (localStorage.getItem(LOGO_KEY) === 'brush' ? 'brush' : 'chunky');
 const setTitleLogo = (v: 'chunky' | 'brush'): void => localStorage.setItem(LOGO_KEY, v);
 
@@ -143,7 +145,31 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         } else b.append(h('div', 'logo-jp', 'チャンバラ'), h('div', 'logo', 'CHANBARA CLASH'));
         b.append(h('div', 'press', 'PRESS START'));
       },
-      enter: () => { ctx.attract(); },
+      enter: () => {
+        ctx.attract();
+        // Just watching: after a while the logo shrinks into the top-left corner so the demo bout shows,
+        // with a small PRESS START top-right. Moving the mouse brings it back. (Offsets ignore transforms.)
+        let timer = 0;
+        const px = (v: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(v)) || 0;
+        const tuck = () => {
+          const scr = document.querySelector<HTMLElement>('#menu .screen-title');
+          if (!scr || !scr.offsetWidth) return;
+          const fx = px('--fx'), fy = px('--fy'), fw = px('--fw') || innerWidth, fh = px('--fh') || innerHeight;
+          const s = Math.min(0.42, (fw * 0.24) / scr.offsetWidth);
+          scr.style.transform = `translate(${fx + fw * 0.03 - scr.offsetLeft}px, ${fy + fh * 0.04 - scr.offsetTop}px) scale(${s})`;
+          scr.classList.add('tucked');
+          if (!document.querySelector('#menu .press-corner')) document.querySelector('#menu')?.append(h('div', 'press-corner', 'PRESS START'));
+        };
+        const untuck = () => {
+          const scr = document.querySelector<HTMLElement>('#menu .screen-title');
+          if (scr) { scr.style.transform = ''; scr.classList.remove('tucked'); }
+          document.querySelector('#menu .press-corner')?.remove();
+          clearTimeout(timer); timer = window.setTimeout(tuck, TUCK_AFTER_MS);
+        };
+        untuck();
+        addEventListener('mousemove', untuck);
+        return () => { clearTimeout(timer); removeEventListener('mousemove', untuck); document.querySelector('#menu .press-corner')?.remove(); };
+      },
       anyKey: () => screens.push('main'),
     },
     {
