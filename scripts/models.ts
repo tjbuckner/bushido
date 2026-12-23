@@ -25,7 +25,7 @@ function run(args: string[], show: RegExp): boolean {
 const ids = process.argv.slice(2);
 const noProject = ids.includes('--no-project');
 const chars = ids.filter((a) => !a.startsWith('--'));
-let ok = run(['art/blender/build.py', '--', ...chars], /BUILT|faces|Error|Traceback|line \d+/);
+let ok = run(['art/blender/build.py', '--', ...chars], /BUILT|faces|CUSTOM|Error|Traceback|line \d+/);
 if (ok && !noProject) {
   for (const [model, ref] of Object.entries(PROJECT)) {
     if (chars.length && !chars.some((c) => model.startsWith(c))) continue;

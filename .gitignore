@@ -12,3 +12,4 @@ docs/gpt-prompts/attach/
 
 # VOICEVOX clips: local until the voice terms are confirmed and the picks are compressed (scripts/voicevox.ts)
 public/voice/
+*.blend1

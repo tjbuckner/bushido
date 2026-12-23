@@ -14,6 +14,7 @@ Arms and legs are built symmetric, so left/right only differ by name.
 import math
 import os
 
+import custom
 import lib
 from lib import Part, hexrgb, mix, shade
 
@@ -788,6 +789,7 @@ def build(cid, out_dir):
         img = atlas.save(os.path.join(out_dir, f'{cid}-{ci}.png'))
         mat = lib.make_material(f'{cid}_{ci}', img)
         objs = [p.build(mat) for p in parts]
+        objs = custom.apply_overrides(f'{cid}-{ci}', objs, mat)   # hand-made parts (art/blender/custom.py)
         # A projected painting already has its shading painted in: only a hint of AO on top.
         lib.bake_ao(objs, strength=0.1 if costume.get('painted') else 0.3)
         path = os.path.join(out_dir, f'{cid}-{ci}.glb')

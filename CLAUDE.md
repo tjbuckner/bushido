@@ -106,6 +106,9 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - Musashi's face texture wraps round the head, mirrored (`face_wrap_uv`), painted from the front and
   side views. Headband tails are not modelled: `CharacterLook.ribbons` + `src/render/ribbons.ts`
   animate cloth strips anchored to a bone (presentation only).
+- Hand-made parts: `npm run blend -- <model>` writes `art/blender/custom/<model>.blend` (every builder part in an A-pose,
+  game atlas; refuses to overwrite). Meshes in its "custom" collection named after a bone replace the builder part on
+  the next `npm run models`; `<bone>+<label>` adds to it. Workflow + rules: `art/blender/custom.py` header.
 - Live Blender (MCP): `exec(open('art/blender/live_preview.py').read()); show('musashi-0')` loads a built
   model on a rest pose using the PNG the game loads.
 
