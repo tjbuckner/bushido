@@ -169,3 +169,6 @@ html.ps1 #menu .subtitle, html.ps1 #menu .help, html.ps1 #menu .footer { color: 
 html.ps1 #menu .keys { line-height: 1.9; }
 html.ps1 #menu .code-in { font-size: calc(var(--pxm, 1.5px) * 16); }
 html.ps1 #menu .section { color: #e0302a; }
+/* Full-screen screens (title over the demo, select over the showroom) have no window frame. */
+#menu .screen-title, #menu .screen-select { box-shadow: none; }
+#menu .screen-select .help { border-top: none; }
