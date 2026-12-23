@@ -56,6 +56,8 @@ import type { MatchSnapshot, Structure } from './match';
 import { MUSASHI, ROSTER } from '../render/characters';
 import type { CharacterLook } from '../render/puppet';
 import { Effects } from '../render/effects';
+import { WIND } from '../render/ribbons';
+(window as unknown as { __wind: typeof WIND }).__wind = WIND;
 import { HitboxOverlay, MODELS, Puppet, preloadLooks } from '../render/puppet';
 import { flat } from '../render/ps1';
 import { createScene } from '../render/setup';
@@ -1121,6 +1123,28 @@ function ping(i: number, strength: number): void {
 }
 
 /** Footstep puff colour per stage ground. */
+/** What a standoff gust carries on each stage (none indoors). */
+const GUST_COLOR: Record<string, string> = { snow: '#f4f7fa', bamboo: '#9aa86a', grass: '#b5a35a', dusk: '#c8925a', rain: '#6e7a5a', cherry: '#f5bfd0', hill: '#f5bfd0' };
+let standT = 0, standX: number[] = [];
+/**
+ * Standoff wind: both fighters hold still, apart, for a couple of seconds and a gust blows through
+ * (leaves / snow / petals, a breath of wind, headbands streaming). Render-only, so random is fine.
+ */
+function standoffWind(m: Match, dt: number): void {
+  WIND.gust = Math.max(0, WIND.gust - dt * 0.45);
+  const fs = m.world.fighters.filter((f) => f.state.t !== 'dead');
+  const still = m.phase === 'fight' && fs.length === 2 && !killReplay && fs.every((f, i) => f.state.t === 'idle' && Math.abs(f.pos.x - (standX[i] ?? f.pos.x)) < 0.004)
+    && Math.abs(fs[0]!.pos.x - fs[1]!.pos.x) > 2.2;
+  standX = fs.map((f) => f.pos.x);
+  standT = still ? standT + dt : Math.min(standT, 0);   // moving resets the wait (but not a gust cooldown)
+  const col = GUST_COLOR[m.stage];
+  if (standT < 2.4 || !col) return;
+  standT = -4;   // another gust if they keep waiting
+  WIND.dir = Math.random() < 0.5 ? 1 : -1; WIND.gust = 1;
+  effects.gust((fs[0]!.pos.x + fs[1]!.pos.x) / 2, WIND.dir, col, 80);
+  const w = play('wind', { volume: 0.55, rate: 1.1 });
+  if (w) window.setTimeout(() => { try { w.stop(); } catch { /* already done */ } }, 3800);
+}
 const PUFF_COLOR: Record<string, string> = { snow: '#eef2f6', dojo: '#9c8466', bamboo: '#7d7050', grass: '#8f9a64', dusk: '#a08a62', rain: '#5a4a38', cherry: '#f2b8c8', hill: '#f2b8c8' };
 let trailMatCache: StandardMaterial | null = null;
 /** The afterimage trail's colour: BB2's cyan (the mono look keeps only red, so it greys out there). */
@@ -2504,6 +2528,7 @@ engine.runRenderLoop(() => {
   const grit = dirtBlind();
   const eyes = document.querySelector<HTMLElement>('.dirt-eyes') ?? document.body.appendChild(Object.assign(document.createElement('div'), { className: 'dirt-eyes' }));
   eyes.style.opacity = grit ? String(Math.min(1, grit.blind / 60) * 0.85) : '0';
+  if (m && !menuOpen) standoffWind(m, dt);
   if (m && !menuOpen && mode !== 'demo') hud.update(m, grit ? 'dirt in your eyes: you see them only when they make a sound' : blindOn() ? 'blind: you see your opponent only when they make a sound' : m.iai ? iaiSub(m) : '', hudView(m));
   const tRender = performance.now();
   if (warmFrames > 0) warmEffects(true);

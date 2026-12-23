@@ -25,6 +25,9 @@ export interface RibbonSpec {
 const GRAVITY = new Vector3(0, -6, 0);  // a bit under real gravity: cloth has drag
 const DAMPING = 0.9;
 
+/** A standoff gust (set by the game, 0..1, fading): headband tails stream downwind. */
+export const WIND = { gust: 0, dir: 1 as 1 | -1 };
+
 export class Ribbon {
   private pts: Vector3[];
   private prev: Vector3[];
@@ -74,7 +77,7 @@ export class Ribbon {
       this.prev = this.pts.map((p) => p.clone());
     }
     // A gusting breeze, so the tails never hang dead still.
-    const wind = new Vector3(Math.sin(this.t * 1.3) * 1.2 + 0.6, Math.sin(this.t * 2.1) * 0.4, Math.cos(this.t * 0.9) * 1.0);
+    const wind = new Vector3(Math.sin(this.t * 1.3) * 1.2 + 0.6 + WIND.gust * WIND.dir * 9, Math.sin(this.t * 2.1) * 0.4, Math.cos(this.t * 0.9) * 1.0);
     // Cloth streams back from the knot and fans apart (relative to the head, so it follows turns).
     const m = this.bone.getWorldMatrix();
     const back = Vector3.TransformNormal(new Vector3(0, 0, -1), m).normalize().scale(4.5);

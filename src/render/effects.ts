@@ -191,6 +191,24 @@ export class Effects {
     }
   }
 
+  /** A gust across the field (standoff wind): leaves / dust / snow blown sideways through the shot, centred on x. */
+  gust(x: number, dir: 1 | -1, color: string, n = 40): void {
+    let mat = this.puffMats.get(color);
+    if (!mat) { mat = flat(this.scene, color); this.puffMats.set(color, mat); }
+    for (let i = 0; i < n; i++) {
+      const m = this.take('dust');
+      m.material = mat;
+      const size = 0.06 + Math.random() * 0.06;
+      m.scaling.set(size * 1.6, size * 0.3, size);
+      m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      const delay = Math.random() * 1.2;   // a ragged front: the far ones start further upwind
+      const speed = 6 + Math.random() * 4;
+      m.position.set(x - dir * (7 + Math.random() * 5 + delay * speed), 0.1 + Math.random() * 2.6, -1.5 + Math.random() * 4);
+      const vel = new Vector3(dir * speed, (Math.random() - 0.4) * 0.8, (Math.random() - 0.5) * 0.6);
+      this.live.push({ mesh: m, vel, life: 2.2 + delay, kind: 'spark', landed: false, size });
+    }
+  }
+
   /** A puff of dust at the feet (knockdowns): grey sparks that drift up and fade. */
   dust(at: Vector3): void {
     for (let i = 0; i < 16; i++) {
