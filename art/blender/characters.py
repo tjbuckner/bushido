@@ -193,7 +193,7 @@ def paint_motif(atlas, base, motif):
                 paint_leaf(atlas, lx, ly, a, rnd.uniform(6.5, 8.5), 1.6, motif if k != 1 else shade(motif, 0.88))
 
 
-def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=None, short=False, sleeve_uv=None, cuff_uv=None, long=False):
+def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=None, short=False, sleeve_uv=None, cuff_uv=None, long=False, slim=1.0):
     up = Part('upperArm' + name_suffix)
     rz = (0.07, 0.10, 0.14, 0.15) if wide else (0.06, 0.06, 0.055, 0.05)
     sc = (1.0, 1.0, 1.0) if sleeve_uv else sleeve
@@ -204,8 +204,10 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
         # Narrow where it leaves the vest's shoulder, widening to the hem: a trapezoid, not a puff.
         # Full from the top: in the turnaround the sleeve leaves the vest's wing at its whole width (wider
         # across, x, so the top of the arm starts right under the wing; the inner side hides in the body).
-        up.loft([ring(-0.07, 0.04, 0.035, sc), ring(-0.05, 0.072, 0.060, sc), ring(-0.02, 0.084, 0.072, sc),
-                 ring(0.06, 0.086, 0.084, sc, cz=-0.006), ring(0.30, 0.088, 0.106, sc, cz=-0.016, drop=0.012)],
+        # slim < 1 narrows the sleeve across (x) and shallows its bag (z), so it clips the body less in guards.
+        sx_, sz_ = 1 - (1 - slim) * 1.0, 1 - (1 - slim) * 1.5
+        up.loft([ring(-0.07, 0.04, 0.035, sc), ring(-0.05, 0.072 * sx_, 0.060 * sz_, sc), ring(-0.02, 0.084 * sx_, 0.072 * sz_, sc),
+                 ring(0.06, 0.086 * sx_, 0.084 * sz_, sc, cz=-0.006), ring(0.30, 0.088 * sx_, 0.106 * sz_, sc, cz=-0.016, drop=0.012)],
                 sides=8, uv_rect=sleeve_uv, uv_by_t=True)
     else:
         up.loft([ring(-0.07, 0.02, 0.02, sc), ring(-0.05, 0.06, 0.06, sc), ring(-0.01, 0.08, 0.085, sc),
@@ -223,10 +225,11 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
                 sides=8, cap_start=False, cap_end=False)
     elif wide and long:   # a full kimono sleeve down to the wrist, its bag hanging deep behind the forearm
         cc = (1.0, 1.0, 1.0) if cuff_uv else sleeve
-        fo.loft([ring(-0.02, 0.085, 0.15, cc, cz=-0.03), ring(0.10, 0.088, 0.16, cc, cz=-0.04),
-                 ring(0.17, 0.088, 0.165, cc, cz=-0.045), ring(0.18, 0.082, 0.155, shade(cc, 0.55), cz=-0.045)], sides=8, cap_end=False,
+        X, Z = 1 - (1 - slim) * 1.0, 1 - (1 - slim) * 1.5
+        fo.loft([ring(-0.02, 0.085 * X, 0.15 * Z, cc, cz=-0.03 * Z), ring(0.10, 0.088 * X, 0.16 * Z, cc, cz=-0.04 * Z),
+                 ring(0.17, 0.088 * X, 0.165 * Z, cc, cz=-0.045 * Z), ring(0.18, 0.082 * X, 0.155 * Z, shade(cc, 0.55), cz=-0.045 * Z)], sides=8, cap_end=False,
                 uv_rect=cuff_uv, uv_by_t=bool(cuff_uv))
-        fo.loft([ring(0.175, 0.066, 0.13, sleeve_inner, cz=-0.04), ring(0.18, 0.03, 0.03, sleeve_inner)], sides=8, cap_start=False, cap_end=False)
+        fo.loft([ring(0.175, 0.066 * X, 0.13 * Z, sleeve_inner, cz=-0.04 * Z), ring(0.18, 0.03, 0.03, sleeve_inner)], sides=8, cap_start=False, cap_end=False)
     elif wide:   # the sleeve continues past the elbow and opens wide; the bare forearm comes out of it
         fo.loft([ring(-0.02, 0.085, 0.15, sleeve, cz=-0.03), ring(0.08, 0.08, 0.13, sleeve, cz=-0.02),
                  ring(0.10, 0.075, 0.12, shade(sleeve, 0.55), cz=-0.02)], sides=8, cap_end=False)
@@ -727,9 +730,10 @@ def musashi(atlas, c):
 
     for s in ('L', 'R'):
         arm = arm_parts(s, kimono, shade(kimono, 0.45), skin, short='vest' in c, sleeve_uv=PATTERN_UV if ('vest' in c or c.get('print') or paint) else None,
-                         cuff_uv=CUFF_UV if ('vest' in c or paint) else None, long=bool(c.get('long_sleeves')))
+                         cuff_uv=CUFF_UV if ('vest' in c or paint) else None, long=bool(c.get('long_sleeves')), slim=c.get('sleeve_slim', 1.0))
         if c.get('crests') == 'five':   # one crest on the back of each sleeve
-            kamon(arm[0], (0.0, 0.14, -0.104), (0, 0, -1), 0.024, hexrgb(c['crest']), kimono)
+            sz_ = 1 - (1 - c.get('sleeve_slim', 1.0)) * 1.5           # follows the sleeve's depth (arm_parts slim)
+            kamon(arm[0], (0.0, 0.14, -(0.092 * sz_ + 0.010)), (0, 0, -1), 0.024, hexrgb(c['crest']), kimono)
         parts += arm
         if style == 'hakama':
             parts += leg_parts(s, hakama, shade(hakama, 0.6), wraps=c.get('wraps'), tabi=c.get('tabi', c.get('wraps', '#ddd8cb')), sole='#b8893e', strap='#a87a34', uv_rect=thigh_uv or pattern, shin_uv=shin_uv, wrap_uv=gaiter_uv)
@@ -752,11 +756,11 @@ def musashi(atlas, c):
 
 YOJIMBO_COSTUMES = {
     0: dict(name='Ronin', neat=True, long_sleeves=True, v_collar=True, style='hakama', kimono='#2b2d33', crest='#e4dfd2', crests='five', hakama='#8e948a', obi='#1c1d22',
-            ties='#26272d', collar='#9d9480', hair='#141110', tabi='#a87b56', skin='#a87b56', sprigs=True, plain_face=True, paintable=True,
+            ties='#26272d', collar='#9d9480', hair='#141110', tabi='#a87b56', skin='#a87b56', sprigs=True, plain_face=True, paintable=True, sleeve_slim=0.9,
             head_scale=0.86, head_lift=0.018, painted=True),
     # Player 2 in a mirror match: the same man in dark navy.
     1: dict(name='Ronin (navy)', neat=True, long_sleeves=True, v_collar=True, style='hakama', kimono='#262c3e', crest='#e4dfd2', crests='five', hakama='#8e948a', obi='#1c1d22',
-            ties='#26272d', collar='#9d9480', hair='#141110', tabi='#a87b56', skin='#a87b56', sprigs=True, plain_face=True, paintable=True,
+            ties='#26272d', collar='#9d9480', hair='#141110', tabi='#a87b56', skin='#a87b56', sprigs=True, plain_face=True, paintable=True, sleeve_slim=0.9,
             head_scale=0.86, head_lift=0.018, painted=True),
 }
 

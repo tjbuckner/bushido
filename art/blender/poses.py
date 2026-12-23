@@ -5,7 +5,7 @@ measure arm clipping. Run via `npm run poses [-- model [poseFilter]]`.
 Each part is placed exactly like src/render/puppet.ts `aim()`: origin at the joint, +y along the
 bone, +z as close to a hint as possible. Game (x, y, z) -> Blender (-x, -z, y), as lib.to_blender.
 
-Clipping: the fraction of each arm's vertices that lie inside the torso/pelvis (nearest surface
+Clipping: the fraction of each arm's vertices that lie inside the torso/pelvis body pieces (nearest surface
 point's normal faces away from the vertex), and the deepest one in cm. Printed per pose as CLIP.
 Sheet: logs/poses/<model>.png, one row per pose: front, the in-game side (his right), 3/4 front.
 """
@@ -125,13 +125,50 @@ def place(j):
             parts['foot' + s].matrix_world = M
 
 
+BODY_MIN = 0.12   # a piece counts as body if it is at least this thick in every direction (m)
+
+
+def body_pieces(o):
+    """
+    The polygons of the body itself: pieces of the mesh at least BODY_MIN thick in every direction.
+    Accessories (scabbards, hakama ties, crests, collar strips, the sash knot) are part of the torso and
+    pelvis meshes, but an arm passing beside a scabbard isn't in the body; with them in, the nearest
+    surface was often an accessory's far side and points 30 cm out counted as inside. Pieces are found by
+    welded position (the export splits vertices wherever colours or UVs change).
+    """
+    key = [tuple(round(c, 4) for c in v.co) for v in o.data.vertices]
+    parent = list(range(len(key)))
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    first = {}
+    for i, k in enumerate(key):
+        j = first.setdefault(k, i)
+        if j != i:
+            parent[find(i)] = find(j)
+    for poly in o.data.polygons:
+        vs = list(poly.vertices)
+        for v in vs[1:]:
+            parent[find(v)] = find(vs[0])
+    lo, hi = {}, {}
+    for i, v in enumerate(o.data.vertices):
+        r = find(i)
+        a, b = lo.get(r), hi.get(r)
+        lo[r] = Vector(v.co) if a is None else Vector((min(a.x, v.co.x), min(a.y, v.co.y), min(a.z, v.co.z)))
+        hi[r] = Vector(v.co) if b is None else Vector((max(b.x, v.co.x), max(b.y, v.co.y), max(b.z, v.co.z)))
+    keep = {r for r in lo if min(hi[r] - lo[r]) >= BODY_MIN}
+    return [p for p in o.data.polygons if find(p.vertices[0]) in keep]
+
+
 def body_tree():
     verts, polys = [], []
     for name in ('torso', 'pelvis'):
         o = parts[name]
         off = len(verts)
         verts += [o.matrix_world @ v.co for v in o.data.vertices]
-        polys += [[off + i for i in p.vertices] for p in o.data.polygons]
+        polys += [[off + i for i in p.vertices] for p in body_pieces(o)]
     return BVHTree.FromPolygons(verts, polys)
 
 
