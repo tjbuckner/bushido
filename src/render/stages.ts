@@ -11,7 +11,7 @@ import { closestSegSeg } from '../sim/combat';
 import type { Seg } from '../sim/types';
 import { v3 } from '../sim/types';
 import { buildDojo } from './arena';
-import { flat } from './ps1';
+import { flat, flatOwn } from './ps1';
 import { LIGHT } from './setup';
 
 /**
@@ -37,6 +37,8 @@ export interface Stage {
   update(dt: number, blades: Seg[], hz?: HazardView): void;
   /** Moments the game tells the scenery about: the draw's signal (crows take off), a new round (they settle again). */
   cue?(what: 'signal' | 'reset'): void;
+  /** A blood drop reached the floor at (x, z): true if the scenery took it (it draws it itself). */
+  bloodLand?(x: number, z: number, size: number): boolean;
   dispose(): void;
 }
 
@@ -627,20 +629,38 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
 function rainVillage(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
   ground(scene, half, '#3a2d22', 60);
   // Puddles: flat pools catching the grey sky. A few lie on the fighting line.
-  const pool = flat(scene, '#7a828b');
+  const POOL = '#7a828b', pool = flat(scene, POOL);
+  const POOL_C = Color3.FromHexString(POOL), STAIN = Color3.FromHexString('#7a3b3d');   // fully bloodied water
+  // The pools on the fighting line take blood: each has its own material to stain.
+  const near: { x: number; z: number; rx: number; rz: number; y: number; mat: StandardMaterial; blood: number }[] = [];
   for (let i = 0; i < 26; i++) {
-    const near = i < 7;
+    const isNear = i < 7;
     const d = MeshBuilder.CreateDisc('rain-puddle', { radius: 1, tessellation: 9 }, scene);
     d.rotation.x = Math.PI / 2;
-    d.scaling.set(rnd(0.4, near ? 1.1 : 2.4), rnd(0.18, 0.45), 1);
-    d.position.set(rnd(-half - 6, half + 6), 0.004 + i * 0.0002, near ? rnd(-0.6, 0.9) : rnd(1.5, 16));
-    d.material = pool;
+    d.scaling.set(rnd(0.4, isNear ? 1.1 : 2.4), rnd(0.18, 0.45), 1);
+    // Well clear of the ground: 4 mm up they z-fought into it and never showed (PS1 vertex snap + low camera).
+    d.position.set(rnd(-half - 6, half + 6), 0.014 + i * 0.0002, isNear ? rnd(-0.6, 0.9) : rnd(1.5, 16));
+    d.material = isNear ? flatOwn(scene, POOL, 'rain-pool') : pool;
+    if (isNear) near.push({ x: d.position.x, z: d.position.z, rx: d.scaling.x, rz: d.scaling.y, y: d.position.y, mat: d.material as StandardMaterial, blood: 0 });
   }
+  // Blood in the water: a drop landing in a puddle doesn't splat, it blooms, a dark red cloud spreading
+  // through the water and thinning out, and the whole pool slowly turns rust-red. Pooled discs, own materials.
+  const blooms: { m: Mesh; mat: StandardMaterial; t: number; r: number; live: boolean }[] = [];
+  for (let i = 0; i < 28; i++) {
+    const m = MeshBuilder.CreateDisc('rain-bloom', { radius: 1, tessellation: 8 }, scene);
+    m.rotation.x = Math.PI / 2; m.isVisible = false;
+    const mat = new StandardMaterial('rain-bloom', scene);
+    mat.disableLighting = true; mat.specularColor = Color3.Black(); mat.emissiveColor = Color3.FromHexString('#6a0a0e');
+    m.material = mat;
+    blooms.push({ m, mat, t: 1, r: 0.1, live: false });
+  }
+  let nextBloom = 0;
+  const BLOOM_SECS = 4;
   // Ruts: darker wet tracks along the path.
   const rut = flat(scene, '#2a2019');
   for (const z of [-0.35, 0.4]) {
     const r = MeshBuilder.CreateGround('rain-rut', { width: half * 2 + 30, height: 0.12 }, scene);
-    r.position.set(0, 0.002, z); r.material = rut;
+    r.position.set(0, 0.007, z); r.material = rut;
   }
   // Farmhouses: timber walls under heavy thatched roofs, behind the line.
   const wall = flat(scene, '#3b3128'), thatch = flat(scene, '#5b5141'), beam = flat(scene, '#1f1812');
@@ -709,6 +729,32 @@ function rainVillage(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'
         s.m.scaling.setAll(0.4 + s.t * 1.4);
         if (s.t >= 1) s.m.isVisible = false;
       }
+      for (const b of blooms) {
+        if (!b.live) continue;
+        b.t = Math.min(1, b.t + dt / BLOOM_SECS);
+        const e = 1 - (1 - b.t) * (1 - b.t) * (1 - b.t);              // fast spread, slowing
+        b.m.scaling.set(b.r * (0.25 + 0.75 * e), b.r * (0.25 + 0.75 * e), 1);
+        b.mat.alpha = 0.75 - 0.5 * e;                                  // thins as it spreads, then stays as a faint cloud
+      }
+    },
+    bloodLand(x, z, size) {
+      const p = near.find((q) => ((x - q.x) / q.rx) ** 2 + ((z - q.z) / q.rz) ** 2 < 1);
+      if (!p) return false;
+      p.blood = Math.min(1, p.blood + size * 0.9);
+      Color3.LerpToRef(POOL_C, STAIN, p.blood, p.mat.diffuseColor);
+      // Room to the pool's edge (a rough ellipse distance), so the cloud stays in the water.
+      const q = Math.sqrt(((x - p.x) / p.rx) ** 2 + ((z - p.z) / p.rz) ** 2);
+      const room = Math.max(0.04, (1 - q) * Math.min(p.rx, p.rz));
+      const b = blooms[nextBloom++ % blooms.length]!;
+      b.live = true; b.t = 0; b.r = Math.min(room, 0.08 + size * 5 * rnd(0.7, 1.3));
+      b.m.isVisible = true;
+      b.m.position.set(x, 0.022 + (nextBloom % 7) * 0.0002, z);   // over the pools (<= 0.02), under blood splats (0.028)
+      return true;
+    },
+    cue(what) {
+      if (what !== 'reset') return;
+      for (const b of blooms) { b.live = false; b.m.isVisible = false; }
+      for (const p of near) { p.blood = 0; p.mat.diffuseColor.copyFrom(POOL_C); }
     },
   };
 }

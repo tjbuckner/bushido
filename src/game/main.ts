@@ -128,6 +128,9 @@ function setStage(id: StageId): void {
   applyEnv(scene, stage.env, S);
 }
 const effects = new Effects(scene);
+effects.onLand = (x, z, size) => stage.bloodLand?.(x, z, size) ?? false;   // rain: blood blooms in the puddles
+/** FIRST BLOOD callout: the match (and rematch seed) whose first cut has already been called. */
+let firstBloodOf: { m: unknown; seed: number } | null = null;
 /** The director's "ooh" cameo for cuts to the groin (render/cameo.ts). ?cameo=1 shows it on every torso/leg hit (testing). */
 const cameo = new Cameo(scene, camera, import.meta.env.BASE_URL);
 const cameoParam = new URLSearchParams(location.search).get('cameo');
@@ -1611,6 +1614,11 @@ function afterTick(m: Match): void {
         else if (!e.fatal) hud.callout(e.attacker, ZONE_HIT[e.zone], e.clean ? 'clean' : 'shallow', '#6a2a2a', 0.9);
       }
     }
+    // FIRST BLOOD: the match's first cut that draws blood (rematches start over).
+    if (e.type === 'hit' && !e.blunt && !killReplay && mode !== 'demo' && m.structure !== 'iai' && !(firstBloodOf?.m === m && firstBloodOf.seed === m.seed)) {
+      firstBloodOf = { m, seed: m.seed };
+      hud.callout(e.attacker, 'FIRST BLOOD', '一番槍 · the first cut of the match', '#8a0c12', 1.8);
+    }
     if (e.type === 'hit' && !e.blunt) views[w.fighters.findIndex((f) => f.id === e.defender)]?.puppet.flashZone(e.zone);
     // A cut across the groin (just below the hip joint): the director winces from the corner.
     if (e.type === 'hit' && !e.blunt && !killReplay && (e.zone === 'torso' || e.zone === 'legL' || e.zone === 'legR')) {
@@ -2079,6 +2087,7 @@ const newStuff: string[] = [];
 (window as unknown as { __match: () => Match | null }).__match = () => match;   // test scripts (logs/throwshots.ts)
 (window as unknown as { __kr: () => unknown }).__kr = () => killReplay && { take: killReplay.take, i: killReplay.i, n: killReplay.frames.length, phase: killReplay.copy.phase, pt: killReplay.copy.phaseTick, winT: views[killReplay.killer]?.winT, liveRound: killReplay.live.round, livePhase: killReplay.live.phase };
 (window as unknown as { __scene: typeof scene }).__scene = scene;   // test scripts: mesh counts
+(window as unknown as { __stage: () => typeof stage }).__stage = () => stage;   // test scripts (logs/puddles.ts)
 if (fpsEl) { scene.onNewMaterialAddedObservable.add((mt) => newStuff.push(`f${renderFrame} mat ${mt.name}`)); scene.onNewMeshAddedObservable.add((me) => { newStuff.push(`f${renderFrame} mesh ${me.name}`); }); }
 let frameT0 = 0, frameSteps = 0;
 const knownFx = new Set<string>();

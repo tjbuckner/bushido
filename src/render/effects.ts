@@ -19,6 +19,8 @@ const MAX_DECALS = 260;
 export class Effects {
   private live: Particle[] = [];
   private decals: Mesh[] = [];
+  /** Set by the game to the current stage's Stage.bloodLand: true = the stage took a landing blood drop. */
+  onLand: ((x: number, z: number, size: number) => boolean) | null = null;
   private bloodMats: StandardMaterial[];
   private poolMats: StandardMaterial[];
   private jets: Jet[] = [];
@@ -296,6 +298,8 @@ export class Effects {
         if (sp > 0.01) p.mesh.lookAt(p.mesh.position.add(p.vel));
       }
       if (p.kind === 'blood' && p.mesh.position.y <= 0.004) {
+        // The stage may take the drop instead (rain: blood blooms in a puddle rather than a crisp splat).
+        if (this.onLand?.(p.mesh.position.x, p.mesh.position.z, p.size)) { this.give(p.mesh); return false; }
         // Land: flatten into a little pool on the floor and keep it until the round resets.
         // Splat: stretched along the direction it was travelling.
         const flat2 = new Vector3(p.vel.x, 0, p.vel.z);

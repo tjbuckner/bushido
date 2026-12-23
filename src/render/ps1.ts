@@ -96,6 +96,15 @@ export function makeDecal(mat: StandardMaterial, bias = 0.0015): StandardMateria
 
 /** Flat-coloured, non-shiny material with vertex snapping. Cached per colour per scene. */
 const cache = new WeakMap<Scene, Map<string, StandardMaterial>>();
+/** A flat material of its own (not shared through flat's cache), for scenery that changes colour. */
+export function flatOwn(scene: Scene, hex: string, name = 'flat-own'): StandardMaterial {
+  const mat = new StandardMaterial(`${name}-${hex}`, scene);
+  mat.diffuseColor = Color3.FromHexString(hex);
+  mat.specularColor = Color3.Black();
+  new Ps1VertexSnap(mat);
+  return mat;
+}
+
 export function flat(scene: Scene, hex: string): StandardMaterial {
   let m = cache.get(scene);
   if (!m) cache.set(scene, (m = new Map()));
