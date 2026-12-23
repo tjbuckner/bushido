@@ -885,6 +885,7 @@ function fitFrame(): void {
   st.setProperty('--mz', String(h / 720));
 }
 fitFrame();
+S.togglePs1(PS1.enabled);   // the PS1 setup sized the buffer before fitFrame gave the canvas its 16:9 box
 // After the PS1 setup's own resize handler (which ran with the old size): re-fit, then re-apply it.
 window.addEventListener('resize', () => { fitFrame(); S.togglePs1(PS1.enabled); });
 let uiPixel = 0;
@@ -897,7 +898,16 @@ let uiSyncKey = '';
  * and callouts): that cost 8 ms on every first kill.
  */
 const cvSize = { w: engine.getRenderingCanvas()!.clientWidth, h: engine.getRenderingCanvas()!.clientHeight };
-new ResizeObserver(([e]) => { if (e) { cvSize.w = e.contentRect.width; cvSize.h = e.contentRect.height; } }).observe(engine.getRenderingCanvas()!);
+// The canvas's CSS box is set by fitFrame (and can settle after the first layout, e.g. once fonts or the
+// fullscreen button load), but the PS1 setup sized the render buffer at startup from whatever box the
+// canvas had then: the first frames were stretched until a window resize. Re-fit the buffer whenever the
+// box really changes (engine.resize only touches the canvas's width/height attributes, not its CSS box).
+new ResizeObserver(([e]) => {
+  if (!e) return;
+  const changed = Math.abs(e.contentRect.width - cvSize.w) > 0.5 || Math.abs(e.contentRect.height - cvSize.h) > 0.5;
+  cvSize.w = e.contentRect.width; cvSize.h = e.contentRect.height;
+  if (changed) S.togglePs1(PS1.enabled);
+}).observe(engine.getRenderingCanvas()!);
 
 function syncUiPixels(): void {
   // Runs every frame: nothing to do unless the canvas size or the PS1 switch changed.
