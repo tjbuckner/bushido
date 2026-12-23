@@ -15,6 +15,7 @@ export interface Item {
   act?: () => void;                // confirm
   disabled?: boolean;
   tag?: string;                    // a small badge after the label, e.g. BETA for modes still being tested
+  section?: string;                // a heading drawn above this item (groups a long list; not focusable)
 }
 
 export interface Screen {
@@ -184,6 +185,7 @@ export class Screens {
       if (items[top.focus]?.disabled) top.focus = Math.max(0, items.findIndex((i) => !i.disabled));
       const list = el('div', 'items');
       items.forEach((it, i) => {
+        if (it.section) list.appendChild(el('div', 'section', it.section));
         const row = el('div', `item${i === top.focus ? ' focus' : ''}${it.disabled ? ' disabled' : ''}${it.value ? ' choice' : ''}`);
         const lab = el('span', 'label', it.label);
         if (it.tag) lab.appendChild(el('span', 'tag', it.tag));
@@ -207,7 +209,7 @@ export class Screens {
     // Footer: the key hints, plus buttons for every action a mouse can't otherwise reach (back,
     // the screen's up/down action). Right-click anywhere also goes back.
     const foot = el('div', 'footer');
-    foot.appendChild(el('span', 'hints', s.footer ?? (s.anyKey ? '' : '↑↓ choose · ←→ change · Enter / ✕ confirm · Esc / ○ back')));
+    foot.appendChild(el('span', 'hints', s.footer ?? (s.anyKey ? '' : '↑↓ choose · ←→ change · Enter/✕ ok · Esc/○ back')));
     const btn = (label: string, fn: () => void) => { const b = el('button', 'foot-btn', label); b.addEventListener('click', (e) => { e.stopPropagation(); fn(); }); return b; };
     const acts = el('span', 'foot-acts');
     if (s.vertical && s.verticalLabel) acts.appendChild(btn(s.verticalLabel, () => { s.vertical!(1); this.render(); }));

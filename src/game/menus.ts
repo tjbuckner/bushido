@@ -11,11 +11,10 @@ import type { LobbyState, Member } from '../net/party';
 import type { Item, Screen, Screens } from './screens';
 
 /**
- * Every menu screen and how they link up. Placeholder look (screens.css) until the PS1 UI pass;
- * the flow is the real one:
+ * Every menu screen and how they link up (the look is screens.css):
  *   title (demo plays behind) -> main -> setup -> select -> vs -> fight -> results
  *   main -> online -> lobby (room code, players, chat) -> fight
- *   main -> tournament (placeholder) · options -> rules / controls · extras
+ *   main -> learn to play (lessons, practice, video, basics) · options -> crt / rules / controls · extras
  *   in a fight: Esc / Start -> pause
  */
 
@@ -200,14 +199,12 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
     {
       id: 'main', jp: '始', title: 'MAIN MENU', overlay: true,
       items: () => [
-        { label: 'VS CPU', sub: 'You against the computer.', act: () => { pending = 'cpu'; screens.push('setup'); } },
-        { label: 'GAUNTLET', sub: 'Five opponents in a row, one round each, one life. A new stage and a tougher foe every fight.', act: () => { pending = 'gauntlet'; screens.push('select'); } },
+        { section: 'FIGHT · 戦', label: 'VS CPU', sub: 'You against the computer.', act: () => { pending = 'cpu'; screens.push('setup'); } },
         { label: 'VS PLAYER', sub: 'Two players, one machine: shared keyboard or two pads.', act: () => { pending = 'local'; screens.push('setup'); } },
+        { label: 'GAUNTLET', sub: 'Five opponents in a row, one round each, one life. A new stage and a tougher foe every fight.', act: () => { pending = 'gauntlet'; screens.push('select'); } },
         { label: 'ONLINE', tag: 'BETA', sub: 'Play a friend anywhere with a 4-letter room code. Beta: some strict networks (office Wi-Fi) can\u2019t connect yet.', act: () => screens.push('online') },
-        { label: 'TRAINING', sub: 'Lessons that teach one move at a time, or free practice on a dummy.', act: () => screens.push('training') },
-        { label: 'THE BASICS', sub: 'One page: how a duel works and what the buttons do.', act: () => screens.push('basics') },
-        { label: 'HOW TO PLAY', sub: 'A two-minute video of every move, played on the real game.', act: () => ctx.howTo() },
-        { label: 'OPTIONS', sub: 'Rules, video, sound, controls.', act: () => screens.push('options') },
+        { section: 'MORE · 他', label: 'LEARN TO PLAY', sub: 'Lessons, free practice on a dummy, the two-minute video and the one-page basics.', act: () => screens.push('training') },
+        { label: 'OPTIONS', sub: 'Display, sound, controls and rules.', act: () => screens.push('options') },
         { label: 'EXTRAS', sub: 'Bot vs bot, attract demo, character viewer, game logs.', act: () => screens.push('extras') },
       ],
       back: () => { screens.reset('title'); return false; },
@@ -392,12 +389,14 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       back: () => { const p = ctx.online.party(); if (p?.inMatch) { ctx.resume(); return false; } ctx.online.leave(); screens.reset('title', 'main', 'online'); return false; },
     },
     {
-      id: 'training', jp: '稽古', title: 'TRAINING', overlay: true,
+      id: 'training', jp: '稽古', title: 'LEARN TO PLAY', overlay: true,
       items: () => {
         const c = ctx.lessonCount();
         return [
           { label: 'LESSONS', value: () => `${c.done} / ${c.total}`, sub: 'Six short lessons against the dummy: cut, stance, block, dodge, catch, then a duel. N skips a lesson.', act: () => ctx.training(true) },
           { label: 'FREE PRACTICE', sub: 'A dummy that guards, attacks, dodges or catches (keys 1/2/3). Shows frame advantage.', act: () => ctx.training(false) },
+          { label: 'HOW TO PLAY', sub: 'A two-minute video of every move, played on the real game.', act: () => ctx.howTo() },
+          { label: 'THE BASICS', sub: 'One page: how a duel works and what the buttons do.', act: () => screens.push('basics') },
         ];
       },
     },
@@ -412,24 +411,23 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
     {
       id: 'options', jp: '設定', title: 'OPTIONS', overlay: true,
       items: () => [
-        { label: 'Sound volume', value: () => `${Math.round(ctx.sound.volume() * 10)}`, change: (d) => ctx.sound.setVolume(Math.max(0, Math.min(1, ctx.sound.volume() + d * 0.1))) },
-        { label: 'PS1 filter', value: () => (ctx.video.ps1() ? 'On' : 'Off'), change: () => ctx.video.togglePs1() },
-        { label: 'CRT filter', value: () => (ctx.video.crt() ? 'On' : 'Off'), change: () => ctx.video.toggleCrt() },
-        { label: 'CRT settings…', act: () => screens.push('crt') },
-        { label: 'Look', value: () => LOOKS[ctx.hud.look()].name, sub: 'Kurosawa film: B&W, only blood in colour · Noir · Video game · Colour film',
+        { section: 'DISPLAY', label: 'Look', value: () => LOOKS[ctx.hud.look()].name, sub: 'Kurosawa film: B&W, only blood in colour · Noir · Video game · Colour film',
           change: (d: number) => { const ids = Object.keys(LOOKS) as LookId[]; ctx.hud.setLook(ids[(ids.indexOf(ctx.hud.look()) + (d < 0 ? ids.length - 1 : 1)) % ids.length]!); } },
-        { label: 'P1 controls', value: () => CONTROL_INFO[CONTROLS[0]].name, sub: CONTROL_INFO[CONTROLS[0]].sub, change: (d: number) => cycleControl(0, d) },
-        { label: 'P2 controls', value: () => CONTROL_INFO[CONTROLS[1]].name, sub: CONTROL_INFO[CONTROLS[1]].sub, change: (d: number) => cycleControl(1, d) },
-        { label: 'Button prompts', value: () => ctx.hud.promptMode(), sub: 'The controller diagram beside each fighter. Learning: a label fades once you\u2019ve used that button a dozen times.', change: () => ctx.hud.togglePrompts() },
-        { label: 'Enemy stance', value: () => (ctx.hud.foeStance() ? 'Shown' : 'Hidden'), sub: 'Hidden makes catches a real read.', change: () => ctx.hud.toggleFoeStance() },
-        { label: 'Title logo', value: () => (titleLogo() === 'brush' ? 'Brush 剣' : 'Chunky チャンバラ'), sub: 'Which logo the title screen shows.',
-          change: () => setTitleLogo(titleLogo() === 'brush' ? 'chunky' : 'brush') },
+        { label: 'PS1 filter', value: () => (ctx.video.ps1() ? 'On' : 'Off'), sub: 'Wobbly low-res polygons, like the real console.', change: () => ctx.video.togglePs1() },
+        { label: 'CRT filter', value: () => (ctx.video.crt() ? 'On' : 'Off'), sub: 'Scanlines and a curved tube.', change: () => ctx.video.toggleCrt() },
+        { label: 'CRT settings…', act: () => screens.push('crt') },
         { label: 'Silhouette fighters', value: () => (silFighters() === 'lit' ? 'Lit, in colour' : 'Shapes'),
           sub: 'On silhouette stages: fighters drawn as flat shapes too, or lit in full colour over the silhouettes. The draw always uses shapes.',
           change: () => { localStorage.setItem(SIL_FIGHTERS_KEY, silFighters() === 'lit' ? 'shape' : 'lit'); dispatchEvent(new Event('chanbara:silfighters')); } },
-        { label: 'Rules…', act: () => screens.push('rules') },
-        { label: 'The basics…', act: () => screens.push('basics') },
-        { label: 'Controls…', act: () => screens.push('controls') },
+        { label: 'Title logo', value: () => (titleLogo() === 'brush' ? 'Brush 剣' : 'Chunky チャンバラ'), sub: 'Which logo the title screen shows.',
+          change: () => setTitleLogo(titleLogo() === 'brush' ? 'chunky' : 'brush') },
+        { section: 'SOUND', label: 'Sound volume', value: () => `${Math.round(ctx.sound.volume() * 10)}`, change: (d) => ctx.sound.setVolume(Math.max(0, Math.min(1, ctx.sound.volume() + d * 0.1))) },
+        { section: 'CONTROLS', label: 'P1 controls', value: () => CONTROL_INFO[CONTROLS[0]].name, sub: CONTROL_INFO[CONTROLS[0]].sub, change: (d: number) => cycleControl(0, d) },
+        { label: 'P2 controls', value: () => CONTROL_INFO[CONTROLS[1]].name, sub: CONTROL_INFO[CONTROLS[1]].sub, change: (d: number) => cycleControl(1, d) },
+        { label: 'Button prompts', value: () => ctx.hud.promptMode(), sub: 'The controller diagram beside each fighter. Learning: a label fades once you\u2019ve used that button a dozen times.', change: () => ctx.hud.togglePrompts() },
+        { label: 'Enemy stance', value: () => (ctx.hud.foeStance() ? 'Shown' : 'Hidden'), sub: 'Hidden makes catches a real read.', change: () => ctx.hud.toggleFoeStance() },
+        { label: 'Key list…', sub: 'Every key and button.', act: () => screens.push('controls') },
+        { section: 'GAME', label: 'Rules…', sub: 'Presets and every design switch (catches, throws, slide, HP bars...).', act: () => screens.push('rules') },
       ],
     },
     {

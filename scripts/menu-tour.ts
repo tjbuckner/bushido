@@ -38,13 +38,14 @@ await key('ArrowRight'); await key('ArrowDown'); await key('ArrowRight');   // t
 await shot('setup');
 await key('Escape'); await shot('main');
 await key('ArrowDown', 3); await key('Enter'); await shot('online');
-await key('Escape'); await key('ArrowDown', 2); await key('Enter'); await shot('basics');
-await key('Escape'); await key('ArrowDown', 2); await key('Enter'); await shot('options');   // (skips TRAINING, HOW TO PLAY)
+await key('Escape'); await key('ArrowDown'); await key('Enter'); await shot('training');   // LEARN TO PLAY
+await key('ArrowDown', 3); await key('Enter'); await shot('basics');
+await key('Escape'); await key('Escape'); await key('ArrowDown'); await key('Enter'); await shot('options');
 await key('ArrowDown', 3); await key('Enter'); await shot('crt');
-await key('Escape'); await key('ArrowDown', 7); await key('Enter'); await shot('rules');
-await key('Escape'); await key('ArrowDown', 2); await key('Enter'); await shot('controls');   // (skips The basics…)
+await key('Escape'); await key('ArrowDown', 9); await key('Enter'); await shot('rules');
+await key('Escape'); await key('ArrowUp'); await key('Enter'); await shot('controls');   // Key list…
 await key('Escape'); await key('Escape'); await key('ArrowDown'); await key('Enter'); await shot('extras');
-await key('Escape'); await key('ArrowUp', 8); await key('Enter');
+await key('Escape'); await key('ArrowUp', 6); await key('Enter');
 await key('ArrowDown', 3); await key('Enter'); await shot('party');
 await key('Escape'); await key('ArrowDown', 2); await key('Enter'); await shot('select');
 await key('Enter'); await key('Enter'); await shot('select');   // picked both: READY TO FIGHT

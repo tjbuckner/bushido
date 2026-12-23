@@ -95,7 +95,11 @@ export function promptsHtml(p: PromptPlayer, over = false): string {
   const stickLabel = f.sheathed ? 'Draw ↓' : f.stance === 'low' ? (f.crouching ? 'Rise' : 'Crouch ↓') : f.stance === 'high' && p.sheathe && !f.disarmed ? 'Hold ↑ sheathe' : 'Stance';
   parts.push(`<div class="pstick" style="left:50px;top:100px">✚${up}${dn}</div><span class="pverb" style="left:50px;top:134px">${stickLabel}</span>`);
   if (p.hint) parts.push(`<div class="phint">${p.hint}</div>`);
-  return `<div class="prompts${over ? ' over' : free ? '' : ' busy'}">${parts.join('')}</div>`;
+  // Learned every everyday button: the pad shrinks into a small corner reminder (a hint or an unusual
+  // label like Shove / Throw / MASH! brings it back to full size).
+  const unusual = (Object.keys(v) as Btn[]).some((b) => { const t = v[b]?.text ?? ''; return /^(Shove|Throw|Pick|Dirt|Blade|MASH|Draw)/.test(t); });
+  const compact = !!p.learned && (['sq', 'tri', 'ci', 'x', 'l1'] as Btn[]).every((b) => p.learned![b]) && !p.hint && !unusual;
+  return `<div class="prompts${over ? ' over' : free ? '' : ' busy'}${compact ? ' compact' : ''}">${parts.join('')}</div>`;
 }
 
 /** Stance ladder: 上 中 下 with the current stance lit (crouch shows under low). */
@@ -114,6 +118,9 @@ export const PROMPTS_CSS = `
 .hud .prompts .phint b { color: #e8383f; }
 @keyframes phint { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .hud .prompts.busy { opacity: 0.6; }
+.hud .prompts { transition: opacity 120ms, transform 300ms ease-out; }
+.hud .prompts.compact { transform: scale(0.6); opacity: 0.55; }
+.hud .prompt-wrap.left .prompts { transform-origin: bottom left; } .hud .prompt-wrap.right .prompts { transform-origin: bottom right; }
 .hud .prompts.over { opacity: 0.45; }
 .hud .pbtn { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #4a4a50, #1b1b1f 70%); border: 2px solid #0b0b0d;

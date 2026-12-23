@@ -1,12 +1,15 @@
 /*
- * Menu screens: PLACEHOLDER LOOK. The PS1 UI pass replaces this file (and the markup hooks in
- * menus.ts bodies). Structure: #menu > .screen.screen-<id>[.overlay] > .header .body .items .help .footer
+ * Menu screens, PS1 style: a black lacquer window with a hard double frame (cream outer line, thin red
+ * inner line) and a drop shadow, like a late-90s fighting game's option box; the focused row is a red
+ * slab with a blinking cursor. Structure: #menu > .screen.screen-<id>[.overlay] > .header .body .items .help .footer
  */
 
 #menu { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; font-family: system-ui, sans-serif; }
-#menu .screen { width: 720px; max-height: 94%; overflow-y: auto; padding: 22px 26px; box-sizing: border-box;
-  background: rgba(14, 12, 11, 0.9); border: 2px solid #3a342c; color: #e8e2d0; }
-#menu .screen.overlay { background: rgba(14, 12, 11, 0.78); }
+#menu .screen { width: 680px; max-height: 94%; overflow-y: auto; padding: 22px 28px; box-sizing: border-box; color: #e8e2d0;
+  background: linear-gradient(180deg, rgba(22, 17, 16, 0.97) 0%, rgba(9, 8, 8, 0.97) 100%);
+  border: 2px solid #d8d0bc; box-shadow: 0 0 0 2px #000, inset 0 0 0 2px #000, inset 0 0 0 3px #8a1418, 8px 8px 0 2px rgba(0, 0, 0, 0.55);
+  scrollbar-width: thin; scrollbar-color: #8a1418 transparent; }
+#menu .screen.overlay { background: linear-gradient(180deg, rgba(22, 17, 16, 0.93) 0%, rgba(9, 8, 8, 0.93) 100%); }
 #menu .header { position: relative; margin-bottom: 14px; min-height: 96px; display: flex; flex-direction: column; justify-content: center; }
 /* Logo style: a huge red Japanese word behind, the white English title on top of it. */
 #menu .title-jp { position: absolute; left: -6px; top: 50%; transform: translateY(-50%); font-family: 'Dela Gothic One', 'Yu Gothic', sans-serif;
@@ -16,8 +19,16 @@
 #menu .header .subtitle { position: relative; text-shadow: 0 1px 0 #000; }
 #menu .subtitle { color: #a39a86; font-size: 13px; margin-top: 4px; }
 #menu .items { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
-#menu .item { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; cursor: pointer; border-left: 4px solid transparent; letter-spacing: 0.08em; }
-#menu .item.focus { background: #2a1512; border-left-color: #c0161e; color: #fff3c4; }
+#menu .items { gap: 2px; }
+#menu .item { position: relative; display: flex; justify-content: space-between; align-items: center; padding: 7px 12px 7px 30px; cursor: pointer; letter-spacing: 0.08em; }
+#menu .item::before { content: '▶'; position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 0.8em; color: #fbf7ee; opacity: 0; }
+#menu .item.focus { background: linear-gradient(90deg, #b3121a 0%, #7a0d12 55%, rgba(122, 13, 18, 0) 100%); color: #fff; text-shadow: 0 1px 0 #000; }
+#menu .item.focus::before { opacity: 1; animation: blink 0.8s steps(2) infinite; }
+#menu .item.focus .value .arrow { color: #fbf7ee; }
+/* Group headings in long lists (main menu, options). */
+#menu .section { margin: 12px 0 2px; padding: 0 0 3px 12px; font: 11px 'Dela Gothic One', sans-serif; letter-spacing: 0.3em; color: #d0101a; border-bottom: 1px solid #3a2420; }
+#menu .section:first-child { margin-top: 0; }
+#menu .help { border-top: 1px solid #2a2420; padding-top: 8px; }
 #menu .item.disabled { opacity: 0.35; cursor: default; }
 #menu .value { display: flex; gap: 10px; align-items: center; color: #fbf7ee; }
 #menu .value .arrow { color: #d0101a; }
@@ -152,8 +163,9 @@ html.ps1 #menu .item { letter-spacing: 0; padding: calc(var(--pxm, 1.5px) * 5) c
 html.ps1 #menu .subtitle, html.ps1 #menu .help, html.ps1 #menu .footer, html.ps1 #menu .keys, html.ps1 #menu .plate-sub,
 html.ps1 #menu .status, html.ps1 #menu .note, html.ps1 #menu .error, html.ps1 #menu .chat-log, html.ps1 #menu .chat-in,
 html.ps1 #menu .fighter, html.ps1 #menu .ctitle, html.ps1 #menu .vs-info, html.ps1 #menu .stat, html.ps1 #menu .legal,
-html.ps1 #menu .plate-tag, html.ps1 #menu .tile-tag, html.ps1 #menu .ready-key, html.ps1 #menu .foot-btn, html.ps1 #menu .code-in {
+html.ps1 #menu .plate-tag, html.ps1 #menu .tile-tag, html.ps1 #menu .section, html.ps1 #menu .ready-key, html.ps1 #menu .foot-btn, html.ps1 #menu .code-in {
   font-family: 'Press Start 2P', 'DotGothic16', monospace; font-size: calc(var(--pxm, 1.5px) * 8); letter-spacing: 0; line-height: 1.6; }
 html.ps1 #menu .subtitle, html.ps1 #menu .help, html.ps1 #menu .footer { color: #cfc6ad; }
 html.ps1 #menu .keys { line-height: 1.9; }
 html.ps1 #menu .code-in { font-size: calc(var(--pxm, 1.5px) * 16); }
+html.ps1 #menu .section { color: #e0302a; }

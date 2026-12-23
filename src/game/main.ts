@@ -1478,6 +1478,11 @@ function drawStanceMarkers(m: Match | null): void {
     const b = Vector3.Project(head.add(new Vector3(-f.facing * 0.42, -0.02, 0)), Matrix.Identity(), scene.getTransformMatrix(), vp);
     if (!Number.isFinite(s.x) || !Number.isFinite(b.x)) return;
     // Moved with transform, not left/top: no page layout every frame.
+    // Name tags introduce the fighters, then get out of the way (4 s into the fight); they stay up when telling
+    // fighters apart is harder: online, brawls and relays, and mirror matches.
+    const mirror = m!.sides.length === 2 && m!.sides[0]!.look.id === m!.sides[1]!.look.id;
+    const tagOn = m!.phase === 'intro' || m!.phaseTick < 240 || mode === 'online' || m!.sides.length > 2 || m!.teamSize > 1 || mirror;
+    el.style.transition = 'opacity 500ms'; el.style.opacity = tagOn ? '1' : '0';
     el.style.display = 'flex'; el.style.left = '0'; el.style.top = '0'; el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) scale(${uiZoom || 1}) translate(-50%, -100%)`; el.style.transformOrigin = '0 0';
     lad.style.display = ladHtml ? 'flex' : 'none'; lad.style.left = '0'; lad.style.top = '0'; lad.style.transform = `translate(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px) scale(${uiZoom || 1}) translate(-50%, -50%)`; lad.style.transformOrigin = '0 0';
   });
@@ -2758,7 +2763,7 @@ engine.runRenderLoop(() => {
   replayHint(canKillReplay(m) && !menuOpen && mode !== 'demo');
 
   // The wound point follows the victim's body part through the slow motion (the kill cam frames it).
-  const labelOk = !menuOpen || mode === 'demo';   // the attract demo runs behind the title menu
+  const labelOk = !menuOpen || (mode === 'demo' && screens.current?.id === 'title');   // the attract demo runs behind the title (other menus cover it)
   if (killShot && m && m.phase === 'outcome' && labelOk) {
     if (killShot.bone) {
       const mtx = killShot.bone.computeWorldMatrix(true);
