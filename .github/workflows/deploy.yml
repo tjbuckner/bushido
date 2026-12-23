@@ -31,6 +31,7 @@ jobs:
       - run: npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
+          VITE_ICE_URL: ${{ vars.VITE_ICE_URL }}   # optional TURN credentials Worker (docs/online-relay.md)
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

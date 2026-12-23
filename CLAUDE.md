@@ -57,8 +57,8 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   desync hashes every 60 confirmed frames). Anything the match does must be deterministic and live in
   `Match.step` (e.g. rematch is decided there from synced inputs). `Match.snapshot()/restore()` must
   capture every field that changes, including the round log.
-- `src/net/link.ts`: PeerJS rooms; a 4-letter code is the host's peer id. No TURN relay yet: if a player
-  can't connect, the next step is a Cloudflare Worker for signalling + Cloudflare/metered TURN.
+- `src/net/link.ts`: PeerJS rooms; a 4-letter code is the host's peer id. TURN relay: optional, via `VITE_ICE_URL` (a Cloudflare
+  Worker returning short-lived TURN credentials; set as a repo Actions variable). Plan + Worker code: `docs/online-relay.md`. console `__netRoute()` = direct/relay.
 - Tests: `npm run rollback` (simulated bad networks must match an offline replay);
   `npx tsx scripts/online-e2e.ts` with `vite preview --port 4175` running (two real browsers, bots over PeerJS).
 - Dev URLs: `?host=ABCD` (fixed room, auto-start), `?room=ABCD` (join), `&netbot=7` (a bot plays for you).

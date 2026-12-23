@@ -58,6 +58,8 @@ import type { CharacterLook } from '../render/puppet';
 import { Effects } from '../render/effects';
 import { WIND } from '../render/ribbons';
 (window as unknown as { __wind: typeof WIND }).__wind = WIND;
+/** Console: is this online connection direct or through the TURN relay? (docs/online-relay.md) */
+(window as unknown as { __netRoute: () => Promise<string> }).__netRoute = async () => (net ? net.link.detectRoute() : 'not online');
 import { HitboxOverlay, MODELS, Puppet, preloadLooks } from '../render/puppet';
 import { flat } from '../render/ps1';
 import { createScene } from '../render/setup';
