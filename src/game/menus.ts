@@ -47,7 +47,9 @@ export interface MenuCtx {
   /** The How to Play video (howto.ts). */
   howTo(): void;
   /** The training room (training.ts). */
-  training(): void;
+  training(lessons: boolean): void;
+  /** Lessons completed so far (saved in the browser) and how many there are. */
+  lessonCount(): { done: number; total: number };
   /** The title screen's attract loop: a demo bout behind the logo. */
   attract(): void;
   inMatch(): boolean;
@@ -181,7 +183,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'GAUNTLET', sub: 'Five opponents in a row, one round each, one life. A new stage and a tougher foe every fight.', act: () => { pending = 'gauntlet'; screens.push('select'); } },
         { label: 'VS PLAYER', sub: 'Two players, one machine: shared keyboard or two pads.', act: () => { pending = 'local'; screens.push('setup'); } },
         { label: 'ONLINE', tag: 'BETA', sub: 'Play a friend anywhere with a 4-letter room code. Beta: some strict networks (office Wi-Fi) can\u2019t connect yet.', act: () => screens.push('online') },
-        { label: 'TRAINING', sub: 'Practise on a dummy that guards, attacks, dodges or catches. Shows frame advantage.', act: () => ctx.training() },
+        { label: 'TRAINING', sub: 'Lessons that teach one move at a time, or free practice on a dummy.', act: () => screens.push('training') },
         { label: 'THE BASICS', sub: 'One page: how a duel works and what the buttons do.', act: () => screens.push('basics') },
         { label: 'HOW TO PLAY', sub: 'A two-minute video of every move, played on the real game.', act: () => ctx.howTo() },
         { label: 'OPTIONS', sub: 'Rules, video, sound, controls.', act: () => screens.push('options') },
@@ -318,6 +320,16 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         return its;
       },
       back: () => { ctx.online.leave(); screens.reset('title', 'main', 'online'); return false; },
+    },
+    {
+      id: 'training', jp: '稽古', title: 'TRAINING', overlay: true,
+      items: () => {
+        const c = ctx.lessonCount();
+        return [
+          { label: 'LESSONS', value: () => `${c.done} / ${c.total}`, sub: 'Six short lessons against the dummy: cut, stance, block, dodge, catch, then a duel. N skips a lesson.', act: () => ctx.training(true) },
+          { label: 'FREE PRACTICE', sub: 'A dummy that guards, attacks, dodges or catches (keys 1/2/3). Shows frame advantage.', act: () => ctx.training(false) },
+        ];
+      },
     },
     {
       id: 'tournament', jp: '大会', title: 'TOURNAMENT', overlay: true,

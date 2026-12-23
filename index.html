@@ -42,11 +42,17 @@
       .howto .hh { display: flex; align-items: baseline; gap: 14px; font: calc(16px * var(--uiz, 1)) "Press Start 2P", monospace; }
       .howto .hn { color: #d0101a; font-size: .6em; } .howto .hj { font: calc(18px * var(--uiz, 1)) "DotGothic16", serif; color: #d8b56a; }
       .howto p { margin: .8em 0 0; max-width: 46em; font: calc(17px * var(--uiz, 1))/1.5 "DotGothic16", system-ui, sans-serif; background: rgba(10, 8, 8, .7); border-left: 3px solid #d0101a; padding: .5em .8em; }
-      .howto .hg { color: var(--c); font-weight: bold; } .howto .hg i { font: calc(9px * var(--uiz, 1)) "Press Start 2P", monospace; color: #fbf7ee; border: 1px solid #8a8273; padding: 0 3px; margin: 0 .3em 0 .2em; font-style: normal; }
+      .howto .hg, .training .hg { color: var(--c); font-weight: bold; } .howto .hg i, .training .hg i { font: calc(9px * var(--uiz, 1)) "Press Start 2P", monospace; color: #fbf7ee; border: 1px solid #8a8273; padding: 0 3px; margin: 0 .3em 0 .2em; font-style: normal; }
       .howto .hs { margin-top: .6em; font: calc(8px * var(--uiz, 1)) "Press Start 2P", monospace; color: #8a8273; }
       .replay-names { position: fixed; z-index: 6; pointer-events: none; left: calc(var(--fx, 0px) + 18px * var(--uiz, 1)); top: calc(var(--fy, 0px) + var(--fh, 100vh) - 70px * var(--uiz, 1)); color: #fbf7ee; font: calc(11px * var(--uiz, 1)) "Press Start 2P", monospace; text-shadow: 0 2px 0 #000; background: rgba(10, 8, 8, .72); border-left: 3px solid #d0101a; padding: 6px 10px; }
       .replay-names small { display: block; color: #d0101a; font-size: .75em; margin-bottom: .5em; letter-spacing: .1em; }
       .training { position: fixed; z-index: 6; pointer-events: none; left: calc(var(--fx, 0px) + var(--fw, 100vw) / 2); transform: translateX(-50%); white-space: nowrap; text-align: center; top: calc(var(--fy, 0px) + var(--fh, 100vh) * 0.025); color: #e8e2d0; font: calc(11px * var(--uiz, 1))/1.55 "DotGothic16", system-ui, sans-serif; background: rgba(10, 8, 8, .72); border-left: 3px solid #d0101a; padding: .4em .8em; text-shadow: 0 1px 0 #000; }
+      .training .tlh { font: calc(12px * var(--uiz, 1)) 'Press Start 2P', monospace; letter-spacing: .08em; display: flex; align-items: center; gap: .7em; justify-content: center; }
+      .training .tlk { color: #8a8273; } .training .tlj { font: calc(16px * var(--uiz, 1)) 'DotGothic16', serif; color: #d0101a; }
+      .training .tlp i { display: inline-block; width: .7em; height: .7em; margin-left: .3em; border: 1px solid #d8b56a; } .training .tlp i.on { background: #d8b56a; }
+      .training.lesson { top: calc(var(--fy, 0px) + var(--fh, 100vh) * 0.17); }   /* below the nameplates */
+      .training .tlesson { white-space: normal; max-width: calc(470px * var(--uiz, 1)); margin: .5em auto 0; font-size: calc(12px * var(--uiz, 1)); }
+      .training .tldone { color: #d8b56a; font: calc(14px * var(--uiz, 1)) 'Press Start 2P', monospace; }
       .training b { font: calc(9px * var(--uiz, 1)) "Press Start 2P", monospace; border: 1px solid #8a8273; padding: 0 4px; margin: 0 4px 0 10px; } .training b:first-child { margin-left: 0; }
       .training em { font-style: normal; color: #d8b56a; } .training .th { color: #8a8273; font-size: .85em; } .training .tl { color: #fbf7ee; }
       .training .ta { font: calc(10px * var(--uiz, 1)) "Press Start 2P", monospace; margin-left: 8px; } .training .plus { color: #4fc29a; } .training .minus { color: #e2605a; }

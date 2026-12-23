@@ -1,6 +1,6 @@
 import { FaceDriver } from '../render/expression';
 import type { Expression } from '../render/faces';
-import { BEHAVIOUR_HELP, Dummy } from './training';
+import { BEHAVIOUR_HELP, Dummy, defaultDummy } from './training';
 import { openTunePanel } from './tune';
 import { chapterReplay, chapters, firstEvent, type Chapter } from './howto';
 import { ReplayPlayer, ReplayRecorder, type ReplayData } from './replay';
@@ -25,6 +25,7 @@ import { downloadLogs, logNote, logTick, startLog } from './playlog';
 import { keyName, type Btn } from './prompts';
 import { rankOf } from './rank';
 import { GAUNTLET, stageCard } from './gauntlet';
+import { LessonRun, lessonsFor } from './lessons';
 import { Ragdoll } from '../render/ragdoll';
 import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
 import { lockFeet, newFootLock, type FootLock } from '../render/footlock';
@@ -592,17 +593,51 @@ let demoBouts = 0;
 
 /** Training room (training.ts): the dummy's settings, what just happened and the frame advantage. */
 const dummy = new Dummy();
+/** Guided lessons (lessons.ts), or null for free practice. */
+let lessonRun: LessonRun | null = null;
+const LESSONS_KEY = 'chanbara.lessons';
+const lessonsDone = (): number => Number(localStorage.getItem(LESSONS_KEY) ?? 0);
+/** Point the dummy at the current lesson (or back to defaults once they're all done). */
+function applyLesson(): void {
+  const l = lessonRun?.lesson;
+  dummy.cfg = { ...defaultDummy(), ...(l?.dummy ?? {}) };
+  trainingPanel();
+}
+function onLessonDone(): void {
+  const run = lessonRun;
+  if (!run) return;
+  play('parry', { volume: 0.6, rate: 1.6 });
+  bark('見事', { level: 'core' });
+  try { localStorage.setItem(LESSONS_KEY, String(Math.max(lessonsDone(), run.k + 1))); } catch { /* private mode */ }
+  window.setTimeout(() => {
+    if (lessonRun !== run) return;
+    run.next();
+    if (run.finished) { lessonRun = null; dummy.last = 'All lessons done: free practice. Keys 1/2/3 change the dummy.'; }
+    applyLesson();
+  }, 1800);
+}
 let trainingShown = '';
 function trainingPanel(): void {
   let el = document.querySelector<HTMLElement>('.training');
   if (mode !== 'training') { if (el) el.style.display = 'none'; trainingShown = ''; return; }
+  const run = lessonRun, l = run?.lesson;
+  if (run && l) {
+    const pips = Array.from({ length: l.need }, (_, i) => `<i class="${i < run.prog ? 'on' : ''}"></i>`).join('');
+    const done = run.doneAt >= 0;
+    const html = `<div class="tlh"><span class="tlk">${run.k + 1} / ${run.list.length}</span><span class="tlj">${l.jp}</span>${l.title}<span class="tlp">${pips}</span></div>`
+      + `<div class="tlesson">${done ? '<span class="tldone">見事 · Well done</span>' : glyphs(l.text)}</div><div class="th">N skip lesson · Esc menu</div>`;
+    if (!el) { el = document.createElement('div'); el.className = 'training'; document.body.appendChild(el); }
+    el.style.display = ''; el.classList.add('lesson');
+    if (html !== trainingShown) { el.innerHTML = html; trainingShown = html; }
+    return;
+  }
   const c = dummy.cfg, a = dummy.advantage;
   const adv = a === null ? '' : `<span class="ta ${a > 0 ? 'plus' : a < 0 ? 'minus' : ''}">${a > 0 ? '+' : ''}${a} frames</span>`;
   const html = `<div><b>1</b> dummy: <em>${c.behaviour}</em> <b>2</b> stance: <em>${c.stance}</em> <b>3</b> cut: <em>${c.reverse ? 'reverse' : 'normal'}</em></div>`
     + `<div class="th">${BEHAVIOUR_HELP[c.behaviour]}</div>`
     + `<div class="tl">${dummy.last || 'cut the dummy, block it, dodge it…'} ${adv}</div>`;
   if (!el) { el = document.createElement('div'); el.className = 'training'; document.body.appendChild(el); }
-  el.style.display = '';
+  el.style.display = ''; el.classList.remove('lesson');
   if (html !== trainingShown) { el.innerHTML = html; trainingShown = html; }
 }
 
@@ -1406,7 +1441,7 @@ function afterTick(m: Match): void {
   const w = m.world;
   if (!killReplay) logTick(m);
   if (m.iai && m.phase === 'fight' && !killReplay) iaiTick(m.iai, m.phaseTick - 1);
-  if (mode === 'training' && !killReplay) { dummy.observe(w); trainingPanel(); }
+  if (mode === 'training' && !killReplay) { dummy.observe(w); if (lessonRun?.step(w)) onLessonDone(); trainingPanel(); }
   const riposte = w.events.some((e) => e.type === 'catch' && e.critical);
   // What each fighter was doing on the tick before (for COUNTER / PUNISH: what the victim was caught in).
   const before = lastStates.get(m);
@@ -1794,7 +1829,12 @@ window.addEventListener('keydown', (e) => {
   if (mode === 'local') usingPad[Object.values(P2_KEYS).includes(e.code) ? 1 : 0] = false; else usingPad[0] = false;
   if (screens.key(e)) { e.preventDefault(); return; }
   if (howto && !e.repeat) { e.preventDefault(); endHowto(); return; }
-  if (mode === 'training' && !menuOpen && !e.repeat && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3')) {
+  if (mode === 'training' && !menuOpen && !e.repeat && e.code === 'KeyN' && lessonRun && lessonRun.doneAt < 0) {   // skip this lesson
+    lessonRun.next();
+    if (lessonRun.finished) lessonRun = null;
+    applyLesson(); return;
+  }
+  if (mode === 'training' && !menuOpen && !e.repeat && !lessonRun && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3')) {
     dummy.cycle(e.code === 'Digit1' ? 'behaviour' : e.code === 'Digit2' ? 'stance' : 'cut');
     trainingPanel(); return;
   }
@@ -2470,7 +2510,8 @@ const menuCtx: MenuCtx = {
   startMatch: (kind) => { gauntlet = kind === 'gauntlet' ? { k: 0, next: false } : null; start(kind === 'local' ? 'local' : 'bot'); },
   startMode: (m) => start(m),
   howTo: () => startHowto(),
-  training: () => start('training'),
+  training: (lessons) => { lessonRun = lessons ? new LessonRun(lessonsFor(settings.rules)) : null; start('training'); applyLesson(); },
+  lessonCount: () => ({ done: Math.min(lessonsDone(), lessonsFor(settings.rules).length), total: lessonsFor(settings.rules).length }),
   attract: () => { if (!match || mode !== 'demo') { if (net) leaveOnline(); start('demo', true); } },
   inMatch: () => match !== null && mode !== 'demo',
   isOnline: () => mode === 'online' && !!net?.session,
@@ -2550,6 +2591,8 @@ applyMono();
   dev.netbot = Number(q.get('netbot') ?? 0);
   // Dev: &gauntlet=K starts a gauntlet at fight K (0-4); &gcard=K just shows that fight's stage card.
   if (q.get('gauntlet')) { gauntlet = { k: Math.max(0, Math.min(GAUNTLET.length - 1, Number(q.get('gauntlet')))), next: false }; start('bot'); }
+  // Dev: ?mode=training&lesson=K opens the lessons at lesson K.
+  if (qm === 'training' && q.get('lesson') !== null) { lessonRun = new LessonRun(lessonsFor(settings.rules)); for (let k = 0; k < Number(q.get('lesson')); k++) lessonRun.next(); applyLesson(); }
   if (q.get('gcard')) { const k = Number(q.get('gcard')); stageCard(k, STAGES.find((x) => x.id === GAUNTLET[k]?.stage)?.name ?? '', 600000, () => {}); }
   // Dev: ?tune=1 opens the live feel panel (offline only: online peers must agree on every number).
   if (q.get('tune') === '1' && !q.get('room') && !q.get('host')) openTunePanel(() => [...new Set([settings.rules, match?.rules, match?.world.rules].filter((r): r is Ruleset => !!r))]);
