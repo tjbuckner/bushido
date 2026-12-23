@@ -95,6 +95,10 @@ export const YOJIMBO: CharacterLook = {
     'Katana and short sword like Musashi; he fights from the scabbard and draws when it counts.',
   scale: 1.0, weapon: KATANA_LOOK,
   models: { 0: 'models/yojimbo-0.glb', 1: 'models/yojimbo-1.glb' },   // 1: navy kimono, player 2 in mirror matches
+  // Measured on the built atlas (npx tsx logs/facepx.ts yojimbo-0): the projected front face ends near x 36.
+  // Brows slant down to the nose (rows 42-47), the eye sits at rows 49-55, the mouth under the moustache.
+  faces: { 0: { region: [0, 36, 40, 116], eye: [8, 49, 26, 55], iris: 19, brow: [0, 44, 15, 48], mouth: [0, 83, 19, 87], skin: [6, 66], shade: [5, 90],
+    painted: [0, 36, 38, 116] } },
   costumes: [
     { name: 'Charcoal', colors: { top: '#2b2d33', legs: '#8e948a', sash: '#1c1d22', feet: '#a87b56', hair: '#141110', crest: '#e4dfd2' }, flags: { hakama: true, crest: true } },
     { name: 'Navy', colors: { top: '#262c3e', legs: '#8e948a', sash: '#1c1d22', feet: '#a87b56', hair: '#141110', crest: '#e4dfd2' }, flags: { hakama: true, crest: true } },
