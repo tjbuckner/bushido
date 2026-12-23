@@ -99,7 +99,9 @@ export class KillSubtitle {
         .killsub.on { opacity: 1; }
         .hud .card { transition: opacity 300ms; }
         html.killsub-on .hud .card { opacity: 0; }   /* the top bar takes the name cards' place */
-        .killsub .ks-bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; }
+        /* Sized in the 1280 x 720 page (the layer is zoomed to the frame); the bottom bar grows upward to fit two lines. */
+        .killsub .ks-bar { position: absolute; left: 0; right: 0; height: 79px; background: #000; }
+        .killsub .ks-bar.bottom { height: auto; min-height: 79px; padding: 6px 40px; box-sizing: border-box; }
         .killsub .ks-bar.top { top: 0; }
         .killsub .ks-bar.bottom { bottom: 0; display: flex; align-items: center; justify-content: center; }
         .killsub .ks-text { text-align: center; color: #f4ecd8; font: 26px/1.25 Georgia, 'Times New Roman', serif; letter-spacing: .5px; }
