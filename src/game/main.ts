@@ -783,7 +783,7 @@ document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="
 </filter></svg>
 <style>
   /* Pictures and big lettering go through the block filter; small text uses the pixel font instead (.pxfont). */
-  html.ps1 #menu .title-jp, html.ps1 #menu .title, html.ps1 #menu .logo-jp, html.ps1 #menu .logo, html.ps1 #menu .press,
+  html.ps1 #menu .title-jp, html.ps1 #menu .title, html.ps1 #menu .logo-jp, html.ps1 #menu .logo, html.ps1 #menu .press, html.ps1 #menu .press-stay,
   html.ps1 #menu .tile, html.ps1 #menu .ready-bar, html.ps1 #menu .vs-mark,
   html.ps1 #menu .vs-left, html.ps1 #menu .vs-right, html.ps1 #menu .room-code, html.ps1 #menu .winner,
   html.ps1 .hud .portrait, html.ps1 .hud .pips, html.ps1 .hud .doll,

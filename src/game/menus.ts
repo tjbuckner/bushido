@@ -148,7 +148,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       enter: () => {
         ctx.attract();
         // Just watching: after a while the logo shrinks into the top-left corner so the demo bout shows,
-        // with a small PRESS START top-right. Moving the mouse brings it back. (Offsets ignore transforms.)
+        // while PRESS START stays where it was (a copy pinned at its spot). Moving the mouse brings it back.
         let timer = 0;
         const px = (v: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(v)) || 0;
         const tuck = () => {
@@ -156,19 +156,24 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
           if (!scr || !scr.offsetWidth) return;
           const fx = px('--fx'), fy = px('--fy'), fw = px('--fw') || innerWidth, fh = px('--fh') || innerHeight;
           const s = Math.min(0.42, (fw * 0.24) / scr.offsetWidth);
+          const press = scr.querySelector<HTMLElement>('.press')?.getBoundingClientRect();   // measured untransformed
           scr.style.transform = `translate(${fx + fw * 0.03 - scr.offsetLeft}px, ${fy + fh * 0.04 - scr.offsetTop}px) scale(${s})`;
           scr.classList.add('tucked');
-          if (!document.querySelector('#menu .press-corner')) document.querySelector('#menu')?.append(h('div', 'press-corner', 'PRESS START'));
+          if (press && !document.querySelector('#menu .press-stay')) {
+            const p = h('div', 'press-stay', 'PRESS START');
+            p.style.left = `${press.left}px`; p.style.top = `${press.top}px`;
+            document.querySelector('#menu')?.append(p);
+          }
         };
         const untuck = () => {
           const scr = document.querySelector<HTMLElement>('#menu .screen-title');
           if (scr) { scr.style.transform = ''; scr.classList.remove('tucked'); }
-          document.querySelector('#menu .press-corner')?.remove();
+          document.querySelector('#menu .press-stay')?.remove();
           clearTimeout(timer); timer = window.setTimeout(tuck, TUCK_AFTER_MS);
         };
         untuck();
         addEventListener('mousemove', untuck);
-        return () => { clearTimeout(timer); removeEventListener('mousemove', untuck); document.querySelector('#menu .press-corner')?.remove(); };
+        return () => { clearTimeout(timer); removeEventListener('mousemove', untuck); document.querySelector('#menu .press-stay')?.remove(); };
       },
       anyKey: () => screens.push('main'),
     },

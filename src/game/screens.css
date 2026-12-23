@@ -45,14 +45,11 @@
 @keyframes blink { 50% { opacity: 0; } }
 /* Idle on the title: the logo shrinks into the top-left corner (transform set in menus.ts). */
 #menu .screen-title { transform-origin: 0 0; transition: transform 1.1s cubic-bezier(0.6, 0, 0.2, 1); }
-#menu .screen-title .press { transition: opacity 0.3s; }
-#menu .screen-title.tucked .press { opacity: 0; animation: none; }
+#menu .screen-title.tucked .press { visibility: hidden; }
 /* The PS1 block filter's grid scales with the element and vanishes at corner size: plain lettering there. */
 html #menu .screen-title.tucked .logo-jp, html #menu .screen-title.tucked .logo, html #menu .screen-title.tucked .logo-img { filter: drop-shadow(0 0 6px rgba(0, 0, 0, 0.8)); }
-#menu .press-corner { position: absolute; right: calc(var(--fx) + var(--fw) * 0.03); top: calc(var(--fy) + var(--fh) * 0.045); padding: 4px 12px;
-  font: 12px 'Dela Gothic One', Anton, sans-serif; letter-spacing: 0.35em; color: #fbf7ee; background: rgba(8, 6, 6, 0.7);
-  animation: corner-in 0.4s 1s backwards, blink 1s 1.4s steps(2) infinite; }
-@keyframes corner-in { from { opacity: 0; } }
+#menu .press-stay { position: absolute; padding: 6px 22px; letter-spacing: 0.4em; font-family: 'Dela Gothic One', Anton, sans-serif;
+  font-size: 18px; color: #fbf7ee; background: rgba(8, 6, 6, 0.78); animation: blink 1s steps(2) infinite; }
 
 /* Character select */
 #menu .roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
