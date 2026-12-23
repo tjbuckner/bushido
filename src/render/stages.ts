@@ -93,8 +93,12 @@ export function applyEnv(scene: Scene, env: Env, lights: { hemi: { intensity: nu
 
 // Big enough that the demo camera, which roams in front of and behind the fighters, never sees an edge.
 function ground(scene: Scene, half: number, color: string, depth = 40): Mesh {
-  const g = MeshBuilder.CreateBox('ground', { width: half * 2 + 60, height: 0.1, depth }, scene);
-  g.position.set(0, -0.05, depth / 2 - 18);
+  // A grid of ~2 m tiles, not one box: a face of two huge triangles has corners far off-screen (some
+  // behind the camera), and the PS1 vertex snap moved those by metres in clip space, so the whole
+  // surface (and its depth) wobbled and puddles, ruts and blood lying on it flickered in and out.
+  const width = half * 2 + 60;
+  const g = MeshBuilder.CreateGround('ground', { width, height: depth, subdivisionsX: Math.ceil(width / 2), subdivisionsY: Math.ceil(depth / 2) }, scene);
+  g.position.set(0, 0, depth / 2 - 18);
   g.material = flat(scene, color);
   return g;
 }
@@ -578,9 +582,9 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
     crows.push({ node, wingL: wing(1), wingR: wing(-1), home, vel: Vector3.Zero(), t: Math.random() * 5, flying: false });
   }
   // The field: warm dark earth on the path, darker grass beyond.
-  const ground = MeshBuilder.CreateGround('dusk-ground', { width: 200, height: 80 }, scene);
+  const ground = MeshBuilder.CreateGround('dusk-ground', { width: 200, height: 80, subdivisionsX: 100, subdivisionsY: 40 }, scene);   // small tiles: see ground()
   ground.position.set(0, -0.005, 30); ground.material = unlit('dusk-ground', null, '#1c0c08');
-  const path = MeshBuilder.CreateGround('dusk-path', { width: half * 2 + 30, height: 1.6 }, scene);
+  const path = MeshBuilder.CreateGround('dusk-path', { width: half * 2 + 30, height: 1.6, subdivisionsX: Math.ceil(half + 15), subdivisionsY: 1 }, scene);
   path.position.set(0, 0.002, 0); path.material = unlit('dusk-path', null, '#2c160e');
   // Susuki (pampas grass): black blades, and feathery plumes whose tips catch the low sun.
   const blade = MeshBuilder.CreateBox('dusk-blade', { width: 0.03, height: 1, depth: 0.01 }, scene);
@@ -691,7 +695,7 @@ function rainVillage(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'
   // Ruts: darker wet tracks along the path.
   const rut = flat(scene, '#2a2019');
   for (const z of [-0.35, 0.4]) {
-    const r = MeshBuilder.CreateGround('rain-rut', { width: half * 2 + 30, height: 0.12 }, scene);
+    const r = MeshBuilder.CreateGround('rain-rut', { width: half * 2 + 30, height: 0.12, subdivisionsX: Math.ceil(half + 15), subdivisionsY: 1 }, scene);
     r.position.set(0, 0.007, z); r.material = rut;
   }
   // Farmhouses: timber walls under heavy thatched roofs, behind the line.

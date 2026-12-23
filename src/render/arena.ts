@@ -9,12 +9,14 @@ import { flat } from './ps1';
  */
 export function buildDojo(scene: Scene, halfWidth: number): void {
   const W = halfWidth * 2 + 6;
-  const floor = MeshBuilder.CreateBox('floor', { width: W, height: 0.1, depth: 6 }, scene);
-  floor.position.set(0, -0.05, 1);
+  // Small tiles, not one box: huge triangles wobble under the PS1 vertex snap (see stages.ts ground()).
+  const floor = MeshBuilder.CreateGround('floor', { width: W, height: 6, subdivisionsX: Math.ceil(W / 1.5), subdivisionsY: 4 }, scene);
+  floor.position.set(0, 0, 1);
   floor.material = flat(scene, '#5a4230');
   for (let x = -W / 2; x < W / 2; x += 0.6) {                         // board seams
-    const seam = MeshBuilder.CreateBox('seam', { width: 0.02, height: 0.005, depth: 6 }, scene);
-    seam.position.set(x, 0.012, 1);       // well clear of the floor: thinner flickers (depth precision)
+    // Flat strips in 0.75 m segments: one 6 m box had long triangles that wobbled under the vertex snap.
+    const seam = MeshBuilder.CreateGround('seam', { width: 0.025, height: 6, subdivisionsX: 1, subdivisionsY: 8 }, scene);
+    seam.position.set(x, 0.008, 1);
     seam.material = flat(scene, '#3d2c20');
   }
   const wall = MeshBuilder.CreateBox('wall', { width: W, height: 3.4, depth: 0.1 }, scene);
