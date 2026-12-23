@@ -32,6 +32,6 @@ export const newRoomCode = () => Array.from({ length: 4 }, () => ALPHABET[Math.f
 export const normalizeCode = (s: string) => s.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 export const peerId = (code: string) => `chanbara-clash-room-${code}`;
 
-export interface StartSettings { seed: number; stage: string; rules: Ruleset; costumes: [number, number]; firstTo: number; structure?: Structure; teamSize?: number; queue?: number }
+export interface StartSettings { seed: number; stage: string; variant?: 'normal' | 'sil'; rules: Ruleset; costumes: [number, number]; firstTo: number; structure?: Structure; teamSize?: number; queue?: number }
 
 export const BUILD_ID = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev';   // 'dev' under tsx tests

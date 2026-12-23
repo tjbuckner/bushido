@@ -41,7 +41,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Mesh } from '@babylonjs/core';
 import { InputManager, P1_KEYS, P2_KEYS } from '../input/input';
 import { bowPose, idlePose, limpPose, runPose, victoryPose, walkPose, RUN_STRIDE, STRIDE } from '../render/anim';
-import type { Stage, StageId } from '../render/stages';
+import type { Stage, StageId, StageVariant } from '../render/stages';
 import { STAGES, applyEnv, buildStage } from '../render/stages';
 import { DEFAULT_RULES } from '../sim/rules';
 import { RULE_PRESETS, savedPreset } from './presets';
@@ -118,16 +118,17 @@ function nextDemoStage(): StageId {
   return demoBag.pop()!;
 }
 
-function setStage(id: StageId): void {
+let shownVariant: StageVariant = 'normal';
+function setStage(id: StageId, variant: StageVariant = 'normal'): void {
   shownStage = id;
   ambience?.stop(); ambience = null;
   if (id === 'grass') ambience = play('wind', { volume: 0.35, loop: true });
   // Hazard scenery (the broken bridge) only when the match plays hazards; tug of war's ends are exits.
   const hz = !!match && match.rules.hazards && match.structure === 'duel';
-  if (stage.id === id && stageHazards === hz) return;
+  if (stage.id === id && stageHazards === hz && shownVariant === variant) return;
   stage.dispose();
-  stageHazards = hz;
-  stage = buildStage(scene, id, ARENA_HALF, { hazards: hz });
+  stageHazards = hz; shownVariant = variant;
+  stage = buildStage(scene, id, ARENA_HALF, { hazards: hz, variant });
   applyEnv(scene, stage.env, S);
 }
 const effects = new Effects(scene);
@@ -158,6 +159,7 @@ const settings = {
   blind: false, speed: 1, hitboxes: false,
   seed: null as number | null,           // fixed seed for repeatable bot matches (dev)
   stage: 'dojo' as StageId,
+  variant: 'normal' as StageVariant,     // the stage's look: normal, or its silhouette version (render/silhouette.ts)
   rules: { ...RULE_PRESETS[savedPreset()] } as Ruleset,   // the Rules menu's preset (Beginner / Full), saved in the browser
   structure: 'duel' as Structure,        // duel rounds, or Nidhogg tug of war
   teamSize: 1,                           // relay: players per team sharing a controller
@@ -503,7 +505,7 @@ function buildViews(m: Match): void {
       vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, severZone: null, sever: null, heldSide: null, deathKind: 'ragdoll', wound: null, notoBy: -1, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null, face: new FaceDriver(),
     };
   });
-  for (const v of views) silhouette(v.puppet, m.structure === 'iai' || !!stage.silhouette);
+  for (const v of views) silhouetteView(v, m.structure === 'iai' || !!stage.silhouette);
   applyMono();
 }
 
@@ -574,7 +576,12 @@ function iaiTick(st: IaiState, t: number): void {
 /** The iaijutsu draw shows the fighters as black silhouettes against the sunset (Sunset Field). */
 // An overlay pass in flat near-black over each mesh (no material swap: the puppets are pooled and
 // their own materials stay untouched for the other modes).
-function silhouette(p: Puppet, on: boolean): void { p.setSilhouette(on); }
+function silhouette(p: Puppet, on: boolean): void { p.setSilhouette(on, stage.silhouette ?? '#000000'); }
+/** The fighter and its dodge afterimages (ghost, trail): otherwise a lit, coloured copy flashes up beside the shape. */
+function silhouetteView(v: Pick<View, 'puppet' | 'ghost' | 'trail'>, on: boolean): void {
+  silhouette(v.puppet, on); silhouette(v.ghost, on);
+  for (const t of v.trail) silhouette(t, on);
+}
 
 /**
  * Shader warm-up: effects that stay hidden until something happens (charge glint, dodge ghost, wound
@@ -596,7 +603,7 @@ function warmEffects(on: boolean): void {
       for (const t of v.trail) t.setVisibility(0);
       const pm = v.puppet.root.getChildMeshes()[0];
       if (pm) { pm.renderOverlay = false; pm.overlayAlpha = 0; }
-      if (match?.structure === 'iai' || stage.silhouette) silhouette(v.puppet, true);   // the warm-up borrowed the overlay
+      if (match?.structure === 'iai' || stage.silhouette) silhouetteView(v, true);   // the warm-up borrowed the overlay
     }
   }
 }
@@ -758,7 +765,9 @@ function start(m: Mode, keepMenu = false, keepParty = false): void {
   match = new Match(sides, gf ? 1 : devFirst && m !== 'demo' && m !== 'training' ? devFirst : m === 'botbot' || m === 'demo' || m === 'training' ? 1e9 : settings.structure === 'iai' ? 3 : 5, seed, { ...settings.rules }, m === 'demo' || gf ? 'duel' : settings.structure, stageId, m === 'demo' || m === 'training' || gf ? 1 : settings.teamSize, m === 'demo' || m === 'training' || m === 'botbot' || gf ? 0 : settings.queue);
   recorder = m === 'bot' || m === 'local' ? new ReplayRecorder(match, seed) : null;
   player = null; savedRounds = 0;
-  setStage(stageId);
+  // The iaijutsu draw is always the silhouette version; the attract loop shows one now and then.
+  const variant: StageVariant = gf ? 'normal' : m === 'demo' ? (Math.random() < 0.3 ? 'sil' : 'normal') : settings.structure === 'iai' ? 'sil' : settings.variant;
+  setStage(stageId, variant);
   lastDemoStage = m === 'demo' ? curStageId() : lastDemoStage;
   buildViews(match);
   if (m === 'bot' || m === 'local') startLog(match, m, settings.stage);
@@ -1078,7 +1087,7 @@ function hostStart(): void {
   const ids = [p.lobby.queue[0]!, p.lobby.queue[1]!] as [string, string];
   const mem = ids.map((id) => p.member(id)!);
   const looks = mem.map((m) => (PLAYABLE.some((l) => l.id === m.look) ? m.look : MUSASHI.id)) as [string, string];
-  const s: StartSettings = { seed: (Date.now() % 100000) + 1, stage: settings.stage, rules: { ...settings.rules }, costumes: [0, looks[0] === looks[1] ? 1 : 0], firstTo: p.lobby.firstTo, structure: settings.structure, teamSize: 1, queue: 0 };
+  const s: StartSettings = { seed: (Date.now() % 100000) + 1, stage: settings.stage, variant: settings.structure === 'iai' ? 'sil' : settings.variant, rules: { ...settings.rules }, costumes: [0, looks[0] === looks[1] ? 1 : 0], firstTo: p.lobby.firstTo, structure: settings.structure, teamSize: 1, queue: 0 };
   p.lobby.fighters = ids;
   p.feed = new FeedBuilder();
   partyCall = null;
@@ -1117,7 +1126,7 @@ function startPartyMatch(s: StartSettings, ids: [string, string], names: [string
   m.rematchOnInput = false;
   match = m;
   startLog(m, 'online', s.stage ?? settings.stage);
-  setStage(s.stage as StageId);
+  setStage(s.stage as StageId, s.variant ?? 'normal');
   buildViews(m);
   effects.clear();
   lastRound = m.roundSeq;
@@ -2950,6 +2959,7 @@ applyMono();
   if (q.get('seed')) settings.seed = Number(q.get('seed'));
   const qs = STAGES.find((s) => s.id === q.get('stage'));
   if (qs) settings.stage = qs.id;
+  if (q.get('sil')) settings.variant = q.get('sil') === '1' ? 'sil' : 'normal';   // dev: &sil=1 silhouette version of the stage
   if (q.get('hazards')) settings.rules.hazards = q.get('hazards') === '1';   // dev: &hazards=1|0
   if (q.get('hp')) settings.rules.hpMode = q.get('hp') === '1';            // dev: &hp=1 HP-bar mode
   if (q.get('ps1') === '0') S.togglePs1(false);

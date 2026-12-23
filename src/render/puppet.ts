@@ -11,10 +11,12 @@ import '@babylonjs/core/Rendering/outlineRenderer';   // side effect: renderOver
 import { flat, flatOwn, makeDecal } from './ps1';
 
 /** One unlit pure-black material per scene for silhouettes (vertex-snapped like everything else). */
-const silMats = new WeakMap<Scene, StandardMaterial>();
-function silhouetteMat(scene: Scene): StandardMaterial {
-  let m = silMats.get(scene);
-  if (!m) { m = flatOwn(scene, '#000000', 'silhouette'); m.disableLighting = true; m.emissiveColor = new Color3(0, 0, 0); silMats.set(scene, m); }
+const silMats = new WeakMap<Scene, Map<string, StandardMaterial>>();
+function silhouetteMat(scene: Scene, color: string): StandardMaterial {
+  let byColor = silMats.get(scene);
+  if (!byColor) silMats.set(scene, (byColor = new Map()));
+  let m = byColor.get(color);
+  if (!m) { m = flatOwn(scene, color, 'silhouette'); m.disableLighting = true; m.fogEnabled = false; m.emissiveColor = new Color3(0, 0, 0); byColor.set(color, m); }
   return m;
 }
 import { loadedModel, preloadModel } from './models';
@@ -342,10 +344,12 @@ export class Puppet {
    * along the edges as white specks. Wound flashes still use the overlay (red over black).
    */
   silhouette = false;
-  setSilhouette(on: boolean): void {
-    if (on === this.silhouette) return;
-    this.silhouette = on;
-    const black = silhouetteMat(this.root.getScene());
+  private silColor = '#000000';
+  setSilhouette(on: boolean, color = '#000000'): void {
+    if (on === this.silhouette && color === this.silColor) return;
+    if (on && this.silhouette) this.setSilhouette(false);   // a new tone: swap back first
+    this.silhouette = on; this.silColor = color;
+    const black = silhouetteMat(this.root.getScene(), color);
     for (const m of new Set([...this.root.getChildMeshes(), ...this.meshes])) {   // meshes: includes the ribbons (world space)
       if (m.metadata?.bladeLine) continue;
       if (on) { m.metadata = { ...m.metadata, silOrig: m.material }; m.material = black; }

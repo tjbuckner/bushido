@@ -29,7 +29,7 @@ export const PS1 = {
   affine: 0.7,
 };
 
-class Ps1VertexSnap extends MaterialPluginBase {
+export class Ps1VertexSnap extends MaterialPluginBase {
   /** Pulls the written depth toward the camera (NDC units): for things lying on the floor. */
   depthBias = 0;
   constructor(material: Material, depthBias = 0) {

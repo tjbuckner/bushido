@@ -27,7 +27,7 @@ export interface PartyView {
 }
 
 export interface MenuSettings {
-  botLevel: number; blind: boolean; stage: string; structure: Structure; rules: Ruleset;
+  botLevel: number; blind: boolean; stage: string; variant: 'normal' | 'sil'; structure: Structure; rules: Ruleset;
   /** Relay: players per team, sharing the side's controller (1 = normal 1v1). */
   teamSize: number;
   /** Winner stays on: players in the line (3-8), 0 = off. Duel only. */
@@ -143,8 +143,13 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
   ];
   const partyValue = () => (S.queue ? 'Winner stays on' : S.teamSize > 1 ? `Relay ${S.teamSize}` : S.fighters > 2 ? `Brawl ${S.fighters}` : 'Off');
   const stageItem = (): Item => ({
-    label: 'Stage', value: () => ctx.stages.find((s) => s.id === S.stage)?.name ?? S.stage,
-    change: (d) => { S.stage = cycle(ctx.stages.map((s) => s.id), S.stage, d); },
+    // Each stage twice: its normal look, then its silhouette version.
+    label: 'Stage', value: () => (ctx.stages.find((s) => s.id === S.stage)?.name ?? S.stage) + (S.variant === 'sil' ? ' · Silhouette' : ''),
+    change: (d) => {
+      const all = ctx.stages.flatMap((s) => [`${s.id}|normal`, `${s.id}|sil`]);
+      const [id, v] = cycle(all, `${S.stage}|${S.variant}`, d).split('|') as [string, 'normal' | 'sil'];
+      S.stage = id; S.variant = v;
+    },
   });
 
   screens.register(

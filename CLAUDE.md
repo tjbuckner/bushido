@@ -37,6 +37,8 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   `weapons.ts` looks, `ps1.ts` the PS1 effect. Import Babylon by deep path
   (`@babylonjs/core/Meshes/meshBuilder`), never the package root: the root pulls in all of it (5x bigger).
 - `src/render/stages.ts`: stages (dojo, bamboo, snow, grass, dusk, rain) with their own env; scenery may react to blades.
+- `src/render/silhouette.ts`: every stage's silhouette version (`&sil=1`, menu: Stage ... · Silhouette; the draw always uses it): repaints the
+  stage by depth in one colour family (`SIL_PALETTES`), new sky + sun/moon, fighters and afterimages in the nearest tone. Presentation only.
 - `src/render/anim.ts`: presentation-only poses (idle, victory). Never feeds the sim.
 - Scene changes use the Kurosawa wipe (`src/game/wipe.ts`); demo mode (`?mode=demo`) is the attract
   loop with `src/game/showcase.ts` as its camera director.
