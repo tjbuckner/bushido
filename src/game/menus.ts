@@ -115,13 +115,13 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
   });
   /** Party modes (bigger groups), one at a time: winner stays on, relay, brawl. Offline only. */
   const partyItems = (): Item[] => [
-    { label: 'Winner stays on', value: () => (S.queue ? `${S.queue} players` : 'Off'),
+    { label: 'Winner stays on', tag: 'BETA', value: () => (S.queue ? `${S.queue} players` : 'Off'),
       sub: 'A line of players, two controllers: win and you stay on; lose and you hand over the pad.',
       change: (d: number) => { const q = S.queue ? S.queue + (d < 0 ? -1 : 1) : d < 0 ? 0 : 4; S.queue = q < 3 || q > 8 ? 0 : q; if (S.queue) { S.structure = 'duel'; S.teamSize = 1; S.fighters = 2; } } },
-    { label: 'Relay', value: () => (S.teamSize > 1 ? `${S.teamSize} per side` : 'Off'),
+    { label: 'Relay', tag: 'BETA', value: () => (S.teamSize > 1 ? `${S.teamSize} per side` : 'Off'),
       sub: 'Teammates share a controller and pass it on: in a tug each time your side is cut down, in a duel when your side loses a round.',
       change: (d: number) => { S.teamSize = Math.max(1, Math.min(4, S.teamSize + (d < 0 ? -1 : 1))); if (S.teamSize > 1) { S.queue = 0; S.fighters = 2; } } },
-    { label: 'Brawl', value: () => (S.fighters > 2 ? `${S.fighters} fighters` : 'Off'),
+    { label: 'Brawl', tag: 'BETA', value: () => (S.fighters > 2 ? `${S.fighters} fighters` : 'Off'),
       sub: 'Everyone for themselves, last one standing takes the round. Extra fighters are bots. Duels only.',
       change: (d: number) => { S.fighters = Math.max(2, Math.min(4, S.fighters + (d < 0 ? -1 : 1))); if (S.fighters > 2) { S.queue = 0; S.teamSize = 1; S.structure = 'duel'; } } },
     { label: 'BACK', act: () => screens.pop() },
@@ -180,7 +180,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'VS CPU', sub: 'You against the computer.', act: () => { pending = 'cpu'; screens.push('setup'); } },
         { label: 'GAUNTLET', sub: 'Five opponents in a row, one round each, one life. A new stage and a tougher foe every fight.', act: () => { pending = 'gauntlet'; screens.push('select'); } },
         { label: 'VS PLAYER', sub: 'Two players, one machine: shared keyboard or two pads.', act: () => { pending = 'local'; screens.push('setup'); } },
-        { label: 'ONLINE', sub: 'Play a friend anywhere with a 4-letter room code.', act: () => screens.push('online') },
+        { label: 'ONLINE', tag: 'BETA', sub: 'Play a friend anywhere with a 4-letter room code. Beta: some strict networks (office Wi-Fi) can\u2019t connect yet.', act: () => screens.push('online') },
         { label: 'TRAINING', sub: 'Practise on a dummy that guards, attacks, dodges or catches. Shows frame advantage.', act: () => ctx.training() },
         { label: 'THE BASICS', sub: 'One page: how a duel works and what the buttons do.', act: () => screens.push('basics') },
         { label: 'HOW TO PLAY', sub: 'A two-minute video of every move, played on the real game.', act: () => ctx.howTo() },
@@ -200,7 +200,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         ...(pending === 'cpu' ? [
           { label: 'CPU level', value: () => String(S.botLevel), change: (d: 1 | -1) => { S.botLevel = Math.max(1, Math.min(9, S.botLevel + d)); } },
         ] : []),
-        { label: 'Party modes…', value: partyValue, sub: 'For bigger groups: winner stays on, relay, brawl.', act: () => screens.push('party') },
+        { label: 'Party modes…', tag: 'BETA', value: partyValue, sub: 'For bigger groups: winner stays on, relay, brawl.', act: () => screens.push('party') },
         { label: 'Rules…', act: () => screens.push('rules') },
         { label: 'CONTINUE', act: () => screens.push('select') },
       ],
@@ -424,7 +424,8 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'Bot vs bot', sub: 'Watch two CPUs fight (debug panel: speed, pause, hitboxes, stats).', act: () => ctx.startMode('botbot') },
         { label: 'Attract demo', sub: 'CPUs spar while the camera roams. Esc for the menu.', act: () => ctx.startMode('demo') },
         { label: 'Character viewer', act: () => { location.href = 'characters.html'; } },
-        { label: 'Download game logs', sub: 'Every human-played match (last 30): rounds, hits by zone, clashes, catches.', act: () => ctx.downloadLogs() },
+        // Dev tool: only with ?dev=1.
+        ...(new URLSearchParams(location.search).get('dev') === '1' ? [{ label: 'Download game logs', sub: 'Every human-played match (last 30): rounds, hits by zone, clashes, catches.', act: () => ctx.downloadLogs() }] : []),
       ],
     },
     {

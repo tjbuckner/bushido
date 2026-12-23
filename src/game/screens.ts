@@ -14,6 +14,7 @@ export interface Item {
   change?: (dir: 1 | -1) => void;
   act?: () => void;                // confirm
   disabled?: boolean;
+  tag?: string;                    // a small badge after the label, e.g. BETA for modes still being tested
 }
 
 export interface Screen {
@@ -184,7 +185,9 @@ export class Screens {
       const list = el('div', 'items');
       items.forEach((it, i) => {
         const row = el('div', `item${i === top.focus ? ' focus' : ''}${it.disabled ? ' disabled' : ''}${it.value ? ' choice' : ''}`);
-        row.appendChild(el('span', 'label', it.label));
+        const lab = el('span', 'label', it.label);
+        if (it.tag) lab.appendChild(el('span', 'tag', it.tag));
+        row.appendChild(lab);
         if (it.value) {
           const v = el('span', 'value');
           v.append(el('span', 'arrow', '◀'), el('span', 'v', it.value()), el('span', 'arrow', '▶'));
