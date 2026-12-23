@@ -128,8 +128,10 @@ export interface Ruleset {
   /** Sneak attack (match rule, off by default): a human pressing a cut during the intro bow breaks it and can
    *  move and cut while the other still bows; with bushidoCode a kill that way is DISHONOURED. */
   bowAttack?: boolean;
+  /** Dirt kick: Down + Catch kicks dirt in the eyes of an enemy in front (DIRT). Dishonourable under bushidoCode. */
+  dirtKick?: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false, stickyFacing: true, rollPast: true, barehandCatch: true, bladeLock: true, bushidoCode: true };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false, stickyFacing: true, rollPast: true, barehandCatch: true, bladeLock: true, bushidoCode: true, dirtKick: true };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short
@@ -185,6 +187,9 @@ export const KICK = { speed: 8, drop: 3.6, reach: 0.1, knockdown: 40, push: 0.6,
 /** Slide (Ruleset.slide): `dist` m over `move` frames (fastest first), then `recovery` frames, ending crouched. */
 export const SLIDE = { dist: 2.4, move: 22, recovery: 14 } as const;
 export const SHOVE = { startup: 7, active: 3, recovery: 22, reach: 0.95, push: 0.7, knockdown: 36 } as const;
+/** Dirt kick (Ruleset.dirtKick, Down + Catch): a shove-timed flick of the foot that throws dirt in the eyes of an enemy
+ *  in front within `reach`: `blind` frames unable to catch (bots lose their reads; a human's screen goes dark). A long recovery. */
+export const DIRT = { reach: 2.1, depth: 0.5, blind: 150, recovery: 32 } as const;
 
 /** Frames an attacker is left open after being blocked by a guard. */
 export const BLOCKED_FRAMES = 22;

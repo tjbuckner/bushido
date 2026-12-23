@@ -146,6 +146,13 @@ export function poseOf(f: Fighter): Pose {
     const y = s.stance === 'high' ? 1.62 : s.stance === 'mid' ? 1.2 : 0.86;
     const hand = v3(0.16, y, 0.4), dir = v3(-1, s.stance === 'high' ? 0.25 : 0.1, 0.35);
     p = { ...base, handR: lerp(base.handR, hand, u), dir: lerp(norm(base.dir), norm(dir), u), lean: base.lean + 0.05 * u };
+  } else if (s.t === 'shove' && s.dirt) {
+    // Dirt kick: guard held, weight back, the front foot scoops up and flicks forward off the ground.
+    const u = s.frame < SHOVE.startup ? ease(s.frame / SHOVE.startup)
+      : s.frame < SHOVE.startup + SHOVE.active ? 1 : 1 - ease((s.frame - SHOVE.startup - SHOVE.active) / 32);
+    const flick = s.frame >= SHOVE.startup ? 1 : 0.3;
+    p = { ...base, lean: base.lean - 0.1 * u,
+      footR: add(base.footR, v3(0, 0.08 + 0.3 * u * flick, 0.25 * u + 0.25 * u * flick)), hips: add(base.hips, v3(0, -0.04 * u, -0.06 * u)) };
   } else if (s.t === 'shove') {
     // Sword hand pulled back to the hip, off hand thrust forward at chest height, body behind it.
     const u = s.frame < SHOVE.startup ? ease(s.frame / SHOVE.startup)

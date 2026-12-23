@@ -40,13 +40,14 @@ export interface PromptPlayer {
   throws?: boolean;      // rules.throws
   nearDrop: boolean;     // disarmed and standing over a dropped weapon
   bareCatch?: boolean;   // rules.barehandCatch: bare hands can catch a blade
+  dirt?: boolean;        // rules.dirtKick: Down + L1 kicks dirt
   hint?: string | null;  // a one-line tip for the moment (enemy behind you, they're open...)
   learned?: Partial<Record<Btn, boolean>>;   // used often enough: the label fades (unless it says something unusual)
 }
 
 function verbs(p: PromptPlayer): Record<Btn, Label> {
   const f = p.fighter;
-  const fwd = p.intent.moveX * f.facing > 0.5, back = p.intent.moveX * f.facing < -0.5;
+  const fwd = p.intent.moveX * f.facing > 0.5, back = p.intent.moveX * f.facing < -0.5, dn = p.intent.moveY < -0.5;
   const thrown = f.sidearm ? f.weapon.sidearm : f.weapon.throwable;
   if (f.state.t === 'lock') return { sq: { text: 'MASH!' }, tri: { text: 'MASH!' }, ci: null, x: null, l1: null };   // blade lock
   // The cut you'd throw from this stance, named by the weapon's data.
@@ -59,7 +60,7 @@ function verbs(p: PromptPlayer): Record<Btn, Label> {
     tri: cut('reverse'),
     ci: { text: 'Sidestep' },
     x: { text: 'Jump' },
-    l1: p.nearDrop ? { text: 'Pick up' } : back && p.throws && !f.disarmed && thrown ? { text: `Throw ${thrown.name.toLowerCase()}` } : !p.catches ? null : fwd ? { text: 'Shove' } : f.disarmed ? (p.bareCatch ? { text: `Blade catch ${f.stance}` } : null) : { text: `Catch ${f.stance}` },
+    l1: p.nearDrop ? { text: 'Pick up' } : dn && !fwd && !back && p.dirt && f.pos.y <= 0 ? { text: 'Dirt kick' } : back && p.throws && !f.disarmed && thrown ? { text: `Throw ${thrown.name.toLowerCase()}` } : !p.catches ? null : fwd ? { text: 'Shove' } : f.disarmed ? (p.bareCatch ? { text: `Blade catch ${f.stance}` } : null) : { text: `Catch ${f.stance}` },
   };
 }
 
@@ -78,7 +79,7 @@ export function promptsHtml(p: PromptPlayer, over = false): string {
     const on = verb !== null;
     const cls = `pbtn${b === 'l1' ? ' shoulder' : ''}${on ? '' : ' off'}${HELD[b](p.intent) ? ' held' : ''}`;
     const key = p.pad ? '' : `<span class="pkey">${keyName(p.keys[KEY_OF[b]])}</span>`;
-    // Learned: the usual label fades; unusual ones (Shove, Throw, Blade catch, MASH!) always show.
+    // Learned: the usual label fades; unusual ones (Shove, Throw, Blade catch, Dirt kick, MASH!) always show.
     const usual = b === 'l1' ? !!verb && verb.text.startsWith('Catch') : verb?.text !== 'MASH!';
     const text = verb && !(p.learned?.[b] && usual) ? `<span class="pverb" style="left:${x}px;top:${y + (b === 'l1' ? 22 : verb?.kanji ? 37 : 30)}px">${verb.text}${verb.kanji ? `<em>${verb.kanji}</em>` : ''}</span>` : '';
     return `<div class="${cls}" style="left:${x}px;top:${y}px;--c:${COLOR[b]}"><span class="pglyph">${GLYPH[b]}</span>${key}</div>${on ? text : ''}`;

@@ -2,7 +2,7 @@ import { FISTS } from './data/fists';
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
 import { isCharged, legsOut, zoneDisabled } from './fighter';
-import { BLOCKED_FRAMES, CATCH, CHARGE, EVADE_FREEZE, HITSTOP, HP, KICK, KNOCK, LOCK, PERFECT_DODGE_FRAMES, SHOVE } from './rules';
+import { BLOCKED_FRAMES, CATCH, CHARGE, EVADE_FREEZE, HITSTOP, HP, KICK, KNOCK, LOCK, PERFECT_DODGE_FRAMES, DIRT, SHOVE } from './rules';
 import type { Ruleset } from './rules';
 import type { Capsule, Seg, Vec3, Zone } from './types';
 import { v3 } from './types';
@@ -123,6 +123,7 @@ export type SimEvent =
   | { type: 'clash'; a: number; b: number; perfect: boolean; by?: number; at: Vec3; block?: boolean; charged?: number }  // block: a = attacker, b = guard; charged: a full charge won it
   | { type: 'evade'; attacker: number; defender: number; at: Vec3 }                       // a perfect dodge
   | { type: 'catch'; catcher: number; attacker: number; critical: boolean; at: Vec3; bare?: boolean }     // a caught cut (bare: caught in bare hands, the sword changes hands)
+  | { type: 'dirt'; kicker: number; target: number; at: Vec3 }                            // dirt kicked in the target's eyes (DIRT)
   | { type: 'shove'; shover: number; target: number; at: Vec3 }                           // a knockdown
   | { type: 'kick'; kicker: number; target: number; at: Vec3; caught?: boolean }          // dive kick: knockdown, or caught (the kicker goes down)
   | { type: 'disarm'; fighter: number; at: Vec3; flick?: number }                         // weapon knocked out of the hand (flick: by that fighter's stance flick)
@@ -482,8 +483,17 @@ export function resolveCombat(fighters: readonly Fighter[], events: SimEvent[], 
  */
 export function resolveShoves(fighters: readonly Fighter[], events: SimEvent[]): void {
   const landed: { s: Fighter; t: Fighter }[] = [];
+  const dirtied: { s: Fighter; t: Fighter }[] = [];
   for (const s of fighters) {
     if (s.state.t !== 'shove' || s.state.frame !== SHOVE.startup || s.hitstop > 0 || s.state.landed) continue;
+    if (s.state.dirt) {   // dirt kick: everyone in front, on the line and in reach (dodging out of the line avoids it)
+      for (const t of fighters) {
+        if (!enemies(s, t) || t.state.t === 'dead' || Math.abs(t.pos.z - s.pos.z) > DIRT.depth) continue;
+        if ((t.pos.x - s.pos.x) * s.facing < 0 || Math.abs(t.pos.x - s.pos.x) > DIRT.reach) continue;
+        dirtied.push({ s, t });
+      }
+      continue;
+    }
     for (const t of fighters) {
       if (!enemies(s, t) || t.state.t === 'dead' || t.state.t === 'dodge' || t.pos.y > 0) continue;
       if (Math.abs(t.pos.z - s.pos.z) > 0.3 || (t.pos.x - s.pos.x) * s.facing < 0 || Math.abs(t.pos.x - s.pos.x) > SHOVE.reach) continue;
@@ -492,6 +502,11 @@ export function resolveShoves(fighters: readonly Fighter[], events: SimEvent[]):
       landed.push({ s, t });
       break;
     }
+  }
+  for (const { s, t } of dirtied) {
+    if (s.state.t === 'shove') s.state.landed = true;
+    t.blind = DIRT.blind;
+    events.push({ type: 'dirt', kicker: s.id, target: t.id, at: v3((s.pos.x + t.pos.x) / 2, 1.5, t.pos.z) });
   }
   for (const { s, t } of landed) {
     if (s.state.t === 'shove') s.state.landed = true;   // still on its live frame after the hit-pause: don't land again

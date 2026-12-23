@@ -3,14 +3,14 @@ import { DEFAULT_RULES, type Ruleset } from '../sim/rules';
 /**
  * Rule presets for the Rules menu. Beginner keeps the core duel (move, stance, the two cuts,
  * sidestep, catch/shove, blade lock, the one-cut kill) and turns off the moves that take learning:
- * throws, dive kick, slide, roll and turn, stance flick, charged cuts, leg wounds, the bare-hand catch.
+ * throws, dive kick, slide, roll and turn, stance flick, charged cuts, leg wounds, the bare-hand catch, dirt kick.
  * Full is everything (the shipped defaults). Editing any rule makes it Custom.
  */
 export const RULE_PRESETS = {
   Beginner: {
     ...DEFAULT_RULES,
     throws: false, diveKick: false, slide: false, rollPast: false, stanceFlick: false, chargedCuts: false,
-    legWounds: false, barehandCatch: false, swordArmSwitch: false,
+    legWounds: false, barehandCatch: false, swordArmSwitch: false, dirtKick: false,
   } as Ruleset,
   Full: { ...DEFAULT_RULES } as Ruleset,
 };

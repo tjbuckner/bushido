@@ -74,7 +74,7 @@ export interface RoundLog {
   flicks: number;                // swords knocked away by a stance flick (Ruleset.stanceFlick)
   disarms: number;
   dishonour?: number;            // team that won by a dishonourable kill (Ruleset.bushidoCode), -1 none
-  why?: string;                  // 'downed' | 'fleeing'
+  why?: string;                  // 'downed' | 'blinded' | 'bow'
 }
 
 export interface MatchSnapshot {
@@ -218,7 +218,7 @@ export class Match {
     // Bushido code: how each fighter stood before this tick (down, or running away with their back turned).
     // (A real fleeing back can't happen in 1v1: fighters always turn to face their opponent.)
     const code = this.rules.bushidoCode && (this.phase === 'fight' || bowing) && this.structure !== 'tug';
-    const pre = code ? w.fighters.map((f) => (f.state.t === 'stagger' && f.state.down ? 'downed' : '')) : null;
+    const pre = code ? w.fighters.map((f) => (f.state.t === 'stagger' && f.state.down ? 'downed' : f.blind > 0 ? 'blinded' : '')) : null;
     stepWorld(w, intents);
     this.lastIntents = intents;
     if (pre) for (const e of w.events) {

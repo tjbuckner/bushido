@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import {
-  BACKSTEP, ROLL, TURN, CATCH, CHARGE, HP, KICK, KNOCK, SLIDE, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
+  BACKSTEP, DIRT, ROLL, TURN, CATCH, CHARGE, HP, KICK, KNOCK, SLIDE, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
 import type { Ruleset } from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, ThrowDef, Vec3, WeaponDef, Zone } from './types';
@@ -16,7 +16,7 @@ export type FState =
   | { t: 'dodge'; frame: number; evaded?: boolean; roll?: boolean }   // evaded: a perfect dodge (no recovery); roll: rolling past (Ruleset.rollPast)
   | { t: 'stagger'; frame: number; duration: number; down?: boolean }   // down: knocked down by a shove
   | { t: 'catch'; frame: number; stance: Stance }    // a hold, live at that stance's height
-  | { t: 'shove'; frame: number; landed?: boolean }   // landed: it has knocked someone down (lands once)
+  | { t: 'shove'; frame: number; landed?: boolean; dirt?: boolean }   // landed: it has knocked someone down (lands once); dirt: a dirt kick (Ruleset.dirtKick)
   | { t: 'pickup'; frame: number }                  // bending to grab a dropped weapon
   | { t: 'backstep'; frame: number }                // double-tap back: a quick hop away
   | { t: 'throw'; frame: number; kind: 'side' | 'main'; stance: Stance }   // Catch + Back (throws.ts releases it)
@@ -25,7 +25,7 @@ export type FState =
   | { t: 'lock'; frame: number; with: number; bal: number }   // blade lock with fighter `with`; bal = my net presses (+ = winning)
   | { t: 'dead' };
 
-type Action = 'normal' | 'reverse' | 'jump' | 'dodge' | 'catch' | 'shove' | 'throw' | 'kick' | 'roll' | 'turn';
+type Action = 'normal' | 'reverse' | 'jump' | 'dodge' | 'catch' | 'shove' | 'dirt' | 'throw' | 'kick' | 'roll' | 'turn';
 
 export interface Fighter {
   id: number;
@@ -47,6 +47,7 @@ export interface Fighter {
   disarmed: boolean;
   sidearm: boolean;                    // still carrying the weapon's sidearm (thrown first)
   hitstop: number;                     // frames left frozen (see rules.ts HITSTOP)
+  blind: number;                       // frames of dirt in the eyes left (DIRT): can't catch
   push: number;                        // knockback still to slide, metres along world x (see KNOCK)
   sprint: boolean;                     // double-tapped forward: running (see SPRINT)
   lastFwd: number;                     // tick of the last forward press, for the double tap
@@ -62,7 +63,7 @@ export function createFighter(id: number, team: number, weapon: WeaponDef, x: nu
   for (const zone of ZONES) wounds[zone] = 0;
   return {
     id, team, weapon, sword: weapon, pos: v3(x, 0, 0), vy: 0, facing, target: -1, stance: 'mid', stanceFrom: 'mid', stanceDur: 0, stanceT: 0, crouching: false,
-    state: { t: 'idle' }, wounds, hp: HP.max, disarmed: false, sidearm: !!weapon.sidearm, hitstop: 0, push: 0, sprint: false, lastFwd: -999, lastBack: -999, buffer: null,
+    state: { t: 'idle' }, wounds, hp: HP.max, disarmed: false, sidearm: !!weapon.sidearm, hitstop: 0, blind: 0, push: 0, sprint: false, lastFwd: -999, lastBack: -999, buffer: null,
     prev: NO_INTENT, lastBlade: null, lastClashBlade: null,
   };
 }
@@ -152,7 +153,7 @@ function tryAction(f: Fighter, a: Action, tick: number, rules?: Ruleset, behind 
       f.state = { t: 'dodge', frame: 0 };
       return true;
     case 'catch':
-      if (!grounded(f) || (f.disarmed && !rules?.barehandCatch) || f.stanceT > 0) return false;   // bare hands catch only with Ruleset.barehandCatch (pick-ups: world.ts)
+      if (!grounded(f) || (f.disarmed && !rules?.barehandCatch) || f.stanceT > 0 || f.blind > 0) return false;   // can't catch what you can't see   // bare hands catch only with Ruleset.barehandCatch (pick-ups: world.ts)
       f.crouching = false;
       f.state = { t: 'catch', frame: 0, stance: f.stance };
       return true;
@@ -160,6 +161,11 @@ function tryAction(f: Fighter, a: Action, tick: number, rules?: Ruleset, behind 
       if (!grounded(f) || legsOut(f) === 2) return false;      // no leverage on your knees
       f.crouching = false;
       f.state = { t: 'shove', frame: 0 };
+      return true;
+    case 'dirt':
+      if (!grounded(f) || legsOut(f) > 0) return false;      // needs a good leg to kick with
+      f.crouching = false;
+      f.state = { t: 'shove', frame: 0, dirt: true };
       return true;
     case 'throw': {
       if (!grounded(f) || f.disarmed || f.stanceT > 0) return false;
@@ -197,11 +203,13 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
     : intent.attackNormal && !prev.attackNormal ? 'normal'
     : intent.attackReverse && !prev.attackReverse ? 'reverse'
     : intent.catch && !prev.catch && rules?.throws && intent.moveX * f.facing < -0.5 ? 'throw'
+    : intent.catch && !prev.catch && rules?.dirtKick && down(intent) && Math.abs(intent.moveX) < 0.5 && grounded(f) ? 'dirt'
     : intent.catch && !prev.catch && rules?.catches ? (intent.moveX * f.facing > 0.5 ? 'shove' : 'catch')
     : intent.dodge && !prev.dodge ? (rules?.rollPast && intent.moveX * f.facing > 0.5 ? 'roll' : rules?.stickyFacing && intent.moveX * f.facing < -0.5 ? 'turn' : 'dodge')
     : intent.jump && !prev.jump ? 'jump' : null;
   if (pressed) f.buffer = { action: pressed, ttl: INPUT_BUFFER_FRAMES };
 
+  if (f.blind > 0) f.blind--;
   if (f.hitstop > 0) { f.hitstop--; return; }   // frozen: no movement, no gravity, no timers
   if (f.push !== 0) {                           // knockback slides out over a few frames
     const d = f.push * KNOCK.rate;
@@ -286,7 +294,7 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
       break;
     case 'shove':
       s.frame += 1;
-      if (s.frame >= SHOVE.startup + SHOVE.active + SHOVE.recovery) f.state = { t: 'idle' };
+      if (s.frame >= SHOVE.startup + SHOVE.active + (s.dirt ? DIRT.recovery : SHOVE.recovery)) f.state = { t: 'idle' };
       break;
     case 'throw': {
       // The blade leaves the hand on frame `startup` (throws.ts); the katana's throw is read from

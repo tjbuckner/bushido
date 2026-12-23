@@ -13,7 +13,7 @@ export function rankOf(log: readonly RoundLog[], winner: number, structure: stri
   if (!won.length) return null;
   // The bushido code outranks everything: one dishonourable kill and that's your title.
   const shame = won.find((r) => r.dishonour === winner);
-  if (shame) return { kanji: '卑怯', name: 'DISHONOURED', why: shame.why === 'downed' ? 'Cut down an enemy who was on the ground.' : 'Attacked during the bow.' };
+  if (shame) return { kanji: '卑怯', name: 'DISHONOURED', why: shame.why === 'downed' ? 'Cut down an enemy who was on the ground.' : shame.why === 'blinded' ? 'Cut down an enemy with dirt in their eyes.' : 'Attacked during the bow.' };
   const secs = won.reduce((a, r) => a + r.ticks, 0) / won.length / 60;
   const sum = (k: 'perfects' | 'evades' | 'blocks' | 'throwKills' | 'catches') => log.reduce((a, r) => a + r[k], 0);
   const oneCut = won.every((r) => Object.values(r.hits).reduce((a, n) => a + (n ?? 0), 0) <= 1);

@@ -174,11 +174,13 @@ export class Bot {
   private nextThink = 0;
   private desired = 1.2;                    // preferred distance to the target
   private wantStance: Stance = 'mid';
-  private queued: AttackKind | 'dodge' | 'catch' | 'shove' | 'throw' | null = null;
+  private queued: AttackKind | 'dodge' | 'catch' | 'shove' | 'throw' | 'dirt' | null = null;
   private guardStance: Stance | null = null;   // holding guard against a throw: the height to guard at
   private sawWindup = false;                    // already reacted to the target's current throw wind-up
   /** Experiments: scale every bot's throw rate (Ruleset.throws). */
   static throwRate = 0.15;
+  /** Dirt kicks (Ruleset.dirtKick), x aggression, when the target stands still just outside shove range. Dev: &dirt=1. */
+  static dirtRate = 0.04;
   /** Experiments: chance per decision (x aggression) to flick when blades are crossed (Ruleset.stanceFlick). */
   static flickRate = 1;   // npx tsx logs/throwtune.ts sweep, 2026-12-22: keeps round length and skill gaps near throws-off
   /** Chance per neutral decision (x aggression) to jump in with a dive kick / run in with a slide. */
@@ -236,6 +238,14 @@ export class Bot {
     const dx = target.x - me.pos.x;
     const dist = Math.abs(dx);
     const toward = dx >= 0 ? 1 : -1;
+    // Dirt in the eyes (DIRT): no reads at all. Back off, and swing blindly if they sound close.
+    if (me.blind > 0) {
+      if (me.state.t === 'idle' && grounded(me)) {
+        if (dist < 1.8 && !this.last.attackNormal && this.rng() < 0.05) out.attackNormal = true;
+        else out.moveX = -toward * 0.7;
+      }
+      return this.finish(out);
+    }
     const myMove = (k: AttackKind) => me.weapon.moves.find((m) => m.stance === me.stance && m.kind === k);
     const inRange = (k: AttackKind) => { const m = myMove(k); return !!m && dist <= moveReach(me.weapon, m); };
     const canAct = me.state.t === 'idle' && grounded(me);
@@ -327,6 +337,7 @@ export class Bot {
         else if (shoveable && this.rng() < T.aggression * 1.5) this.queued = 'shove';
         else if (w.rules.diveKick && dist > 1.9 && dist < 2.6 && target.state === 'idle' && legsOut(me) === 0 && this.rng() < T.aggression * Bot.kickRate) this.kickSeq = 0;
         else if (w.rules.slide && dist > 2.8 && dist < 4 && target.stance !== 'low' && target.state === 'idle' && legsOut(me) === 0 && this.rng() < T.aggression * Bot.slideRate) this.slideSeq = 0;
+        else if (w.rules.dirtKick && dist > 1.0 && dist < 1.9 && target.state === 'idle' && legsOut(me) === 0 && this.rng() < T.aggression * Bot.dirtRate) this.queued = 'dirt';
         else if (inRange(k) && target.state !== 'attack' && this.rng() < T.aggression) this.queued = k;
         else if (this.rng() < T.mistake) this.queued = k;
         // Crowded: hop back out to our spacing instead of walking.
@@ -371,6 +382,9 @@ export class Bot {
       else if (this.queued === 'throw') {
         // Wait until we're in the chosen stance, then Catch + Back.
         if (me.stance === this.wantStance && me.stanceT === 0 && !this.last.catch) { out.catch = true; out.moveX = -me.facing; out.moveY = 0; this.queued = null; }
+      }
+      else if (this.queued === 'dirt') {
+        if (!this.last.catch) { out.catch = true; out.moveX = 0; out.moveY = -1; this.queued = null; }
       }
       else if (this.queued === 'catch' || this.queued === 'shove') {
         if (!this.last.catch) { out.catch = true; out.moveX = this.queued === 'shove' ? me.facing : 0; this.queued = null; }

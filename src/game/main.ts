@@ -32,7 +32,7 @@ import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
 import { lockFeet, newFootLock, type FootLock } from '../render/footlock';
 import { applyFlinch, type Flinch } from '../render/flinch';
 import { applyBounce, type Bounce } from '../render/bounce';
-import { CHARGE, DODGE_FRAMES, LOCK, PERFECT_DODGE_FRAMES, PICKUP } from '../sim/rules';
+import { CHARGE, DODGE_FRAMES, LOCK, PERFECT_DODGE_FRAMES, PICKUP, SHOVE } from '../sim/rules';
 import { Glint } from '../render/glint';
 import type { Vec3, Zone } from '../sim/types';
 import type { Joints } from '../sim/skeleton';
@@ -402,6 +402,7 @@ interface View {
   puppet: Puppet; hitboxes: HitboxOverlay;
   ghost: Puppet; ghostFlash: number;      // dodge afterimage
   puffState: string; puffAir: boolean; puffT: number;   // footstep puffs
+  dirtState?: unknown;   // the dirt-kick state already sprayed
   trail: Puppet[]; trailBuf: { x: number; y: number; z: number; ry: number; j: Joints }[]; trailA: number;   // BB2-style afterimage trail on dodges and dashes
   lastFrame: number;                      // attack frame last tick (for telegraph sounds), -1 = not attacking
   prev: Vector3; deathT: number; winT: number; dripT: number;
@@ -747,7 +748,7 @@ function start(m: Mode, keepMenu = false): void {
   lastRound = match.roundSeq;
   lastScreen = match.tug.seq;
   paused = false;
-  applyBlindLighting(m === 'bot' && settings.blind);
+  applyBlindLighting(m === 'bot' && settings.blind); blindLit = m === 'bot' && settings.blind;
   replayNames(null);
   trainingPanel();
   // Attract mode alternates bot bouts with real fights from the replay library.
@@ -1071,8 +1072,25 @@ let renderFrame = 0;
 let lastRound = 0;
 let lastScreen = 0;                  // tug of war: screen changes wipe like new rounds
 const rings: { mesh: Mesh; t: number }[] = [];
-const BLIND_VIEWER = 0, BLIND_TARGET = 1;
-const blindOn = () => mode === 'bot' && settings.blind;
+let BLIND_TARGET = 1;
+let blindLit = false;
+/** Who the local player can't see: the blind prototype's opponent, or (dirt kick) their foe while dirt is in
+ *  their eyes. Only with one local human: a shared screen can't hide anything from one player. */
+const blindOn = (): boolean => {
+  if (mode === 'bot' && settings.blind) { BLIND_TARGET = 1; return true; }
+  return dirtBlind() !== null;
+};
+/** The local player's fighter while dirt is in their eyes (and sets BLIND_TARGET to their foe). */
+function dirtBlind(): Fighter | null {
+  const me = localHumans();
+  if (me.length !== 1 || !match || killReplay || match.phase !== 'fight') return null;
+  const f = match.world.fighters[me[0]!];
+  if (!f || f.blind <= 0 || f.state.t === 'dead') return null;
+  const foe = match.world.fighters.findIndex((o) => o.team !== f.team && o.state.t !== 'dead');
+  if (foe < 0) return null;
+  BLIND_TARGET = foe;
+  return f;
+}
 
 function applyBlindLighting(on: boolean): void {
   applyEnv(scene, stage.env, S);
@@ -1167,7 +1185,8 @@ function drawStanceMarkers(m: Match | null): void {
     }
     const mine = !view || view.players.some((p) => p.index === i);
     const v = views[i];
-    if (!show || !v || f.state.t === 'dead') { el.style.display = 'none'; if (ladderEls[i]) ladderEls[i]!.style.display = 'none'; return; }
+    const unseen = blindOn() && i === BLIND_TARGET;   // blind: no name tag or stance marker giving them away
+    if (!show || !v || f.state.t === 'dead' || unseen) { el.style.display = 'none'; if (ladderEls[i]) ladderEls[i]!.style.display = 'none'; return; }
     const ladder = mine || hudOpts.foeStance || mode === 'botbot';
     const c = playerColors()[i] ?? '#d8a24a';
     const changing = f.stanceT > 0 && f.stanceFrom !== f.stance;
@@ -1454,7 +1473,7 @@ function afterTick(m: Match): void {
   if (sh && shameCalled !== m.roundSeq && mode !== 'demo' && !killReplay) {
     shameCalled = m.roundSeq;
     const killer = w.fighters.findIndex((f) => f.team === sh.by);
-    hud.callout(Math.max(0, killer), 'DISHONOURED', sh.why === 'downed' ? '卑怯 · cut down an enemy on the ground' : '卑怯 · attacked during the bow', '#3a3a3a', 2.2);
+    hud.callout(Math.max(0, killer), 'DISHONOURED', sh.why === 'downed' ? '卑怯 · cut down an enemy on the ground' : (sh.why === 'blinded' ? '卑怯 · cut down an enemy with dirt in their eyes' : '卑怯 · attacked during the bow'), '#3a3a3a', 2.2);
     bark('卑怯者！', { level: 'core', delay: 500, over: true });
   }
   // The referee as teacher (teach.ts): a technique done to a local player is named and explained in their hint line.
@@ -1493,6 +1512,7 @@ function afterTick(m: Match): void {
       else if (e.type === 'catch' && e.bare) hud.callout(e.catcher, 'SHIRAHA-DORI', '真剣白刃取り · the blade changes hands', '#c8902a');
       else if (e.type === 'catch') hud.callout(e.catcher, e.critical ? 'RIPOSTE' : 'DEFLECT', e.critical ? 'caught at the last instant' : 'too early to counter', e.critical ? '#b8202a' : '#2a8a6a');
       else if (e.type === 'shove') hud.callout(e.shover, 'KNOCKDOWN', 'shove beats catch', '#7a4a20');
+      else if (e.type === 'dirt') hud.callout(e.kicker, 'DIRT KICK', '目潰し · they can\u2019t see (or catch)', '#7a4a20');
       else if (e.type === 'kick') hud.callout(e.caught ? e.target : e.kicker, e.caught ? 'LEG CATCH' : 'DIVE KICK', e.caught ? 'caught and thrown down' : 'knocked down', '#7a4a20');
       else if (e.type === 'disarm' && e.flick !== undefined) hud.callout(e.flick, 'FLICK', 'blades crossed: their sword is gone', '#8a2a8a');
       else if (e.type === 'disarm') { const by = w.events.find((x) => x.type === 'hit' && x.defender === e.fighter); if (by && by.type === 'hit') hud.callout(by.attacker, 'DISARM', 'their sword is on the floor', '#8a2a8a'); }
@@ -1526,6 +1546,7 @@ function afterTick(m: Match): void {
     else if (e.type === 'clash' && e.perfect && e.by !== undefined) { face(e.by === e.a ? e.b : e.a, 'shock', 0.5); face(e.by, 'yell', 0.35); }
     else if (e.type === 'clash' && e.block) face(e.b, 'grimace', 0.3);
     else if (e.type === 'shove') face(e.shover, 'yell', 0.4);
+    else if (e.type === 'dirt') face(e.target, 'grimace', 2.5);
     else if (e.type === 'kick') face(e.caught ? e.target : e.kicker, 'yell', 0.4);
     else if (e.type === 'disarm') face(e.fighter, 'shock', 0.8);
     if (e.type === 'clash') {
@@ -1707,6 +1728,9 @@ function afterTick(m: Match): void {
       effects.dust(at);
       if (e.kind === 'side') flingSword(new Vector3(at.x, 0.1, at.z), 0, 0.2, true);
       play('block', { volume: 0.4, rate: 1.8 });
+    } else if (e.type === 'dirt') {
+      effects.puff(at, PUFF_COLOR[m.stage] ?? '#8f8576', 14, 1.6);
+      play('block', { volume: 0.5, rate: 0.5 });
     } else if (e.block) {
       effects.sparks(at, 10);
       effects.clashStar(at, 0.6);
@@ -1950,7 +1974,7 @@ function hudView(m: Match): HudView {
       if (changed) try { localStorage.setItem('chanbara.used', JSON.stringify(usedCounts)); } catch { /* private mode */ }
     }
     const learned = hudOpts.learn ? Object.fromEntries(BTN_OF.map(([b]) => [b, (usedCounts[b] ?? 0) >= LEARNED])) as Partial<Record<Btn, boolean>> : undefined;
-    players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: it, catches: m.world.rules.catches, throws: m.world.rules.throws, bareCatch: !!m.world.rules.barehandCatch,
+    players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: it, catches: m.world.rules.catches, throws: m.world.rules.throws, bareCatch: !!m.world.rules.barehandCatch, dirt: !!m.world.rules.dirtKick,
       nearDrop: fighter.disarmed && m.world.drops.some((d) => Math.abs(d.x - fighter.pos.x) <= PICKUP.reach), hint: promptHint(m, fighter), learned });
   };
   if (mode === 'local') { add(0, 0, 'left', P1_KEYS); add(1, 1, 'right', P2_KEYS); }
@@ -2197,6 +2221,12 @@ engine.runRenderLoop(() => {
         else if (v.puffAir && !air) effects.puff(feet, col, 10, 1.4);
         v.puffT -= dt * ts;
         if (!air && v.runAmt > 0.6 && v.puffT <= 0) { effects.puff(feet, col, 4, 0.8); v.puffT = 0.24; }
+        // Dirt kick: a spray thrown up off the front foot toward the enemy's face (hit or miss).
+        if (f.state.t === 'shove' && f.state.dirt && f.state.frame >= SHOVE.startup && v.dirtState !== f.state) {
+          v.dirtState = f.state;
+          for (let k = 1; k <= 4; k++) effects.puff(new Vector3(f.pos.x + f.facing * k * 0.45, 0.2 + k * 0.3, f.pos.z), col, 5, 1.1);
+          play('swing', { volume: 0.4, rate: 0.7 });
+        }
         v.puffState = f.state.t; v.puffAir = air;
       }
       // Afterimage trail (BB2 leaves cyan copies behind fast moves): copies of where the fighter was
@@ -2454,7 +2484,13 @@ engine.runRenderLoop(() => {
   if (m?.phase === 'intro' && flyers.length) clearFlyers();     // new round: tidy the floor
   updateFlyers(dt * (m?.timeScale ?? 1));
   hideOccluders();
-  if (m && !menuOpen && mode !== 'demo') hud.update(m, blindOn() ? 'blind: you see your opponent only when they make a sound' : m.iai ? iaiSub(m) : '', hudView(m));
+  // Dirt in your eyes: the blind view (dark, the foe shows only when they make a sound) and grit over the screen.
+  const bl = blindOn();
+  if (bl !== blindLit) { applyBlindLighting(bl); blindLit = bl; if (bl && views[BLIND_TARGET]) views[BLIND_TARGET]!.vis = 1; }
+  const grit = dirtBlind();
+  const eyes = document.querySelector<HTMLElement>('.dirt-eyes') ?? document.body.appendChild(Object.assign(document.createElement('div'), { className: 'dirt-eyes' }));
+  eyes.style.opacity = grit ? String(Math.min(1, grit.blind / 60) * 0.85) : '0';
+  if (m && !menuOpen && mode !== 'demo') hud.update(m, grit ? 'dirt in your eyes: you see them only when they make a sound' : blindOn() ? 'blind: you see your opponent only when they make a sound' : m.iai ? iaiSub(m) : '', hudView(m));
   const tRender = performance.now();
   if (warmFrames > 0) warmEffects(true);
   scene.render();
@@ -2614,6 +2650,8 @@ applyMono();
   dev.netbot = Number(q.get('netbot') ?? 0);
   // Dev: &gauntlet=K starts a gauntlet at fight K (0-4); &gcard=K just shows that fight's stage card.
   if (q.get('gauntlet')) { gauntlet = { k: Math.max(0, Math.min(GAUNTLET.length - 1, Number(q.get('gauntlet')))), next: false }; start('bot'); }
+  // Dev: &dirt=1 bots dirt-kick often.
+  if (q.get('dirt') === '1') Bot.dirtRate = 3;
   // Dev: ?teach=perfectDodge shows the referee's explanation for P1 (for screenshots), repeating.
   const devTeach = q.get('teach');
   if (devTeach && devTeach in TEACH) window.setInterval(() => teacher.force(devTeach as TeachKey, 0, performance.now() / 1000), 1000);
