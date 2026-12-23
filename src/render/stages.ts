@@ -5,7 +5,9 @@ import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTextur
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import type { InstancedMesh, Mesh, Scene } from '@babylonjs/core';
+import type { InstancedMesh, Scene } from '@babylonjs/core';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { Swarm } from './swarm';
 import '@babylonjs/core/Meshes/instancedMesh';          // side-effect import: enables createInstance()
 import { closestSegSeg } from '../sim/combat';
 import type { Seg } from '../sim/types';
@@ -116,16 +118,38 @@ function bambooStalk(scene: Scene, x: number, z: number, h: number, r: number, d
   return m;
 }
 
+/**
+ * Scenery that never moves, merged into one mesh per material. Every separate mesh costs CPU each frame
+ * (world matrix check, culling, a draw call) even when static: the bamboo grove's ~2,000 stalks, rings and
+ * leaves were most of its frame on a slow machine.
+ */
+function mergeStatic(meshes: Mesh[], name: string): void {
+  const groups = new Map<unknown, Mesh[]>();
+  for (const m of meshes) { const g = groups.get(m.material) ?? []; g.push(m); groups.set(m.material, g); }
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    const merged = Mesh.MergeMeshes(g, true, true);
+    if (merged) { merged.name = name; merged.freezeWorldMatrix(); merged.isPickable = false; }
+  }
+}
+
 function bamboo(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
   ground(scene, half, '#4a4430');
+  const still: Mesh[] = [];
   for (let i = 0; i < 120; i++) {                                    // leaf litter
     const leaf = MeshBuilder.CreateBox('litter', { width: 0.2, height: 0.01, depth: 0.06 }, scene);
     leaf.position.set(rnd(-half - 4, half + 4), 0.02, rnd(-1.5, 4));
     leaf.rotation.y = rnd(0, 3);
     leaf.material = flat(scene, Math.random() < 0.5 ? '#6d6a3a' : '#57502e');
+    still.push(leaf);
   }
-  for (let i = 0; i < 160; i++) bambooStalk(scene, rnd(-half - 8, half + 8), rnd(1.6, 9), rnd(5, 9), rnd(0.04, 0.07), Math.random() < 0.4);
-  for (let i = 0; i < 10; i++) bambooStalk(scene, rnd(-half - 2, half + 2), rnd(-2.6, -1.8), rnd(5, 8), rnd(0.05, 0.08), true); // foreground silhouettes
+  const decor = (m: Mesh) => {   // the rings come off their stalk (keeping their place) so each merges on its own
+    for (const n of m.getChildMeshes() as Mesh[]) { n.setParent(null); still.push(n); }
+    still.push(m);
+  };
+  for (let i = 0; i < 160; i++) decor(bambooStalk(scene, rnd(-half - 8, half + 8), rnd(1.6, 9), rnd(5, 9), rnd(0.04, 0.07), Math.random() < 0.4));
+  for (let i = 0; i < 10; i++) decor(bambooStalk(scene, rnd(-half - 2, half + 2), rnd(-2.6, -1.8), rnd(5, 8), rnd(0.05, 0.08), true)); // foreground silhouettes
+  mergeStatic(still, 'bamboo-still');                                // the cuttable stalks on the line stay separate
   bambooProps(scene, half);
   const stalks: Stalk[] = [];
   for (let x = -half + 0.5; x < half; x += rnd(0.9, 1.6)) {
@@ -307,25 +331,23 @@ function snowBridge(scene: Scene, half: number, broken = false): Omit<Stage, 'ro
   const flakeMat = flat(scene, '#ffffff');
   const proto = MeshBuilder.CreateBox('flake', { size: 0.03 }, scene);
   proto.material = flakeMat;
-  proto.isVisible = false;
-  const flakes: InstancedMesh[] = [];
-  for (let i = 0; i < 560; i++) {
-    const f = proto.createInstance('f');
-    f.position.set(rnd(-half - 4, half + 4), rnd(0, 6), rnd(-2.5, 6));
-    flakes.push(f);
-  }
+  const flakes = new Swarm(proto, 560);           // thin instances (swarm.ts): one draw call, no per-flake node
+  for (let i = 0; i < flakes.count; i++) flakes.set(i, rnd(-half - 4, half + 4), rnd(0, 6), rnd(-2.5, 6));
+  flakes.flush();
   let t = 0;
   return {
     id: 'snow', name: 'Snow Bridge',
     env: { clear: '#1a2233', fogStart: 5, fogEnd: 20, hemi: 0.7, sun: 0.35, ground: '#e9edf2' },
     update(dt) {
       t += dt;
-      for (let i = 0; i < flakes.length; i++) {
-        const f = flakes[i]!;
-        f.position.y -= dt * (0.5 + (i % 5) * 0.08);
-        f.position.x += Math.sin(t * 0.8 + i) * dt * 0.15;
-        if (f.position.y < 0) f.position.y = 6;
+      const fp = flakes.pos;
+      for (let i = 0; i < flakes.count; i++) {
+        const k = i * 3;
+        fp[k + 1] = fp[k + 1]! - dt * (0.5 + (i % 5) * 0.08);
+        fp[k] = fp[k]! + Math.sin(t * 0.8 + i) * dt * 0.15;
+        if (fp[k + 1]! < 0) fp[k + 1] = 6;
       }
+      flakes.flush(false);
     },
   };
 }
@@ -378,16 +400,17 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
   sakura(5.5, 9, 1.2, 40);
   sakura(-12, 17, 1.0, 22);
   const petalProto = MeshBuilder.CreateBox('petal', { width: 0.045, height: 0.008, depth: 0.03 }, scene);
-  petalProto.material = flat(scene, '#f4c8d6'); petalProto.isVisible = false;
-  const petals: { m: InstancedMesh; s: number; line: boolean }[] = [];
-  for (let i = 0; i < 340; i++) {
-    const m = petalProto.createInstance('p');
+  petalProto.material = flat(scene, '#f4c8d6');
+  const petals: { s: number; line: boolean }[] = [];
+  const petalSw = new Swarm(petalProto, 340);     // thin instances (swarm.ts)
+  for (let i = 0; i < petalSw.count; i++) {
     const line = i < 140;   // these drift down right on the fighting line, where blades can cut them
-    m.position.set(rnd(-half - 4, half + 6), rnd(0, 5.5), line ? rnd(-0.08, 0.08) : rnd(-2, 7));
-    m.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6));
-    m.scaling.setAll(line ? 1.6 : 1);
-    petals.push({ m, s: rnd(0.6, 1.4), line });
+    const x = rnd(-half - 4, half + 6), y = rnd(0, 5.5), z = line ? rnd(-0.08, 0.08) : rnd(-2, 7);
+    const sc = line ? 1.6 : 1;
+    petalSw.set(i, x, y, z, rnd(0, 6), rnd(0, 6), rnd(0, 6), sc, sc, sc);
+    petals.push({ s: rnd(0.6, 1.4), line });
   }
+  const petalAt = new Vector3();
   // Cut petals: each splits into two halves that spin apart and fall (a pool, recycled).
   const halfProto = MeshBuilder.CreateBox('petal-half', { width: 0.03, height: 0.008, depth: 0.03 }, scene);
   halfProto.material = flat(scene, '#fbe3ea'); halfProto.isVisible = false;
@@ -408,22 +431,22 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
     p.bakeCurrentTransformIntoVertices();             // origin at the base, so blades bend from the root
     p.material = m; p.isVisible = false; return p;
   });
-  const blades: { m: InstancedMesh; x: number; phase: number }[] = [];
+  const blades: { proto: number; i: number; x: number; z: number; h: number; ry: number; phase: number }[] = [];
   const band = (z0: number, z1: number, count: number, hMin: number, hMax: number) => {
     for (let i = 0; i < count; i++) {
-      const h = rnd(hMin, hMax);
-      const m = protos[i % protos.length]!.createInstance('g');
-      const x = rnd(-half - 6, half + 6);
-      m.scaling.y = h;
-      m.position.set(x, 0, rnd(z0, z1));
-      m.rotation.y = rnd(-0.6, 0.6);
-      blades.push({ m, x, phase: Math.random() * 6 });
+      const h = rnd(hMin, hMax), x = rnd(-half - 6, half + 6), z = rnd(z0, z1), ry = rnd(-0.6, 0.6);
+      blades.push({ proto: i % protos.length, i: 0, x, z, h, ry, phase: Math.random() * 6 });
     }
   };
   band(0.45, 4, 1500, 0.5, 1.1);          // behind the fighters
   band(4, 12, 1300, 0.8, 1.6);            // the far slope: taller, into the haze
   band(-0.45, 0.45, 260, 0.08, 0.22);     // short tufts on the fighting line (never hide feet)
   band(-1.3, -0.45, 380, 0.45, 0.75);     // in front: tall enough to hide a crouch or a low stance
+  // One thin-instance set per colour (swarm.ts): 4 draw calls instead of 3,440 scene nodes.
+  const grass = protos.map((pr, j) => new Swarm(pr, blades.filter((b) => b.proto === j).length));
+  const used = protos.map(() => 0);
+  for (const b of blades) { b.i = used[b.proto]!++; grass[b.proto]!.set(b.i, b.x, 0, b.z, 0, b.ry, 0, 1, b.h, 1); }
+  for (const g of grass) g.flush();
   let t = 0, windNow = 0;
   return {
     id: 'grass', name: 'Windswept Hill',
@@ -435,7 +458,8 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
       const target = g ? (g.phase === 'warn' ? 0.4 + 0.5 * g.u : 1.3) * g.dir : 0.15 + 0.25 * Math.max(0, Math.sin(t * 0.6));
       windNow += (target - windNow) * Math.min(1, dt * 4);
       const gust = Math.abs(windNow), wdir = windNow >= 0 ? 1 : -1;
-      for (const b of blades) b.m.rotation.z = Math.sin(t * 2.1 + b.x * 0.7 + b.phase * 0.3) * Math.min(gust, 0.5) * 0.6 - wdir * gust * 0.6;
+      for (const b of blades) grass[b.proto]!.rot[b.i * 3 + 2] = Math.sin(t * 2.1 + b.x * 0.7 + b.phase * 0.3) * Math.min(gust, 0.5) * 0.6 - wdir * gust * 0.6;
+      for (const g of grass) g.flushYawRoll();
       for (const h of halves) {
         if (h.life <= 0) continue;
         h.life -= dt; h.vel.y -= dt * 1.6; h.vel.scaleInPlace(1 - dt * 1.5);
@@ -444,20 +468,23 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
       }
       const camX = scene.activeCamera?.position.x ?? 0;
       // Petals ride the same gusts: drift sideways, flutter, fall, wrap round. A blade through one on the line cuts it in two.
+      const pp = petalSw.pos, pr = petalSw.rot;
+      const put = (k: number, x: number, y: number, z: number) => { pp[k] = x; pp[k + 1] = y; pp[k + 2] = z; };
       for (let i = 0; i < petals.length; i++) {
-        const p = petals[i]!, m = p.m;
-        if (p.line && Math.abs(m.position.x - camX) > 6.5) m.position.x = camX + rnd(-5, 5);   // the line petals stay round the fight (the camera follows it)
+        const p = petals[i]!, k = i * 3;
+        if (p.line && Math.abs(pp[k]! - camX) > 6.5) pp[k] = camX + rnd(-5, 5);   // the line petals stay round the fight (the camera follows it)
         if (p.line && _blades.length) {
-          const pt = { x: m.position.x, y: m.position.y, z: m.position.z };
+          const pt = { x: pp[k]!, y: pp[k + 1]!, z: pp[k + 2]! };
           const hit = _blades.find((sg) => closestSegSeg(sg.a, sg.b, pt, pt).dist2 < 0.11 * 0.11);
-          if (hit) { cutPetal(m.position, hit.b.x > hit.a.x ? 1 : -1); m.position.set(camX + rnd(-5, 5), rnd(3.5, 4.5), rnd(-0.08, 0.08)); continue; }
+          if (hit) { cutPetal(petalAt.set(pt.x, pt.y, pt.z), hit.b.x > hit.a.x ? 1 : -1); put(k, camX + rnd(-5, 5), rnd(3.5, 4.5), rnd(-0.08, 0.08)); continue; }
         }
-        m.position.y -= dt * 0.35 * p.s;
-        m.position.x += wdir * dt * (0.4 + gust * 3) * p.s;
-        if (!p.line) m.position.z += Math.sin(t * 1.3 + i) * dt * 0.2;
-        m.rotation.x += dt * 2.5 * p.s; m.rotation.z += dt * 1.7;
-        if (m.position.y < 0.03 || m.position.x < -half - 7 || m.position.x > half + 7) { m.position.set(wdir > 0 ? rnd(-half - 7, half) : rnd(-half, half + 7), rnd(3, 5.5), p.line ? rnd(-0.08, 0.08) : rnd(-2, 7)); if (p.line) m.position.set(camX + rnd(-5, 5), rnd(3, 4.5), rnd(-0.08, 0.08)); }
+        pp[k + 1] = pp[k + 1]! - dt * 0.35 * p.s;
+        pp[k] = pp[k]! + wdir * dt * (0.4 + gust * 3) * p.s;
+        if (!p.line) pp[k + 2] = pp[k + 2]! + Math.sin(t * 1.3 + i) * dt * 0.2;
+        pr[k] = pr[k]! + dt * 2.5 * p.s; pr[k + 2] = pr[k + 2]! + dt * 1.7;
+        if (pp[k + 1]! < 0.03 || pp[k]! < -half - 7 || pp[k]! > half + 7) { put(k, wdir > 0 ? rnd(-half - 7, half) : rnd(-half, half + 7), rnd(3, 5.5), p.line ? rnd(-0.08, 0.08) : rnd(-2, 7)); if (p.line) put(k, camX + rnd(-5, 5), rnd(3, 4.5), rnd(-0.08, 0.08)); }
       }
+      petalSw.flush();
     },
   };
 }
@@ -558,24 +585,27 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
   // Susuki (pampas grass): black blades, and feathery plumes whose tips catch the low sun.
   const blade = MeshBuilder.CreateBox('dusk-blade', { width: 0.03, height: 1, depth: 0.01 }, scene);
   blade.position.y = 0.5; blade.bakeCurrentTransformIntoVertices();
-  blade.material = unlit('dusk-blade', null, '#0a0304'); blade.isVisible = false;
+  blade.material = unlit('dusk-blade', null, '#0a0304');
   const plume = MeshBuilder.CreateBox('dusk-plume', { width: 0.045, height: 0.2, depth: 0.02 }, scene);
   plume.position.y = 0.1; plume.bakeCurrentTransformIntoVertices();
-  plume.material = unlit('dusk-plume', null, '#8e4426');   // tips only faintly sunlit: brighter reads as flame plume.isVisible = false;
-  const blades: { m: InstancedMesh; x: number; phase: number; plume?: InstancedMesh; h: number }[] = [];
+  plume.material = unlit('dusk-plume', null, '#8e4426');   // tips only faintly sunlit: brighter reads as flame
+  const blades: { x: number; z: number; ry: number; phase: number; plume: number; h: number }[] = [];
+  let plumeCount = 0;
   const band = (z0: number, z1: number, count: number, hMin: number, hMax: number, plumes = 0) => {
     for (let i = 0; i < count; i++) {
-      const m = blade.createInstance('dg'), x = rnd(-half - 8, half + 8), h = rnd(hMin, hMax);
-      m.scaling.y = h; m.position.set(x, 0, rnd(z0, z1)); m.rotation.y = rnd(-0.6, 0.6);
-      const b: (typeof blades)[number] = { m, x, phase: Math.random() * 6, h };
-      if (Math.random() < plumes) { const p = plume.createInstance('dp'); p.position.copyFrom(m.position); b.plume = p; }
-      blades.push(b);
+      const x = rnd(-half - 8, half + 8), h = rnd(hMin, hMax), z = rnd(z0, z1), ry = rnd(-0.6, 0.6);
+      blades.push({ x, z, ry, phase: Math.random() * 6, h, plume: Math.random() < plumes ? plumeCount++ : -1 });
     }
   };
   band(1.2, 6, 700, 0.4, 1.1, 0.05);
   band(6, 26, 900, 0.4, 1.0, 0.04);        // a black fringe along the horizon
   band(-0.45, 0.45, 120, 0.06, 0.16);      // short tufts on the path (never hide feet)
   band(-1.6, -0.7, 240, 0.35, 0.7);       // (no plumes in front of the fighters)
+  // Thin instances (swarm.ts): two draw calls instead of ~2,000 scene nodes.
+  const bladeSw = new Swarm(blade, blades.length), plumeSw = new Swarm(plume, Math.max(1, plumeCount));
+  blades.forEach((b, i) => { bladeSw.set(i, b.x, 0, b.z, 0, b.ry, 0, 1, b.h, 1); if (b.plume >= 0) plumeSw.set(b.plume, b.x, 0, b.z); });
+  if (!plumeCount) plumeSw.set(0, 0, -50, 0);   // (no plumes this time: park the one copy underground)
+  bladeSw.flush(); plumeSw.flush();
   // Seed fluff drifting on the evening wind, lit gold.
   const fluffMat = unlit('dusk-fluff', null, '#f6c47a');
   const fluff: Mesh[] = [];
@@ -596,12 +626,14 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
     update(dt) {
       t += dt;
       const wind = 0.18 + 0.12 * Math.sin(t * 0.7);
-      for (const b of blades) {
+      for (let i = 0; i < blades.length; i++) {
+        const b = blades[i]!;
         const r = Math.sin(t * 1.8 + b.x * 0.6 + b.phase) * 0.12 - wind;
-        b.m.rotation.z = r;
+        bladeSw.rot[i * 3 + 2] = r;
         // The plume rides the blade's tip (the blade leans by r about its foot).
-        if (b.plume) { b.plume.position.set(b.m.position.x - Math.sin(r) * b.h, Math.cos(r) * b.h, b.m.position.z); b.plume.rotation.z = r * 1.6; }
+        if (b.plume >= 0) { const k = b.plume * 3; plumeSw.pos[k] = b.x - Math.sin(r) * b.h; plumeSw.pos[k + 1] = Math.cos(r) * b.h; plumeSw.rot[k + 2] = r * 1.6; }
       }
+      bladeSw.flushYawRoll(); plumeSw.flushYawRoll();
       for (let i = 0; i < fluff.length; i++) {
         const m = fluff[i]!;
         m.position.x += dt * (0.5 + wind * 2.5); m.position.y += Math.sin(t * 1.1 + i) * dt * 0.15;
@@ -694,14 +726,11 @@ function rainVillage(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'
   const drop = MeshBuilder.CreateBox('rain-drop', { width: 0.01, height: 0.38, depth: 0.01 }, scene);
   const dm = new StandardMaterial('rain-drop', scene);
   dm.disableLighting = true; dm.emissiveColor = Color3.FromHexString('#b9c3cc'); dm.alpha = 0.55; dm.specularColor = Color3.Black();
-  drop.material = dm; drop.isVisible = false;
+  drop.material = dm;
   const SLANT = 0.14, FALL = 15;
-  const drops: InstancedMesh[] = [];
-  for (let i = 0; i < 950; i++) {
-    const m = drop.createInstance('rd');
-    m.position.set(rnd(-half - 8, half + 8), rnd(0, 10), rnd(-1.2, 14)); m.rotation.z = SLANT;   // (not right in front of the lens)
-    drops.push(m);
-  }
+  const drops = new Swarm(drop, 950);             // thin instances (swarm.ts)
+  for (let i = 0; i < drops.count; i++) drops.set(i, rnd(-half - 8, half + 8), rnd(0, 10), rnd(-1.2, 14), 0, 0, SLANT);   // (not right in front of the lens)
+  drops.flush();
   const splashMat = flat(scene, '#9aa4ad');
   const splashes: { m: Mesh; t: number }[] = [];
   for (let i = 0; i < 40; i++) {
@@ -713,16 +742,19 @@ function rainVillage(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'
     id: 'rain', name: 'Rain Village',
     env: { clear: '#5a6066', fogStart: 9, fogEnd: 36, hemi: 0.62, sun: 0.32, ground: '#3a2d22' },
     update(dt) {
-      for (const m of drops) {
-        m.position.y -= FALL * dt; m.position.x -= FALL * SLANT * dt;
-        if (m.position.y < 0) {
-          if (m.position.z < 3 && Math.random() < 0.35) {
+      const dp = drops.pos;
+      for (let i = 0; i < drops.count; i++) {
+        const k = i * 3;
+        dp[k + 1] = dp[k + 1]! - FALL * dt; dp[k] = dp[k]! - FALL * SLANT * dt;
+        if (dp[k + 1]! < 0) {
+          if (dp[k + 2]! < 3 && Math.random() < 0.35) {
             const s = splashes[next++ % splashes.length]!;
-            s.t = 0; s.m.isVisible = true; s.m.position.set(m.position.x, 0.01, m.position.z);
+            s.t = 0; s.m.isVisible = true; s.m.position.set(dp[k]!, 0.01, dp[k + 2]!);
           }
-          m.position.set(rnd(-half - 8, half + 10), rnd(9, 10.5), rnd(-1.2, 14));
+          dp[k] = rnd(-half - 8, half + 10); dp[k + 1] = rnd(9, 10.5); dp[k + 2] = rnd(-1.2, 14);
         }
       }
+      drops.flush(false);
       for (const s of splashes) {
         if (s.t >= 1) continue;
         s.t += dt * 4;

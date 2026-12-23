@@ -108,23 +108,40 @@ function clip(voice: string, text: string): Promise<AudioBuffer | null> {
   }
   return p;
 }
-/** A decaying noise burst as a reverb impulse. */
+/** A decaying noise burst as a reverb impulse. Made once per shape: building one is ~290k Math.pow calls,
+ *  and it used to happen on every voice line (~8% of all CPU time in a fight on a slow machine). */
+const impulses = new Map<string, AudioBuffer>();
 function impulse(c: AudioContext, secs: number, decay: number): AudioBuffer {
+  const key = `${secs}/${decay}/${c.sampleRate}`;
+  const hit = impulses.get(key);
+  if (hit) return hit;
   const n = Math.floor(c.sampleRate * secs), b = c.createBuffer(2, n, c.sampleRate);
   for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, decay); }
+  impulses.set(key, b);
   return b;
 }
-/** The effect chain's input node for an effect (built per call; cheap). */
+let filmCurve: Float32Array<ArrayBuffer> | null = null;
+/** The effect chain's input node for an effect: a per-line volume into one shared chain per effect. The chains
+ *  used to be built per line, and giving a ConvolverNode its impulse makes the browser prepare the whole
+ *  2-3 s impulse there and then (a few ms on the main thread, every voice line). */
+const shared = new Map<string, AudioNode>();
 function chain(c: AudioContext, fx: Fx, volume: number): AudioNode {
-  const out = c.createGain(); out.gain.value = volume; out.connect(c.destination);
+  const v = c.createGain(); v.gain.value = volume;
+  let input = shared.get(fx);
+  if (!input || input.context !== c) { input = buildChain(c, fx); shared.set(fx, input); }
+  v.connect(input);
+  return v;
+}
+function buildChain(c: AudioContext, fx: Fx): AudioNode {
+  const out = c.createGain(); out.connect(c.destination);
   if (fx === 'none') return out;
   const input = c.createGain();
   if (fx === 'film') {                    // old optical soundtrack: narrow band, a little grit
     const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 420;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3000;
-    const sh = c.createWaveShaper(); const curve = new Float32Array(256);
-    for (let i = 0; i < 256; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(x * 2.2); }
-    sh.curve = curve;
+    const sh = c.createWaveShaper();
+    if (!filmCurve) { filmCurve = new Float32Array(256); for (let i = 0; i < 256; i++) { const x = i / 128 - 1; filmCurve[i] = Math.tanh(x * 2.2); } }
+    sh.curve = filmCurve;
     input.connect(hp).connect(lp).connect(sh).connect(out);
     return input;
   }
