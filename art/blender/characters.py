@@ -222,8 +222,10 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
         fo.loft([ring(0.147, 0.064, 0.084, sleeve_inner, cz=-0.017, drop=0.028), ring(0.154, 0.034, 0.034, sleeve_inner)],
                 sides=8, cap_start=False, cap_end=False)
     elif wide and long:   # a full kimono sleeve down to the wrist, its bag hanging deep behind the forearm
-        fo.loft([ring(-0.02, 0.085, 0.15, sleeve, cz=-0.03), ring(0.10, 0.088, 0.16, sleeve, cz=-0.04),
-                 ring(0.17, 0.088, 0.165, sleeve, cz=-0.045), ring(0.18, 0.082, 0.155, shade(sleeve, 0.55), cz=-0.045)], sides=8, cap_end=False)
+        cc = (1.0, 1.0, 1.0) if cuff_uv else sleeve
+        fo.loft([ring(-0.02, 0.085, 0.15, cc, cz=-0.03), ring(0.10, 0.088, 0.16, cc, cz=-0.04),
+                 ring(0.17, 0.088, 0.165, cc, cz=-0.045), ring(0.18, 0.082, 0.155, shade(cc, 0.55), cz=-0.045)], sides=8, cap_end=False,
+                uv_rect=cuff_uv, uv_by_t=bool(cuff_uv))
         fo.loft([ring(0.175, 0.066, 0.13, sleeve_inner, cz=-0.04), ring(0.18, 0.03, 0.03, sleeve_inner)], sides=8, cap_start=False, cap_end=False)
     elif wide:   # the sleeve continues past the elbow and opens wide; the bare forearm comes out of it
         fo.loft([ring(-0.02, 0.085, 0.15, sleeve, cz=-0.03), ring(0.08, 0.08, 0.13, sleeve, cz=-0.02),
@@ -315,8 +317,9 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
             secs = [ring(0.20 + 0.025 * i, 0.06 - 0.0021 * i, 0.058 - 0.0019 * i, shade(wr, 0.85) if i % 3 == 1 else wr) for i in range(10)]
         sh.loft(secs, sides=8, uv_rect=wrap_uv, uv_by_t=bool(wrap_uv))
     else:
-        sh.loft([ring(-0.02, 0.155, 0.15, cloth), ring(0.22, 0.17, 0.15, cloth, cz=-0.01), ring(0.37, 0.185, 0.145, cloth, cz=-0.03),
-             ring(0.40, 0.185, 0.145, hem, cz=-0.03)], sides=10, color_fn=pleat, cap_end=False)
+        sc = (1.0, 1.0, 1.0) if shin_uv else cloth            # with an island, the texture carries the colour (pleats stay vertex shade)
+        sh.loft([ring(-0.02, 0.155, 0.15, sc), ring(0.22, 0.17, 0.15, sc, cz=-0.01), ring(0.37, 0.185, 0.145, sc, cz=-0.03),
+             ring(0.40, 0.185, 0.145, shade(sc, 0.6) if shin_uv else hem, cz=-0.03)], sides=10, color_fn=pleat, cap_end=False, uv_rect=shin_uv)
         sh.loft([ring(0.395, 0.18, 0.14, shade(cloth, 0.55), cz=-0.03), ring(0.396, 0.04, 0.04, shade(cloth, 0.55))], sides=10, cap_start=False)   # inner hem
     ft = Part('foot' + name_suffix)
     # Feet a touch oversized and pushed forward so the toes show past the hakama hem (PS1 licence).
@@ -429,14 +432,23 @@ def musashi(atlas, c):
 
     # Torso: kimono with a wide obi, a crossed collar, and the neck.
     t = Part('torso')
-    kt = (1.0, 1.0, 1.0) if c.get('print') else kimono         # printed robe: the texture carries the colour (the obi stays dark)
+    paint = bool(c.get('paintable'))                            # flat colours in texture islands, so paint.html can paint every garment
+    kt = (1.0, 1.0, 1.0) if c.get('print') or paint else kimono   # printed robe: the texture carries the colour (the obi stays dark)
+    ob = (1.0, 1.0, 1.0) if paint else obi
+    if paint:
+        # Torso island (top-right quarter, TORSO_UV): u runs round the body (0.25 front, 0.75 back), v is linear in
+        # height from the loft top (0.59, y 64) to its bottom (-0.02, y 128). The obi band is painted in.
+        TY = lambda tt: 64 + (0.59 - tt) / 0.61 * 64
+        atlas.fill(64, 64, 64, 64, kimono)
+        atlas.fill(64, TY(0.135), 64, TY(0.0) - TY(0.135), obi)
+        atlas.fill(64, TY(0.135), 64, 0.6, shade(obi, 1.35))     # a pale edge on the obi's top fold
     top = [ring(0.42, 0.205, 0.114, kt), ring(0.48, 0.195, 0.102, kt, cz=-0.01), ring(0.53, 0.090, 0.075, kt, cz=-0.02)] if 'vest' in c else [
         # No vest wings to make the shoulders: a broad, square shoulder line out to the sleeves, then in to the collar.
         ring(0.42, 0.215, 0.12, kt), ring(0.50, 0.228, 0.112, kt, cz=-0.01), ring(0.56, 0.205, 0.10, kt, cz=-0.016),
         ring(0.59, 0.12, 0.086, kt, cz=-0.02)]
-    t.loft([ring(-0.02, 0.17, 0.13, kt), ring(0.03, 0.175, 0.135, obi), ring(0.13, 0.175, 0.135, obi),
+    t.loft([ring(-0.02, 0.17, 0.13, kt), ring(0.03, 0.175, 0.135, ob), ring(0.13, 0.175, 0.135, ob),
             ring(0.14, 0.175, 0.133, kt), ring(0.30, 0.200, 0.128, kt)] + top, sides=12,
-           uv_rect=PATTERN_UV if c.get('print') else None, uv_by_t=bool(c.get('print')))   # inside the vest
+           uv_rect=PATTERN_UV if c.get('print') else ((0.5, 0.5, 1.0, 1.0) if paint else None), uv_by_t=bool(c.get('print') or paint))   # inside the vest
     if 'vest' in c:
         # Vest texture in the atlas's top-right quarter (see lib.loft for how a rect wraps a loft).
         # Layout follows concept-duelist-front/side/back. The rect is u: 64 + 64 * f (f = 0 at +x, 0.25 front,
@@ -576,6 +588,15 @@ def musashi(atlas, c):
                 for (dx, dy) in ((0, 0.4), (-0.35, -0.2), (0.35, -0.2)):
                     atlas.ellipse(x + dx * rx, y + dy * ry, rx * 0.27, ry * 0.27, cr)
     gaiter_uv = thigh_uv = shin_uv = None
+    if paint:
+        # Paintable islands, flat colour (the same layout as Musashi's duelist): sleeves bottom-left quarter,
+        # long sleeve below the elbow x 112-128 y 16-32, hakama: pelvis x 64-128 y 48-64, thigh x 64-96 y 32-48,
+        # shin x 96-128 y 32-48 (both legs share theirs).
+        atlas.fill(0, 0, 64, 64, kimono)
+        atlas.fill(112, 16, 16, 16, kimono)
+        atlas.fill(64, 32, 64, 32, hakama)
+        pattern = (64 / 128, 48 / 128, 1.0, 64 / 128)
+        thigh_uv, shin_uv = (64 / 128, 32 / 128, 96 / 128, 48 / 128), (96 / 128, 32 / 128, 1.0, 48 / 128)
     if 'vest' in c:
         atlas.mottle(0, 0, 64, 64, 0.07, seed=3)
         atlas.fill(112, 16, 16, 16, kimono)                  # cuff island (CUFF_UV)
@@ -705,8 +726,8 @@ def musashi(atlas, c):
     parts.append(h)
 
     for s in ('L', 'R'):
-        arm = arm_parts(s, kimono, shade(kimono, 0.45), skin, short='vest' in c, sleeve_uv=PATTERN_UV if ('vest' in c or c.get('print')) else None,
-                         cuff_uv=CUFF_UV if 'vest' in c else None, long=bool(c.get('long_sleeves')))
+        arm = arm_parts(s, kimono, shade(kimono, 0.45), skin, short='vest' in c, sleeve_uv=PATTERN_UV if ('vest' in c or c.get('print') or paint) else None,
+                         cuff_uv=CUFF_UV if ('vest' in c or paint) else None, long=bool(c.get('long_sleeves')))
         if c.get('crests') == 'five':   # one crest on the back of each sleeve
             kamon(arm[0], (0.0, 0.14, -0.104), (0, 0, -1), 0.024, hexrgb(c['crest']), kimono)
         parts += arm
@@ -731,11 +752,11 @@ def musashi(atlas, c):
 
 YOJIMBO_COSTUMES = {
     0: dict(name='Ronin', neat=True, long_sleeves=True, v_collar=True, style='hakama', kimono='#2b2d33', crest='#e4dfd2', crests='five', hakama='#8e948a', obi='#1c1d22',
-            ties='#26272d', collar='#9d9480', hair='#141110', tabi='#a87b56', skin='#a87b56', sprigs=True, plain_face=True,
+            ties='#26272d', collar='#9d9480', hair='#141110', tabi='#a87b56', skin='#a87b56', sprigs=True, plain_face=True, paintable=True,
             head_scale=0.86, head_lift=0.018, painted=True),
     # Player 2 in a mirror match: the same man in dark navy.
     1: dict(name='Ronin (navy)', neat=True, long_sleeves=True, v_collar=True, style='hakama', kimono='#262c3e', crest='#e4dfd2', crests='five', hakama='#8e948a', obi='#1c1d22',
-            ties='#26272d', collar='#9d9480', hair='#141110', tabi='#a87b56', skin='#a87b56', sprigs=True, plain_face=True,
+            ties='#26272d', collar='#9d9480', hair='#141110', tabi='#a87b56', skin='#a87b56', sprigs=True, plain_face=True, paintable=True,
             head_scale=0.86, head_lift=0.018, painted=True),
 }
 
