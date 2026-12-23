@@ -413,61 +413,113 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
  * the end of Sanjuro by way of a PS1 title screen. The sky, sun and hills are unlit and unfogged.
  */
 function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
+  // Art direction (reference/sunset/): Shibata Zeshin's "Rising Sun" (one plain red disc on a pale glow),
+  // Kawase Hasui's Ikegami sunset (a row of black pines against a low sun), Hiroshige's graded skies
+  // (a dark band at the top) and Hokusai's flat cloud bands. Everything but the sky is a silhouette.
   const unlit = (name: string, tex: DynamicTexture | null, color = '#000000') => {
     const m = new StandardMaterial(name, scene);
     m.disableLighting = true; m.fogEnabled = false; m.specularColor = Color3.Black();
     if (tex) { m.emissiveTexture = tex; m.diffuseTexture = tex; } else m.emissiveColor = Color3.FromHexString(color);
     return m;
   };
-  // Sky: a tall gradient card far behind, low-res so it bands like a PS1 backdrop.
-  const sky = new DynamicTexture('dusk-sky', { width: 8, height: 64 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
+  // Sky: Hiroshige's bokashi, indigo at the top through crimson to a pale gold glow on the horizon.
+  // Low-res and nearest-sampled, so it bands like a PS1 backdrop.
+  const sky = new DynamicTexture('dusk-sky', { width: 4, height: 48 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
   {
     const g = sky.getContext() as unknown as CanvasRenderingContext2D;
-    const grad = g.createLinearGradient(0, 0, 0, 64);
-    grad.addColorStop(0, '#1c0a1c'); grad.addColorStop(0.35, '#5a1426'); grad.addColorStop(0.62, '#b8341e');
-    grad.addColorStop(0.8, '#ee7a2c'); grad.addColorStop(0.9, '#ffc25a'); grad.addColorStop(1, '#ffd98a');
-    g.fillStyle = grad; g.fillRect(0, 0, 8, 64); sky.update(false);
+    const grad = g.createLinearGradient(0, 48, 0, 0);   // canvas rows map to the card bottom-up (the texture is flipped)
+    // The camera sees y ~1-12 at the card (fractions ~0.55-0.85): the glow peaks just above the hills.
+    grad.addColorStop(0, '#120c26'); grad.addColorStop(0.35, '#2a1236'); grad.addColorStop(0.52, '#6e1630');
+    grad.addColorStop(0.64, '#c43a26'); grad.addColorStop(0.74, '#f08a3a'); grad.addColorStop(0.8, '#f8c872'); grad.addColorStop(0.86, '#fbe3a6'); grad.addColorStop(1, '#fbe3a6');
+    g.fillStyle = grad; g.fillRect(0, 0, 4, 48); sky.update(false);
   }
-  const card = MeshBuilder.CreatePlane('dusk-sky', { width: 160, height: 34 }, scene);
-  card.position.set(0, 12.5, 42); card.material = unlit('dusk-sky', sky);
-  // The sun: a big disc sitting on the horizon, with a softer halo behind it.
-  const halo = MeshBuilder.CreateDisc('dusk-halo', { radius: 14, tessellation: 28 }, scene);
-  halo.position.set(0, 1.2, 41.5); halo.material = unlit('dusk-halo', null, '#ff9a3c');
-  (halo.material as StandardMaterial).alpha = 0.35;
-  const sun = MeshBuilder.CreateDisc('dusk-sun', { radius: 10, tessellation: 28 }, scene);
-  sun.position.set(0, 1.2, 41); sun.material = unlit('dusk-sun', null, '#ffe08a');
-  // Black hills on the horizon (flattened spheres), covering the bottom of the sun.
-  const hillMat = unlit('dusk-hill', null, '#120608');
-  for (const [x, w, h, z] of [[-30, 40, 3.2, 36], [-2, 34, 1.6, 34], [24, 44, 2.6, 37], [50, 30, 3.8, 38], [-58, 30, 4.4, 38]] as const) {
-    const hill = MeshBuilder.CreateSphere('dusk-hill', { diameter: 1, segments: 6 }, scene);
-    hill.scaling.set(w, h * 2, 6); hill.position.set(x, 0, z); hill.material = hillMat;
+  const card = MeshBuilder.CreatePlane('dusk-sky', { width: 170, height: 36 }, scene);
+  card.position.set(0, 13.5, 44); card.material = unlit('dusk-sky', sky);
+  // The sun: one plain vermilion disc (no halo rings), low and half sunk behind the far hills.
+  const sun = MeshBuilder.CreateDisc('dusk-sun', { radius: 8.5, tessellation: 40 }, scene);
+  sun.position.set(-3, 3.2, 43); sun.material = unlit('dusk-sun', null, '#e8361c');
+  // Cloud bands across the sun (Red Fuji's flat strips): dark plum low, warm-lit higher up.
+  const clouds: Mesh[] = [];
+  for (const [x, y, w, h, c] of [[-14, 5.2, 26, 0.45, '#3a1028'], [6, 6.6, 34, 0.32, '#4a1430'], [-6, 3.9, 18, 0.28, '#3a1028'],
+    [18, 11, 30, 0.5, '#8a2a2c'], [-22, 13.5, 40, 0.6, '#5a1a32'], [10, 17, 50, 0.7, '#2e1234']] as const) {
+    const m = MeshBuilder.CreatePlane('dusk-cloud', { width: w, height: h }, scene);
+    m.position.set(x, y, 42.5); m.material = unlit('dusk-cloud', null, c); clouds.push(m);
   }
-  // The field: near-black ground and grass blades swaying in the evening wind.
+  // Far hills: a low purple ridge with one tall peak off to the side, in front of the sun's lower half.
+  const ridge = unlit('dusk-ridge', null, '#3c1a36'), nearRidge = unlit('dusk-ridge2', null, '#1e0c18');
+  for (const [x, w, h, z, mat] of [[-40, 46, 3.4, 40, ridge], [-6, 40, 1.9, 40, ridge], [26, 50, 2.8, 40, ridge],
+    [-24, 36, 1.6, 34, nearRidge], [14, 44, 2.2, 35, nearRidge], [48, 30, 3, 36, nearRidge]] as const) {
+    const hill = MeshBuilder.CreateSphere('dusk-hill', { diameter: 1, segments: 5 }, scene);
+    hill.scaling.set(w, h * 2, 6); hill.position.set(x, 0, z); hill.material = mat;
+  }
+  const peak = MeshBuilder.CreateCylinder('dusk-peak', { height: 10, diameterTop: 2.2, diameterBottom: 26, tessellation: 6 }, scene);
+  peak.position.set(30, 4, 41); peak.material = ridge;
+  // Hasui's pines: black umbrella pines (a leaning trunk and flat layered crowns) in a row on the right,
+  // one lone pine on the left. Behind the fighting line.
+  const pineMat = unlit('dusk-pine', null, '#0c0408');
+  const pine = (x: number, z: number, h: number, lean: number) => {
+    const trunk = MeshBuilder.CreateBox('dusk-pine', { width: 0.22 * h / 6, height: h, depth: 0.22 }, scene);
+    trunk.position.set(x + lean * h / 2, h / 2, z); trunk.rotation.z = -lean; trunk.material = pineMat;
+    const top = x + lean * h;
+    for (let k = 0; k < 4; k++) {
+      const w = (1.6 + rnd(0, 1.2)) * h / 7 * (1 - k * 0.15);
+      const pad = MeshBuilder.CreateCylinder('dusk-pine', { height: 0.35 * h / 7, diameter: 1, tessellation: 6 }, scene);
+      pad.scaling.set(w * 2, 1, 1.4); pad.position.set(top + rnd(-0.6, 0.6) * h / 7, h * (0.72 + k * 0.1), z); pad.material = pineMat;
+    }
+  };
+  for (const [x, z, h, lean] of [[9, 16, 7.5, 0.05], [12.5, 18, 9, -0.04], [15.5, 15, 6.5, 0.08], [19, 19, 8.5, 0.02], [23, 17, 7, -0.06], [27, 20, 9.5, 0.04], [-17, 13, 8, -0.1]] as const) pine(x, z, h, lean);
+  // The field: warm dark earth on the path, darker grass beyond.
   const ground = MeshBuilder.CreateGround('dusk-ground', { width: 200, height: 80 }, scene);
-  ground.position.set(0, -0.005, 30); ground.material = unlit('dusk-ground', null, '#140806');
+  ground.position.set(0, -0.005, 30); ground.material = unlit('dusk-ground', null, '#1c0c08');
+  const path = MeshBuilder.CreateGround('dusk-path', { width: half * 2 + 30, height: 1.6 }, scene);
+  path.position.set(0, 0.002, 0); path.material = unlit('dusk-path', null, '#2c160e');
+  // Susuki (pampas grass): black blades, and feathery plumes whose tips catch the low sun.
   const blade = MeshBuilder.CreateBox('dusk-blade', { width: 0.03, height: 1, depth: 0.01 }, scene);
   blade.position.y = 0.5; blade.bakeCurrentTransformIntoVertices();
   blade.material = unlit('dusk-blade', null, '#0a0304'); blade.isVisible = false;
-  const blades: { m: InstancedMesh; x: number; phase: number }[] = [];
-  const band = (z0: number, z1: number, count: number, hMin: number, hMax: number) => {
+  const plume = MeshBuilder.CreateBox('dusk-plume', { width: 0.045, height: 0.2, depth: 0.02 }, scene);
+  plume.position.y = 0.1; plume.bakeCurrentTransformIntoVertices();
+  plume.material = unlit('dusk-plume', null, '#8e4426');   // tips only faintly sunlit: brighter reads as flame plume.isVisible = false;
+  const blades: { m: InstancedMesh; x: number; phase: number; plume?: InstancedMesh; h: number }[] = [];
+  const band = (z0: number, z1: number, count: number, hMin: number, hMax: number, plumes = 0) => {
     for (let i = 0; i < count; i++) {
-      const m = blade.createInstance('dg'), x = rnd(-half - 8, half + 8);
-      m.scaling.y = rnd(hMin, hMax); m.position.set(x, 0, rnd(z0, z1)); m.rotation.y = rnd(-0.6, 0.6);
-      blades.push({ m, x, phase: Math.random() * 6 });
+      const m = blade.createInstance('dg'), x = rnd(-half - 8, half + 8), h = rnd(hMin, hMax);
+      m.scaling.y = h; m.position.set(x, 0, rnd(z0, z1)); m.rotation.y = rnd(-0.6, 0.6);
+      const b: (typeof blades)[number] = { m, x, phase: Math.random() * 6, h };
+      if (Math.random() < plumes) { const p = plume.createInstance('dp'); p.position.copyFrom(m.position); b.plume = p; }
+      blades.push(b);
     }
   };
-  band(0.5, 6, 700, 0.3, 0.8);
-  band(6, 26, 900, 0.3, 0.9);              // a black fringe along the horizon, in front of the sun
-  band(-0.45, 0.45, 160, 0.06, 0.18);      // short tufts on the fighting line (never hide feet)
-  band(-1.6, -0.5, 260, 0.35, 0.7);
+  band(1.2, 6, 700, 0.4, 1.1, 0.05);
+  band(6, 26, 900, 0.4, 1.0, 0.04);        // a black fringe along the horizon
+  band(-0.45, 0.45, 120, 0.06, 0.16);      // short tufts on the path (never hide feet)
+  band(-1.6, -0.7, 240, 0.35, 0.7);       // (no plumes in front of the fighters)
+  // Seed fluff drifting on the evening wind, lit gold.
+  const fluffMat = unlit('dusk-fluff', null, '#f6c47a');
+  const fluff: Mesh[] = [];
+  for (let i = 0; i < 40; i++) {
+    const m = MeshBuilder.CreateBox('dusk-fluff', { size: 0.035 }, scene);
+    m.position.set(rnd(-half - 6, half + 6), rnd(0.3, 3.5), rnd(-1.5, 8)); m.material = fluffMat; fluff.push(m);
+  }
   let t = 0;
   return {
     id: 'dusk', name: 'Sunset Field',
-    env: { clear: '#1c0a1c', fogStart: 30, fogEnd: 90, hemi: 0.35, sun: 0.25, ground: '#140806' },
+    env: { clear: '#120c26', fogStart: 30, fogEnd: 90, hemi: 0.35, sun: 0.25, ground: '#140806' },
     update(dt) {
       t += dt;
       const wind = 0.18 + 0.12 * Math.sin(t * 0.7);
-      for (const b of blades) b.m.rotation.z = Math.sin(t * 1.8 + b.x * 0.6 + b.phase) * 0.12 - wind;
+      for (const b of blades) {
+        const r = Math.sin(t * 1.8 + b.x * 0.6 + b.phase) * 0.12 - wind;
+        b.m.rotation.z = r;
+        // The plume rides the blade's tip (the blade leans by r about its foot).
+        if (b.plume) { b.plume.position.set(b.m.position.x - Math.sin(r) * b.h, Math.cos(r) * b.h, b.m.position.z); b.plume.rotation.z = r * 1.6; }
+      }
+      for (let i = 0; i < fluff.length; i++) {
+        const m = fluff[i]!;
+        m.position.x += dt * (0.5 + wind * 2.5); m.position.y += Math.sin(t * 1.1 + i) * dt * 0.15;
+        if (m.position.x > half + 7) m.position.set(-half - 7, rnd(0.3, 3.5), rnd(-1.5, 8));
+      }
+      for (let i = 0; i < clouds.length; i++) clouds[i]!.position.x += dt * 0.05 * (1 + i * 0.2);
     },
   };
 }
