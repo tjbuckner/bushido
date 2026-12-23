@@ -174,8 +174,11 @@ export class Face {
   constructor(scene: Scene, url: string, private readonly spec: FaceSpec, onReady: (t: DynamicTexture) => void) {
     this.texture = new DynamicTexture(`face-${url}`, { width: 256, height: 256 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
     void faceSheet(url, spec).then((s) => {
+      // The puppet may be gone by now (e.g. scrolling picks on character select): a disposed DynamicTexture
+      // has no canvas, and scaleTo would throw "Cannot set properties of null (setting 'width')".
+      const ctx = this.texture.getContext() as CanvasRenderingContext2D | null;
+      if (!ctx) return;
       this.sheet = s;
-      const ctx = this.texture.getContext();
       this.texture.scaleTo(s.base.width, s.base.height);
       ctx.drawImage(s.base, 0, 0);
       (ctx as CanvasRenderingContext2D).putImageData(s.patches.get(this.current)!, spec.region[0], spec.region[1]);   // cleaned-up face
@@ -189,7 +192,9 @@ export class Face {
     this.current = e;
     const patch = this.sheet.patches.get(e);
     if (!patch) return;
-    (this.texture.getContext() as CanvasRenderingContext2D).putImageData(patch, this.spec.region[0], this.spec.region[1]);
+    const ctx = this.texture.getContext() as CanvasRenderingContext2D | null;
+    if (!ctx) return;
+    ctx.putImageData(patch, this.spec.region[0], this.spec.region[1]);
     this.texture.update(false);
   }
   get expression(): Expression { return this.current; }
