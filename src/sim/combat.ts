@@ -2,7 +2,7 @@ import { FISTS } from './data/fists';
 import { HUMAN_BODY } from './body';
 import type { Fighter } from './fighter';
 import { isCharged, legsOut, zoneDisabled } from './fighter';
-import { BLOCKED_FRAMES, CATCH, CHARGE, EVADE_FREEZE, HITSTOP, HP, KICK, KNOCK, LOCK, PERFECT_DODGE_FRAMES, DIRT, SHOVE } from './rules';
+import { BLOCKED_FRAMES, CATCH, CHARGE, EVADE_FREEZE, HITSTOP, HP, KICK, KNOCK, LOCK, PERFECT_DODGE_FRAMES, DIRT, DYING, SHOVE } from './rules';
 import type { Ruleset } from './rules';
 import type { Capsule, Seg, Vec3, Zone } from './types';
 import { v3 } from './types';
@@ -117,7 +117,7 @@ function sweepAt(sw: Sweep, k: number, n: number): Seg {
 
 /** Things that happened this tick, for the renderer (sparks, blood, sound) and the game rules. */
 export type SimEvent =
-  | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3; blunt?: boolean; thrown?: 'side' | 'main'; damage?: number }   // damage: HP lost (HP mode)
+  | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3; blunt?: boolean; thrown?: 'side' | 'main'; damage?: number; dying?: boolean; last?: boolean }   // dying: the victim gets a dying blow; last: this hit WAS a dying blow   // damage: HP lost (HP mode)
   | { type: 'lock'; a: number; b: number; at: Vec3 }                                      // blade lock starts (world.ts steps it)
   | { type: 'lockbreak'; winner: number; loser: number; tie: boolean }                    // tie: both recoil
   | { type: 'clash'; a: number; b: number; perfect: boolean; by?: number; at: Vec3; block?: boolean; charged?: number }  // block: a = attacker, b = guard; charged: a full charge won it
@@ -188,12 +188,18 @@ function applyHit(h: Hit, events: SimEvent[], rules: Ruleset): void {
   const bothArms = zoneDisabled(def, 'armL') && zoneDisabled(def, 'armR');
   const drops = disabled && (rule.effect === 'dropWeapon' ? !rules.swordArmSwitch || bothArms : zone === 'armL' && bothArms);
   if (drops && !def.disarmed) { def.disarmed = true; events.push({ type: 'disarm', fighter: def.id, at: h.at }); }
-  def.state = fatal ? { t: 'dead' } : { t: 'stagger', frame: 0, duration: def.weapon.staggerFrames };
-  if (!fatal) knock(def, att, KNOCK.wound, rules);
+  // Dying blow: a glancing kill, or a body kill on someone mid-swing, leaves one last cut (DYING). Never twice.
+  const dying = fatal && rules.dyingBlow && !rules.hpMode && def.dying === 0 && !def.disarmed && zone !== 'head'
+    && (!clean || (def.state.t === 'attack' && !def.state.hasHit && def.state.frame < def.state.move.startup + def.state.move.active));   // a live swing, not a spent one
+  const last = att.dying > 0, wasDying = def.dying > 0;
+  if (dying) { def.dying = DYING.window; if (def.state.t !== 'attack') def.state = { t: 'idle' }; }
+  else if (fatal || def.dying > 0) { def.dying = 0; def.state = { t: 'dead' }; }
+  else def.state = { t: 'stagger', frame: 0, duration: def.weapon.staggerFrames };
+  if (!fatal && !(def.state.t === 'dead')) knock(def, att, KNOCK.wound, rules);
   const stop = fatal ? HITSTOP.kill : HITSTOP.hit;
   att.hitstop = Math.max(att.hitstop, stop);
   def.hitstop = Math.max(def.hitstop, stop);
-  events.push({ type: 'hit', attacker: att.id, defender: def.id, zone, clean, fatal, at: h.at, damage });
+  events.push({ type: 'hit', attacker: att.id, defender: def.id, zone, clean, fatal: fatal || wasDying, at: h.at, damage, dying: dying || undefined, last: last || undefined });
 }
 
 /**

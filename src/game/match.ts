@@ -254,7 +254,8 @@ export class Match {
       // The round ends when at most one fighter is left standing (in a 1v1: the first death).
       if (dead.filter((d) => !d).length <= 1) {
         // Give a same-moment trade two more ticks to land before calling it.
-        if (this.phaseTick > 0 && !w.events.length) this.decide(dead);
+        // (Not while someone is still dealing a dying blow: they fall when it's spent, maybe taking the killer with them.)
+        if (this.phaseTick > 0 && !w.events.length && !w.fighters.some((f) => f.dying > 0)) this.decide(dead);
       }
     } else if (this.phase === 'outcome' && this.phaseTick >= OUTCOME_TICKS) {
       if (this.sides.some((s) => s.wins >= this.firstTo)) { this.phase = 'over'; this.phaseTick = 0; }
@@ -270,10 +271,11 @@ export class Match {
     if (t.hold > 0) t.hold--;
     // New deaths (after the same two-tick grace as duels, so a trade can land).
     const fresh = w.fighters.map((f, i) => f.state.t === 'dead' && t.respawnIn[i]! < 0);
-    if (fresh.some(Boolean) && !w.events.length) {
-      const dead = w.fighters.map((f) => f.state.t === 'dead');
+    if (fresh.some(Boolean) && !w.events.length && !w.fighters.some((f) => f.dying > 0)) {
+      // Who died just now decides it: a fighter already down and waiting to respawn (whose thrown blade
+      // may still land) doesn't turn the kill into a trade.
       let killer = -1;
-      if (dead[0] && !dead[1]) killer = 1; else if (dead[1] && !dead[0]) killer = 0;
+      if (fresh[0] && !fresh[1]) killer = 1; else if (fresh[1] && !fresh[0]) killer = 0;
       fresh.forEach((d, i) => { if (d) { t.respawnIn[i] = TUG.respawn; this.passOn(i); } });
       if (killer >= 0) { this.sides[killer]!.wins++; w.tug = { runner: killer }; }
       this.lastResult = killer < 0 ? 'DOUBLE KILL' : `${this.memberName(killer)} cuts down ${this.memberName(1 - killer, (this.up[1 - killer]! + this.teamSize - 1) % this.teamSize)}`;

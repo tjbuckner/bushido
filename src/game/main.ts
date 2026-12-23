@@ -1519,6 +1519,8 @@ function afterTick(m: Match): void {
       else if (e.type === 'pickup') hud.callout(e.fighter, 'RE-ARMED', '', '#5a5a5a', 0.8);
       else if (e.type === 'clash' && e.charged !== undefined) hud.callout(e.charged, 'CHARGED', 'a full charge wins the clash', '#c8902a');
       else if (e.type === 'deflect') hud.callout(e.by, e.caught ? 'CAUGHT' : 'DEFLECTED', e.caught ? 'thrown blade snatched from the air' : 'thrown blade knocked aside', '#2a8a6a');
+      else if (e.type === 'hit' && e.last && e.fatal) hud.callout(e.attacker, 'AIUCHI', '相打ち · the dying blow takes them too', '#b8202a', 2.2);
+      else if (e.type === 'hit' && e.dying) hud.callout(e.defender, 'LAST CUT', '死に際 · one swing left before the fall', '#6a1a1a', 1.4);
       else if (e.type === 'hit' && !e.blunt) {
         // Counter: they were winding up a cut of their own. Punish: they'd missed, or were off balance.
         const was = before?.[e.defender];
@@ -1948,6 +1950,7 @@ function promptHint(m: Match, f: Fighter): string | null {
   const ahead = foes.find((o) => (o.pos.x - f.pos.x) * f.facing > 0);
   // They're wide open: lost a blade lock, staggered by a Perfect Defense, frozen by a perfect dodge.
   const open = foes.find((o) => o.state.t === 'stagger' && !o.state.down && o.state.duration - o.state.frame > 14 && (o.state.duration === LOCK.open || o.state.duration === o.weapon.staggerFrames));
+  if (f.dying > 0) return 'You\u2019re dying: <b>one last cut!</b>';
   if (open && f.state.t === 'idle') return 'They\u2019re open: <b>cut now!</b>';
   const ref = hudOpts.learn ? teacher.line(f.id, performance.now() / 1000) : null;
   if (ref) return ref;

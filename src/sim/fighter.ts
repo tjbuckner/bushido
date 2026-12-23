@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import {
-  BACKSTEP, DIRT, ROLL, TURN, CATCH, CHARGE, HP, KICK, KNOCK, SLIDE, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
+  BACKSTEP, DIRT, DYING, ROLL, TURN, CATCH, CHARGE, HP, KICK, KNOCK, SLIDE, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
 import type { Ruleset } from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, ThrowDef, Vec3, WeaponDef, Zone } from './types';
@@ -48,6 +48,7 @@ export interface Fighter {
   sidearm: boolean;                    // still carrying the weapon's sidearm (thrown first)
   hitstop: number;                     // frames left frozen (see rules.ts HITSTOP)
   blind: number;                       // frames of dirt in the eyes left (DIRT): can't catch
+  dying: number;                       // frames left of a dying blow (DYING); 0 = not dying
   push: number;                        // knockback still to slide, metres along world x (see KNOCK)
   sprint: boolean;                     // double-tapped forward: running (see SPRINT)
   lastFwd: number;                     // tick of the last forward press, for the double tap
@@ -63,7 +64,7 @@ export function createFighter(id: number, team: number, weapon: WeaponDef, x: nu
   for (const zone of ZONES) wounds[zone] = 0;
   return {
     id, team, weapon, sword: weapon, pos: v3(x, 0, 0), vy: 0, facing, target: -1, stance: 'mid', stanceFrom: 'mid', stanceDur: 0, stanceT: 0, crouching: false,
-    state: { t: 'idle' }, wounds, hp: HP.max, disarmed: false, sidearm: !!weapon.sidearm, hitstop: 0, blind: 0, push: 0, sprint: false, lastFwd: -999, lastBack: -999, buffer: null,
+    state: { t: 'idle' }, wounds, hp: HP.max, disarmed: false, sidearm: !!weapon.sidearm, hitstop: 0, blind: 0, dying: 0, push: 0, sprint: false, lastFwd: -999, lastBack: -999, buffer: null,
     prev: NO_INTENT, lastBlade: null, lastClashBlade: null,
   };
 }
@@ -193,6 +194,15 @@ function tryAction(f: Fighter, a: Action, tick: number, rules?: Ruleset, behind 
  * (the world computes it for everyone before anyone moves, so step order doesn't matter).
  */
 export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fighter | null, rules?: Ruleset, behind = false): void {
+  // Dying blow: rooted, only a cut. Falls when the window runs out or the last swing is spent.
+  if (f.dying > 0 && f.hitstop === 0) {
+    const s = f.state;
+    const live = s.t === 'attack' && !s.hasHit && s.frame < s.move.startup + s.move.active;
+    f.dying--;
+    if ((f.dying <= 0 && !live) || (s.t === 'attack' && !live) || (s.t !== 'attack' && s.t !== 'idle')) { f.dying = 0; f.state = { t: 'dead' }; f.prev = intent; return; }
+    if (f.dying <= 0) f.dying = 1;   // a swing already under way gets to finish
+    intent = { ...NO_INTENT, attackNormal: intent.attackNormal, attackReverse: intent.attackReverse };
+  }
   const prev = f.prev;
   f.prev = intent;
 

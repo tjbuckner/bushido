@@ -130,8 +130,10 @@ export interface Ruleset {
   bowAttack?: boolean;
   /** Dirt kick: Down + Catch kicks dirt in the eyes of an enemy in front (DIRT). Dishonourable under bushidoCode. */
   dirtKick?: boolean;
+  /** Dying blow: glancing kills and body kills mid-swing leave a last cut before the fall (DYING); aiuchi if it lands. */
+  dyingBlow?: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false, stickyFacing: true, rollPast: true, barehandCatch: true, bladeLock: true, bushidoCode: true, dirtKick: true };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false, stickyFacing: true, rollPast: true, barehandCatch: true, bladeLock: true, bushidoCode: true, dirtKick: true, dyingBlow: true };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short
@@ -189,6 +191,9 @@ export const SLIDE = { dist: 2.4, move: 22, recovery: 14 } as const;
 export const SHOVE = { startup: 7, active: 3, recovery: 22, reach: 0.95, push: 0.7, knockdown: 36 } as const;
 /** Dirt kick (Ruleset.dirtKick, Down + Catch): a shove-timed flick of the foot that throws dirt in the eyes of an enemy
  *  in front within `reach`: `blind` frames unable to catch (bots lose their reads; a human's screen goes dark). A long recovery. */
+/** Dying blow (Ruleset.dyingBlow): a fighter killed by a glancing cut, or by a body cut while swinging, has `window`
+ *  frames to finish one cut (rooted, no defence) before falling. If it lands, both die (aiuchi). */
+export const DYING = { window: 34 } as const;
 export const DIRT = { reach: 2.1, depth: 0.5, blind: 150, recovery: 32 } as const;
 
 /** Frames an attacker is left open after being blocked by a guard. */
