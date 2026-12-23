@@ -158,7 +158,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
           const s = Math.min(0.42, (fw * 0.24) / scr.offsetWidth);
           const press = scr.querySelector<HTMLElement>('.press')?.getBoundingClientRect();   // measured untransformed
           scr.style.transform = `translate(${fx + fw * 0.03 - scr.offsetLeft}px, ${fy + fh * 0.04 - scr.offsetTop}px) scale(${s})`;
-          scr.classList.add('tucked');
+          scr.classList.add('tucked'); document.querySelector('#menu')?.classList.add('title-tucked');
           if (press && !document.querySelector('#menu .press-stay')) {
             const p = h('div', 'press-stay', 'PRESS START');
             p.style.left = `${press.left}px`; p.style.top = `${press.top}px`;
@@ -168,12 +168,13 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         const untuck = () => {
           const scr = document.querySelector<HTMLElement>('#menu .screen-title');
           if (scr) { scr.style.transform = ''; scr.classList.remove('tucked'); }
+          document.querySelector('#menu')?.classList.remove('title-tucked');
           document.querySelector('#menu .press-stay')?.remove();
           clearTimeout(timer); timer = window.setTimeout(tuck, TUCK_AFTER_MS);
         };
         untuck();
         addEventListener('mousemove', untuck);
-        return () => { clearTimeout(timer); removeEventListener('mousemove', untuck); document.querySelector('#menu .press-stay')?.remove(); };
+        return () => { document.querySelector('#menu')?.classList.remove('title-tucked'); clearTimeout(timer); removeEventListener('mousemove', untuck); document.querySelector('#menu .press-stay')?.remove(); };
       },
       anyKey: () => screens.push('main'),
     },

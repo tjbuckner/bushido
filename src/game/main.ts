@@ -790,6 +790,10 @@ document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="
   html.ps1 .hud .banner, html.ps1 .hud .callouts, html.ps1 .hud .tug { filter: url(#pixelate); }
   /* Lettering drawn as text (the kanji name) sits on the finer 480-line text grid. */
   html.ps1.uihi .hud .jpname, html.ps1.uihi #menu .plate-jp, html.ps1.uihi #menu .plate-en { filter: url(#pixelate-hi); }
+  /* Tucked title logo: filter the unscaled menu layer (a filter on the scaled logo shrinks its grid to nothing). */
+  html.ps1 #menu.title-tucked { filter: url(#pixelate); }
+  html.ps1.mono #menu.title-tucked { filter: url(#keep-red) url(#pixelate); }
+  html.ps1 #menu.title-tucked .press-stay { filter: none; }
   /* The kill subtitle's lettering goes through the same filter as the rest of the screen's text. */
   html.ps1 .killsub .ks-text { filter: url(#pixelate-hi); }
 </style>`);
