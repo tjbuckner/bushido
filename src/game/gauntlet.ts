@@ -11,7 +11,7 @@ export const GAUNTLET = [
   { name: 'KENSEI', jp: '剣聖', level: 9, stage: 'dojo' },   // sword saint
 ] as const;
 
-const STAGE_JP: Record<string, string> = { dojo: '道場', bamboo: '竹林', snow: '雪の橋', grass: '風の丘', dusk: '夕暮れの野' };
+const STAGE_JP: Record<string, string> = { dojo: '道場', bamboo: '竹林', snow: '雪の橋', grass: '風の丘', dusk: '夕暮れの野', rain: '雨の村' };
 const COUNT_JP = ['第一戦', '第二戦', '第三戦', '第四戦', '最終戦'];
 
 let card: HTMLDivElement | null = null;

@@ -44,6 +44,7 @@ export const STAGES = [
   { id: 'snow', name: 'Snow Bridge' },
   { id: 'grass', name: 'Windswept Hill' },
   { id: 'dusk', name: 'Sunset Field' },
+  { id: 'rain', name: 'Rain Village' },
 ] as const;
 export type StageId = typeof STAGES[number]['id'];
 
@@ -62,6 +63,7 @@ export function buildStage(scene: Scene, id: StageId, half: number, opts: { haza
     case 'snow': stage = snowBridge(scene, half, !!opts.hazards); break;
     case 'grass': stage = grassHill(scene, half); break;
     case 'dusk': stage = duskField(scene, half); break;
+    case 'rain': stage = rainVillage(scene, half); break;
     default:
       buildDojo(scene, half);
       dojoProps(scene, half);
@@ -520,6 +522,99 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
         if (m.position.x > half + 7) m.position.set(-half - 7, rnd(0.3, 3.5), rnd(-1.5, 8));
       }
       for (let i = 0; i < clouds.length; i++) clouds[i]!.position.x += dt * 0.05 * (1 + i * 0.2);
+    },
+  };
+}
+
+// ------------------------------------------------------------------------------------------
+// Rain Village: a muddy farm village in a downpour (after the last battle of Seven Samurai). The mud is
+// slick (STAGE_HAZARDS.rain: knockback slides further); rain streaks fall and splash in the puddles.
+
+function rainVillage(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
+  ground(scene, half, '#3a2d22', 60);
+  // Puddles: flat pools catching the grey sky. A few lie on the fighting line.
+  const pool = flat(scene, '#7a828b');
+  for (let i = 0; i < 26; i++) {
+    const near = i < 7;
+    const d = MeshBuilder.CreateDisc('rain-puddle', { radius: 1, tessellation: 9 }, scene);
+    d.rotation.x = Math.PI / 2;
+    d.scaling.set(rnd(0.4, near ? 1.1 : 2.4), rnd(0.18, 0.45), 1);
+    d.position.set(rnd(-half - 6, half + 6), 0.004 + i * 0.0002, near ? rnd(-0.6, 0.9) : rnd(1.5, 16));
+    d.material = pool;
+  }
+  // Ruts: darker wet tracks along the path.
+  const rut = flat(scene, '#2a2019');
+  for (const z of [-0.35, 0.4]) {
+    const r = MeshBuilder.CreateGround('rain-rut', { width: half * 2 + 30, height: 0.12 }, scene);
+    r.position.set(0, 0.002, z); r.material = rut;
+  }
+  // Farmhouses: timber walls under heavy thatched roofs, behind the line.
+  const wall = flat(scene, '#3b3128'), thatch = flat(scene, '#5b5141'), beam = flat(scene, '#1f1812');
+  const house = (x: number, z: number, w: number, d: number, h: number) => {
+    const body = MeshBuilder.CreateBox('rain-house', { width: w, height: h, depth: d }, scene);
+    body.position.set(x, h / 2, z); body.material = wall;
+    const roof = MeshBuilder.CreateCylinder('rain-roof', { height: w * 1.1, diameter: d * 1.25, tessellation: 3 }, scene);
+    roof.rotation.z = Math.PI / 2; roof.rotation.x = Math.PI / 2;
+    roof.scaling.set(1, 1, 0.9);
+    roof.position.set(x, h + d * 0.24, z); roof.material = thatch;
+    for (const px of [-w / 2 + 0.1, 0, w / 2 - 0.1]) {
+      const post = MeshBuilder.CreateBox('rain-beam', { width: 0.14, height: h, depth: 0.14 }, scene);
+      post.position.set(x + px, h / 2, z - d / 2 - 0.02); post.material = beam;
+    }
+  };
+  house(-12, 11, 6, 4, 2.6); house(-3, 15, 7, 4.5, 2.8); house(7, 12, 6.5, 4, 2.5); house(17, 16, 7, 5, 3); house(-22, 17, 6, 4, 2.6);
+  // The stockade: a ragged line of sharpened posts between the path and the houses.
+  const post = flat(scene, '#2b2119');
+  for (let x = -half - 10; x < half + 10; x += rnd(0.35, 0.6)) {
+    if (Math.random() < 0.12) continue;   // gaps where it was broken through
+    const h = rnd(1.4, 2.1);
+    const p = MeshBuilder.CreateCylinder('rain-post', { height: h, diameterTop: 0.02, diameterBottom: 0.16, tessellation: 5 }, scene);
+    p.position.set(x, h / 2, rnd(5.6, 6.2)); p.rotation.z = rnd(-0.12, 0.12); p.material = post;
+  }
+  // Far hills, grey in the rain.
+  for (const [x, w, h] of [[-30, 50, 9], [8, 60, 12], [40, 44, 8]] as const) {
+    const hill = MeshBuilder.CreateSphere('rain-hill', { diameter: 1, segments: 5 }, scene);
+    hill.scaling.set(w, h * 2, 10); hill.position.set(x, 0, 40); hill.material = flat(scene, '#474d52');
+  }
+  // Rain: thin streaks falling fast on a slant, recycled; splashes where they land near the camera.
+  const drop = MeshBuilder.CreateBox('rain-drop', { width: 0.01, height: 0.38, depth: 0.01 }, scene);
+  const dm = new StandardMaterial('rain-drop', scene);
+  dm.disableLighting = true; dm.emissiveColor = Color3.FromHexString('#b9c3cc'); dm.alpha = 0.55; dm.specularColor = Color3.Black();
+  drop.material = dm; drop.isVisible = false;
+  const SLANT = 0.14, FALL = 15;
+  const drops: InstancedMesh[] = [];
+  for (let i = 0; i < 950; i++) {
+    const m = drop.createInstance('rd');
+    m.position.set(rnd(-half - 8, half + 8), rnd(0, 10), rnd(-1.2, 14)); m.rotation.z = SLANT;   // (not right in front of the lens)
+    drops.push(m);
+  }
+  const splashMat = flat(scene, '#9aa4ad');
+  const splashes: { m: Mesh; t: number }[] = [];
+  for (let i = 0; i < 40; i++) {
+    const m = MeshBuilder.CreateTorus('rain-splash', { diameter: 0.18, thickness: 0.012, tessellation: 8 }, scene);
+    m.material = splashMat; m.isVisible = false; splashes.push({ m, t: 1 });
+  }
+  let next = 0;
+  return {
+    id: 'rain', name: 'Rain Village',
+    env: { clear: '#5a6066', fogStart: 9, fogEnd: 36, hemi: 0.62, sun: 0.32, ground: '#3a2d22' },
+    update(dt) {
+      for (const m of drops) {
+        m.position.y -= FALL * dt; m.position.x -= FALL * SLANT * dt;
+        if (m.position.y < 0) {
+          if (m.position.z < 3 && Math.random() < 0.35) {
+            const s = splashes[next++ % splashes.length]!;
+            s.t = 0; s.m.isVisible = true; s.m.position.set(m.position.x, 0.01, m.position.z);
+          }
+          m.position.set(rnd(-half - 8, half + 10), rnd(9, 10.5), rnd(-1.2, 14));
+        }
+      }
+      for (const s of splashes) {
+        if (s.t >= 1) continue;
+        s.t += dt * 4;
+        s.m.scaling.setAll(0.4 + s.t * 1.4);
+        if (s.t >= 1) s.m.isVisible = false;
+      }
     },
   };
 }

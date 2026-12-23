@@ -15,6 +15,8 @@ export interface StageHazards {
   /** A bamboo stalk topples across the line: `warn` ticks of creaking, then it lands; anyone within
    *  `width` m of where it lands (and not sidestepping) is knocked down. Never kills. */
   faller?: { every: number; warn: number; width: number; knockdown: number };
+  /** Slick ground (mud, ice): knockback from hits, shoves and kicks slides this many times further. */
+  slick?: number;
 }
 
 export const STAGE_HAZARDS: Record<string, StageHazards> = {
@@ -22,4 +24,5 @@ export const STAGE_HAZARDS: Record<string, StageHazards> = {
   bamboo: { id: 'bamboo', faller: { every: 540, warn: 75, width: 0.6, knockdown: 40 } },
   snow: { id: 'snow', ringOut: true },
   grass: { id: 'grass', gust: { every: 420, warn: 60, blow: 54, speed: 1.4 } },
+  rain: { id: 'rain', slick: 1.5 },
 };

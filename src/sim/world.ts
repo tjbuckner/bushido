@@ -152,9 +152,13 @@ export function stepWorld(w: World, intents: readonly Intent[]): void {
   stepHazards(w, w.events);
   for (const f of fs) f.pos.x = Math.max(w.bounds.min, Math.min(w.bounds.max, f.pos.x));
 
+  // Slick ground (stage hazard): this tick's new knockback slides further.
+  const slick = w.rules.hazards && w.stage?.slick ? w.stage.slick : 0;
+  const pushBefore = slick ? fs.map((f) => f.push) : null;
   resolveCombat(fs, w.events, w.rules);
   resolveShoves(fs, w.events);
   resolveKicks(fs, w.events);
+  if (pushBefore) fs.forEach((f, i) => { f.push = pushBefore[i]! + (f.push - pushBefore[i]!) * slick; });
   for (const { by, on } of flicks) {
     if (on.disarmed || on.state.t === 'dead') continue;
     on.disarmed = true;

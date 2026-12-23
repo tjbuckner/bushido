@@ -1113,7 +1113,7 @@ function ping(i: number, strength: number): void {
 }
 
 /** Footstep puff colour per stage ground. */
-const PUFF_COLOR: Record<string, string> = { snow: '#eef2f6', dojo: '#9c8466', bamboo: '#7d7050', grass: '#8f9a64', dusk: '#a08a62', cherry: '#f2b8c8', hill: '#f2b8c8' };
+const PUFF_COLOR: Record<string, string> = { snow: '#eef2f6', dojo: '#9c8466', bamboo: '#7d7050', grass: '#8f9a64', dusk: '#a08a62', rain: '#5a4a38', cherry: '#f2b8c8', hill: '#f2b8c8' };
 let trailMatCache: StandardMaterial | null = null;
 /** The afterimage trail's colour: BB2's cyan (the mono look keeps only red, so it greys out there). */
 function trailMat(): StandardMaterial {
