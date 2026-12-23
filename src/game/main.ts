@@ -1281,7 +1281,7 @@ lockEl.innerHTML = `<div class="lm-title"><b>連打</b> MASH ATTACK</div><div cl
 </style>`;
 document.body.appendChild(lockEl);
 const lockMark = lockEl.querySelector('i')!;
-let lockShown = false;
+let lockShown = false, lockCam = false, lockSparkT = 0, lastLockBal = 0;
 /** Show the meter while two fighters are locked (marker: the left fighter's lead pushes it right). */
 function updateLockMeter(m: Match | null): void {
   const fs = m?.world.fighters ?? [];
@@ -1290,6 +1290,14 @@ function updateLockMeter(m: Match | null): void {
   const on = !!a && !!b && mode !== 'demo' && !killReplay;
   if (on !== lockShown) { lockShown = on; lockEl.style.display = on ? 'block' : 'none'; }
   if (!on || a.state.t !== 'lock') return;
+  // Sparks where the blades grind, as the balance shifts (BB2 flashes one as they push).
+  lockSparkT -= 1 / 60;
+  if (a.state.bal !== lastLockBal && lockSparkT <= 0) {
+    lockSparkT = 0.3;
+    const at = new Vector3((a.pos.x + b!.pos.x) / 2, 1.55, 0);
+    effects.sparks(at, 6); effects.clashStar(at, 0.35); play('block', { volume: 0.35, rate: 1.4 + Math.random() * 0.3 });
+  }
+  lastLockBal = a.state.bal;
   const left = a.pos.x <= b!.pos.x ? a : b!, ls = left.state;
   const bal = ls.t === 'lock' ? ls.bal : 0;
   lockMark.style.left = `${50 + 50 * Math.max(-1, Math.min(1, bal / LOCK.win))}%`;
@@ -2185,10 +2193,13 @@ engine.runRenderLoop(() => {
     } else if (m.phase === 'outcome' && victim && m.timeScale < 1) { midX = victim.pos.x; z = -2.9; y = 1.15; }
     // Blade lock: push in close on the bind.
     const locked = fs.find((f) => f.state.t === 'lock');
-    if (locked && locked.state.t === 'lock') { const o = fs[locked.state.with]; if (o) { midX = (locked.pos.x + o.pos.x) / 2; offX = 0; z = -2.3; y = 1.35; lookY = 1.25; } }
+    // Like BB2: a hard cut to a low, close three-quarter shot (from the left fighter's side), and a hard cut back out.
+    let snap = false;
+    if (locked && locked.state.t === 'lock') { const o = fs[locked.state.with]; if (o) { const left = Math.min(locked.pos.x, o.pos.x); midX = (locked.pos.x + o.pos.x) / 2; offX = left - midX - 0.35; z = -1.75; y = 0.95; lookY = 1.3; } }
+    if (!!locked !== lockCam) { lockCam = !!locked; snap = true; }
     if (iaiShot) { midX = 0; offX = 0; z = -4.9; y = 0.42; lookY = 1.3; }
-    camLookY += (lookY - camLookY) * (1 - Math.exp(-dt * 5));
-    const k = 1 - Math.exp(-dt * 5);
+    camLookY += (lookY - camLookY) * (snap ? 1 : 1 - Math.exp(-dt * 5));
+    const k = snap ? 1 : 1 - Math.exp(-dt * 5);
     camPos.x += (midX + offX - camPos.x) * k; camPos.y += (y - camPos.y) * k; camPos.z += (z - camPos.z) * k;
     camTarget.x += (midX - camTarget.x) * k;
   }

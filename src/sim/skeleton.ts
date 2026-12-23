@@ -211,7 +211,7 @@ export function poseOf(f: Fighter): Pose {
     // (harder when winning), knees bent, a small strain shake.
     const lead = Math.max(-1, Math.min(1, s.bal / LOCK.win)), sh = (s.frame % 6 < 3 ? 1 : -1) * 0.01;
     p = { ...base, handR: v3(0.08, 1.24 + sh + 0.05 * lead, 0.42 + 0.06 * lead), dir: norm(v3(0.12, 0.8, 0.5 + 0.1 * lead)),
-      lean: base.lean + 0.14 + 0.1 * lead, hips: add(base.hips, v3(0, -0.07, 0.02 * lead)),
+      lean: base.lean + 0.14 + 0.1 * lead, hips: add(base.hips, v3(0, -0.07 - 0.16 * Math.max(0, -lead), 0.02 * lead)),   // the one losing is pressed down onto bent knees
       footL: add(base.footL, v3(0, 0, -0.14)), footR: add(base.footR, v3(0, 0, 0.04)) };
   } else if (s.t === 'stagger' && s.down) {
     // Knocked down: sit back hard, then get up over the last third.
