@@ -1,5 +1,5 @@
 import type { FState, Fighter } from '../sim/fighter';
-import { PICKUP, SHOVE } from '../sim/rules';
+import { PICKUP, SHEATHE, SHOVE } from '../sim/rules';
 import { createFighter, grounded, isAlive, legsOut, zoneDisabled } from '../sim/fighter';
 import { jointsOf } from '../sim/combat';
 import type { AttackKind, Intent, MoveDef, Stance, WeaponDef } from '../sim/types';
@@ -165,6 +165,14 @@ export function bestResponse(rules: Ruleset, mine: WeaponDef, stance: Stance, th
   return best;
 }
 
+/**
+ * Fighting styles. 'iai' (Yojimbo): with Ruleset.sheathe, sheathe out of range, walk in with the hand on
+ * the hilt and draw-cut (faster startup) when the enemy steps into reach or swings; never fidget the
+ * stance while sheathed (any stance change draws). The style comes from the character, so replays agree.
+ */
+export type BotStyle = 'default' | 'iai';
+export const BOT_STYLE_BY_CHAR: Record<string, BotStyle> = { yojimbo: 'iai' };
+
 export class Bot {
   readonly tuning: BotTuning;
   private rng: () => number;
@@ -194,7 +202,12 @@ export class Bot {
   private holdUntil = -1;
   private judged = new Set<string>();       // enemy swings already reacted to / punished
 
-  constructor(readonly id: number, readonly level: number, seed: number) {
+  private sheatheSeq = -1;     // >= 0: pressing then holding Up at high to sheathe (iai style)
+  private wantSheathe = false; // iai: decided to sheathe; get to high stance first
+  /** Chance per neutral decision (x aggression) for an iai bot out of range to sheathe. */
+  static sheatheRate = 0.6;
+
+  constructor(readonly id: number, readonly level: number, seed: number, readonly style: BotStyle = 'default') {
     this.tuning = tuningFor(level);
     this.rng = seededRng(seed);
   }
@@ -273,6 +286,30 @@ export class Bot {
       if (this.rng() < T.read) this.queued = this.rng() < T.parry ? 'catch' : 'dodge';
     }
 
+    // Iai: putting the sword away (press Up at high, then hold it SHEATHE.hold frames).
+    if (this.sheatheSeq >= 0) {
+      const s = this.sheatheSeq++;
+      const near = target.phase === 'startup' && dist < 2.6;
+      if (me.sheathed || !canAct && s > 0 || near || s > SHEATHE.hold + 6 || me.stance !== 'high') { this.sheatheSeq = -1; }
+      else { out.moveY = s === 0 && this.last.moveY !== 0 ? 0 : 1; if (s === 0 && this.last.moveY !== 0) this.sheatheSeq = 0; this.last = out; return out; }
+    }
+    const iai = this.style === 'iai' && w.rules.sheathe;
+    const drawMove = (k: AttackKind) => me.weapon.moves.find((m) => m.stance === 'mid' && m.kind === k);
+    const drawReach = (k: AttackKind) => { const m = drawMove(k); return m ? moveReach(me.weapon, m) : 0; };
+    if (iai && me.sheathed && canAct && !this.queued) {
+      // Hand on the hilt: the draw-cut is the answer to everything in reach; otherwise edge in.
+      const k: AttackKind = this.rng() < 0.5 ? 'normal' : 'reverse';
+      const swinging = target.phase === 'startup' && target.move && dist <= moveReach(target.weapon, target.move) + 0.3;
+      if (swinging && !this.judged.has(swingId)) {
+        this.judged.add(swingId);
+        if (this.rng() < T.read) { if (dist <= drawReach(k) && this.rng() < T.parry) this.queued = k; else this.retreatUntil = w.tick + 12; }
+      } else if (dist <= drawReach(k) && target.state !== 'attack' && w.tick >= this.nextThink) {
+        this.nextThink = w.tick + T.thinkEvery;
+        if (this.rng() < T.aggression * 1.5) this.queued = k;
+      }
+      this.desired = drawReach('normal') * 0.9;
+    }
+
     // 0) A thrown blade is flying at us (seen `reaction` ticks after it left the hand): guard at its
     //    height if there's time to get there, else dodge.
     if (target?.state !== 'throw') this.sawWindup = false;
@@ -328,7 +365,10 @@ export class Bot {
         const throwable = w.rules.throws && !me.disarmed && dist > 2.6 && dist < 7 && (me.sidearm ? !!me.weapon.sidearm : !!me.weapon.throwable && this.rng() < 0.15);
         // Blades crossed (same mid or low stance, close): flick up or down to knock the sword away.
         const crossed = w.rules.stanceFlick && !me.disarmed && target.state === 'idle' && me.stance === target.stance && me.stance !== 'high' && dist <= 2.1;
-        if (crossed && this.rng() < T.aggression * Bot.flickRate) this.wantStance = this.rng() < 0.5 ? 'high' : me.stance === 'mid' ? 'low' : 'mid';
+        if (iai && !me.sheathed && !me.disarmed && dist > weaponReach(me.weapon) + 0.3 && target.state !== 'attack' && this.rng() < T.aggression * Bot.sheatheRate) {
+          this.wantSheathe = true;
+        }
+        else if (crossed && this.rng() < T.aggression * Bot.flickRate) this.wantStance = this.rng() < 0.5 ? 'high' : me.stance === 'mid' ? 'low' : 'mid';
         else if (throwable && this.rng() < T.aggression * Bot.throwRate) {
           const open = STANCES.filter((s) => s !== target.stance);
           this.wantStance = open[Math.floor(this.rng() * open.length)] ?? 'mid';
@@ -358,12 +398,19 @@ export class Bot {
       else if (dist < this.desired - 0.15) mx = -toward;
       out.moveX = mx * T.moveScale;
 
-      if (me.crouching) out.moveY = 1;
+      if (me.sheathed) { /* any stance press would draw the sword */ }
+      else if (me.crouching) out.moveY = 1;
       else if (me.stance !== this.wantStance && (!this.queued || this.queued === 'throw')) {
         out.moveY = STANCES.indexOf(this.wantStance) > STANCES.indexOf(me.stance) ? 1 : -1;
       }
     }
 
+    // Iai: go to high, then start the sheathe (press + hold Up); give up if the enemy closes in.
+    if (this.wantSheathe) {
+      if (me.sheathed || me.disarmed || dist < weaponReach(me.weapon) * 0.8) this.wantSheathe = false;
+      else if (canAct && me.stance === 'high' && me.stanceT === 0 && !me.crouching && this.sheatheSeq < 0) { this.wantSheathe = false; this.sheatheSeq = 0; }
+      else this.wantStance = 'high';
+    }
     // Back-step: a double tap away from the enemy.
     if (this.stepSeq >= 0) {
       out.moveX = this.stepSeq % 2 === 1 ? -toward : 0;   // release, tap, release, tap: both taps are fresh presses

@@ -1,4 +1,4 @@
-import { Bot } from '../bot/bot';
+import { BOT_STYLE_BY_CHAR, Bot } from '../bot/bot';
 import { KATANA } from '../sim/data/katana';
 import type { Intent } from '../sim/types';
 import { NO_INTENT } from '../sim/types';
@@ -171,7 +171,7 @@ export class Match {
       this.tug = { screen: 0, seq: this.tug.seq, respawnIn: [-1, -1], slow: 0, hold: 0, winner: -1 };
     }
     this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, throws: 0, throwKills: 0, deflects: 0, flicks: 0, disarms: 0, dishonour: -1, why: '' };
-    this.bots = this.sides.map((s, i) => (s.control.kind === 'bot' ? new Bot(i, s.control.level, this.seed * 1000 + this.round * 2 + i) : null));
+    this.bots = this.sides.map((s, i) => (s.control.kind === 'bot' ? new Bot(i, s.control.level, this.seed * 1000 + this.round * 2 + i, BOT_STYLE_BY_CHAR[s.look.id]) : null));
     if (this.structure === 'iai') {
       for (const f of this.world.fighters) f.stance = 'low';             // hand on the hilt, ready to draw
       this.iai = iaiRound(this.seed, this.round, this.sides.map((s) => (s.control.kind === 'bot' ? s.control.level : null)));
