@@ -1,5 +1,5 @@
 import { BOT_STYLE_BY_CHAR, Bot } from '../bot/bot';
-import { KATANA } from '../sim/data/katana';
+import { weaponById } from '../sim/data/weapons';
 import type { Intent } from '../sim/types';
 import { NO_INTENT } from '../sim/types';
 import type { World } from '../sim/world';
@@ -165,9 +165,11 @@ export class Match {
     this.roundSeq++;
     // Brawl (3-4 sides, everyone for themselves): spread evenly across the floor, facing the middle.
     const n = this.sides.length, gap = this.rules.startGap ?? 4.5;
-    this.world = n === 2 ? createDuel(KATANA, KATANA, gap, this.rules)
+    // Each fighter plays their character's weapon (the look names it; same data on every peer).
+    const wpn = (i: number) => weaponById(this.sides[i]!.look.weapon.id);
+    this.world = n === 2 ? createDuel(wpn(0), wpn(1), gap, this.rules)
       // Starting spots rotate every round: on one line, the middle gets attacked from both sides.
-      : createWorld(this.sides.map((_, i) => { const spot = (i + this.round) % n; const x = -gap * 0.75 + (gap * 1.5 * spot) / (n - 1); return { weapon: KATANA, team: i, x, facing: x <= 0 ? 1 : -1 }; }), undefined, this.rules);
+      : createWorld(this.sides.map((_, i) => { const spot = (i + this.round) % n; const x = -gap * 0.75 + (gap * 1.5 * spot) / (n - 1); return { weapon: wpn(i), team: i, x, facing: x <= 0 ? 1 : -1 }; }), undefined, this.rules);
     this.world.stage = STAGE_HAZARDS[this.stage];
     if (this.structure === 'tug') {
       this.world.tug = { runner: -1 };

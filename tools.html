@@ -70,6 +70,7 @@
     <a class="card" href="./?mode=bot&iai=1"><b>Iaijutsu draw (you vs CPU)</b><code>&amp;iai=1 · Sunset Field, silhouette version · fastest draws saved in the browser · &amp;mode=botbot&amp;iai=1 to watch</code></a>
     <a class="card" href="./?mode=botbot&a=5&b=5&stage=bamboo&sil=1"><b>Silhouette stages</b><code>&amp;sil=1 with any &amp;stage= (palettes in src/render/silhouette.ts); full colour with &amp;look=game</code></a>
     <a class="card" href="./?mode=bot&a=1&stage=rain&camx=5"><b>Stage ends</b><code>&amp;camx=N parks the camera at x = N (try ±5 on any &amp;stage=)</code></a>
+    <a class="card" href="./?mode=botbot&p1=ninja&p2=musashi&a=7&b=7"><b>Ninja vs Musashi</b><code>&amp;p1= &amp;p2= pick fighters (musashi, yojimbo, ninja)</code></a>
     <a class="card" href="./?mode=botbot&a=5&b=5&stage=beach&sil=1&lit=1"><b>Lit fighters on silhouette stages</b><code>&amp;lit=1 (or Options &gt; Silhouette fighters); &amp;lit=0 forces shapes</code></a>
     <a class="card" href="./?mode=botbot&a=5&b=5&stage=beach"><b>Ganryū Island</b><code>&amp;stage=beach (wet sand: slick)</code></a>
     <div class="card"><b>Stage screenshot sheets</b><code>npx tsx scripts/stage-shots.ts → logs/stages/sheet-film.png, sheet-game.png</code></div>
@@ -127,6 +128,7 @@ npm run rollback                     netcode vs simulated bad networks
 npm run experiment [-- rounds]       bot-vs-bot under each rule variant
 npx tsx scripts/dodge-stats.ts       how dodges turn out
 npx tsx scripts/tug-stats.ts 7 7     tug-of-war balance
+npx tsx scripts/ninja-stats.ts 7    ninja (ninjatō) vs Musashi (katana) win rate
 npx tsx scripts/menu-tour.ts         screenshot every menu screen
 npm run models [-- musashi]          rebuild character models (Blender)
 npm run lookdev -- musashi           model review sheet

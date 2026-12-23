@@ -624,7 +624,12 @@ function warmEffects(on: boolean): void {
 /** Demo mode draws its fighters from everyone whose weapon the sim can fight with (only the katana
  *  so far); new characters join automatically once their weapon exists. */
 // Only Musashi for now (owner, 2026-12-22): every mode, attract included. Widen when more fighters are ready.
-const DEMO_POOL: CharacterLook[] = ROSTER.filter((l) => l.id === 'musashi' || l.id === 'yojimbo');
+/** A gauntlet fight against a named character (the ninja, the bodyguard): their look, in their other colours in a mirror. */
+function gauntletLook(gf: (typeof GAUNTLET)[number], mine: CharacterLook): Partial<Side> {
+  const look = 'look' in gf ? ROSTER.find((l) => l.id === gf.look) : undefined;
+  return look ? { look, costume: look === mine ? 1 : 0 } : {};
+}
+const DEMO_POOL: CharacterLook[] = ROSTER.filter((l) => l.id === 'musashi' || l.id === 'yojimbo' || l.id === 'ninja');
 const PLAYABLE = DEMO_POOL;            // character select offers the same fighters
 const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]!;
 let demoBouts = 0;
@@ -762,7 +767,7 @@ function start(m: Mode, keepMenu = false, keepParty = false): void {
   if (m !== 'bot') gauntlet = null;
   const gf = gauntlet ? GAUNTLET[gauntlet.k] : undefined;
   const sides: Side[] =
-    m === 'bot' && gf ? [human(0, 'P1'), bot(gf.level, 1, gf.name)]
+    m === 'bot' && gf ? [human(0, 'P1'), { ...bot(gf.level, 1, gf.name), ...gauntletLook(gf, l1) }]
     : m === 'bot' ? [human(0, 'P1'), bot(settings.botLevel, 1)]
     : m === 'local' ? [human(0, 'P1'), human(1, 'P2')]
     : m === 'training' ? [human(0, 'P1'), human(1, 'DUMMY')]

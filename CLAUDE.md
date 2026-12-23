@@ -25,7 +25,7 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 
 ## Layout
 - `src/sim`: the game. Pure, deterministic, renderer-free. `stepWorld(world, intents[])` = one 60 Hz tick.
-- `src/sim/data`: weapons as data. `src/sim/rules.ts`: global feel constants (hitstop, jump, dodge).
+- `src/sim/data`: weapons as data (`weapons.ts` registry: a look's weapon id picks the sim weapon; katana, ninjatō = katana cuts, shorter and faster). `src/sim/rules.ts`: global feel constants (hitstop, jump, dodge).
 - `src/sim/skeleton.ts`: pose from fighter state + IK -> hit capsules. The renderer draws the same joints.
 - `src/game`: the playable page (`index.html`): menu, `match.ts` round flow (render-free), `hud.ts`, main loop.
 - Menus: `screens.ts` (stack engine: keyboard/pad/mouse), `menus.ts` (every screen + flow, talks to the game via `MenuCtx`),
@@ -87,7 +87,8 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   (headless windows have a minimum width; off-camera render-target captures are unreliable).
 
 ## Character models (Blender)
-- New characters follow `docs/character-template.md` (Musashi is the reference build).
+- New characters follow `docs/character-template.md` (Musashi is the reference build). Playable: Musashi, Yojimbo, the ninja
+  (Fūma Kotarō: `ninja()` in characters.py, masked so no face projection; balance with `scripts/ninja-stats.ts`).
 - `art/blender/`: `lib.py` (lofts, tubes, atlas painting, AO bake, export), `characters.py` (one
   builder per character + costume palettes), `build.py`. Run `npm run models [-- musashi]`.
 - Output `public/models/<id>-<costume>.glb` + `.png` atlas. Each mesh is named after a bone and

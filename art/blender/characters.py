@@ -895,9 +895,129 @@ def yojimbo(atlas, c):
     return musashi(atlas, c)
 
 
+# ---------------------------------------------------------------------------------------------
+# Ninja (homage to Fūma Kotarō, the Fūma clan's leader: historical caricature). Built from the shared
+# pieces, flat readable colour, no projection: a hood and mask with only an eye slit (so no face
+# texture to fit), a fitted jacket with tight sleeves and arm guards, a dark red sash (the one colour
+# the film look keeps), trousers bound into gaiters, split-toe tabi, an empty scabbard across the back
+# and a kunai at the hip (the 'wakizashi' part: thrown first, Ruleset.throws).
+
+NINJA_COSTUMES = {
+    0: dict(name='Shadow', jacket='#262830', trousers='#262830', hood='#1b1c22', obi='#7a1a1c', gaiters='#34363e', guard='#3c3a3a',
+            tabi='#18181c', skin='#9c7656', eye='#0e0c0b'),
+    # Player 2 in a mirror match: ash grey with an indigo sash.
+    1: dict(name='Ash', jacket='#5d5f64', trousers='#5d5f64', hood='#46484e', obi='#2c3a66', gaiters='#6c6e73', guard='#3c3a3a',
+            tabi='#2a2a2e', skin='#9c7656', eye='#0e0c0b'),
+}
+
+
+def ninjato(p, wrap='#1a1a1e', wrap_light='#6e6a62', guard='#222226', steel='#c9ced6'):
+    """Straight short sword: a cord-wrapped handle, a big square tsuba, a straight blade with a chisel tip."""
+    bands = []
+    for i in range(8):
+        t = -0.24 + 0.24 * i / 7
+        bands.append(ring(t, 0.016, 0.02, hexrgb(wrap) if i % 2 else hexrgb(wrap_light)))
+    p.loft(bands, sides=6)
+    p.loft([ring(-0.255, 0.019, 0.023, hexrgb(guard)), ring(-0.238, 0.019, 0.023, hexrgb(guard))], sides=6)   # kashira
+    p.box((0, 0.026, 0), (0.085, 0.014, 0.085), hexrgb(guard))                                          # square tsuba
+    p.loft([ring(0.033, 0.010, 0.019, hexrgb('#8a7a5a')), ring(0.052, 0.009, 0.018, hexrgb('#8a7a5a'))], sides=6)   # habaki
+    p.tube([(0, 0.052, 0), (0, 0.052 + NINJATO_BLADE * 0.5, 0), (0, 0.052 + NINJATO_BLADE, 0)], [0.017, 0.016, 0.014], hexrgb(steel), sides=4, flat=0.38, up=(1, 0, 0))
+    p.cone((0, 0.052 + NINJATO_BLADE, 0), (0, 0.052 + NINJATO_BLADE + 0.045, -0.008), 0.012, hexrgb(steel), sides=4)   # chisel tip
+
+
+NINJATO_BLADE = 0.52
+
+
+def ninja(atlas, c):
+    skin, hood = hexrgb(c['skin']), hexrgb(c['hood'])
+    jacket, trousers, obi = hexrgb(c['jacket']), hexrgb(c['trousers']), hexrgb(c['obi'])
+    gaiters, guard = hexrgb(c['gaiters']), hexrgb(c['guard'])
+    parts = []
+
+    # Torso: a fitted jacket (narrower than the samurai's kimono), the sash, a crossed collar, the back scabbard.
+    t = Part('torso')
+    t.loft([ring(-0.02, 0.165, 0.125, jacket), ring(0.03, 0.17, 0.13, obi), ring(0.12, 0.17, 0.13, obi),
+            ring(0.13, 0.17, 0.128, jacket), ring(0.30, 0.19, 0.122, jacket), ring(0.42, 0.2, 0.115, jacket),
+            ring(0.50, 0.205, 0.105, jacket, cz=-0.01), ring(0.56, 0.185, 0.095, jacket, cz=-0.016), ring(0.59, 0.11, 0.08, jacket, cz=-0.02)], sides=12)
+    t.box((0.06, 0.075, 0.128), (0.09, 0.045, 0.03), shade(obi, 1.3), rot=(0, 0, 0.3))                 # sash knot
+    t.tube([(0.07, 0.08, 0.135), (0.085, -0.02, 0.14), (0.09, -0.11, 0.135)], [0.022, 0.02, 0.018], obi, sides=4, flat=0.35)   # sash end
+    for side, col, off in ((1, shade(jacket, 0.62), 0.0), (-1, shade(jacket, 0.62), 0.0)):
+        t.tube([(side * 0.055, 0.53, 0.06), (side * 0.02, 0.40, 0.118), (-side * 0.05, 0.17, 0.128)], 0.02, col, sides=4, flat=0.35)
+    # The hood's cloth runs down into the collar: the neck is hood, not skin.
+    t.loft([ring(0.50, 0.072, 0.08, hood, cz=-0.022), ring(0.60, 0.062, 0.064, hood, cz=-0.02),
+            ring(0.67, 0.054, 0.056, hood, cz=-0.03)], sides=8)
+    # Ninjatō scabbard across the back, mouth over the right shoulder (the sword is the one in the hand), and its strap.
+    scabbard(t, (0.13, 0.66, -0.15), (-0.17, 0.08, -0.16), 0.024, hexrgb('#141414'))
+    t.tube([(0.16, 0.5, 0.07), (0.02, 0.33, 0.128), (-0.15, 0.16, 0.12)], 0.012, hexrgb('#3a2c22'), sides=4, flat=0.4)   # strap over the chest
+    parts.append(t)
+
+    # Pelvis: the top of the trousers (slim, not a hakama skirt) and the kunai at the left hip.
+    pv = Part('pelvis')
+    pv.loft([ring(0.06, 0.165, 0.125, trousers), ring(-0.03, 0.172, 0.13, trousers), ring(-0.12, 0.18, 0.135, shade(trousers, 0.88))],
+            sides=12, cap_end=False, color_fn=lambda ri, k, s: shade(s['color'], 0.86) if k % 2 == 0 else s['color'])
+    wk = Part('wakizashi')
+    scabbard(pv, (-0.17, 0.03, 0.10), (-0.19, -0.13, 0.0), 0.016, hexrgb('#2b1d14'), handle=hexrgb('#1a1a1e'), handle_len=0.09, hilt_part=wk)
+    wk.tube([(-0.17 + 0.0, 0.03 + 0.105, 0.10 + 0.064), (-0.17, 0.03 + 0.125, 0.10 + 0.076)], 0.016, hexrgb('#5a5a60'), sides=6)   # kunai ring
+    parts.append(pv)
+    parts.append(wk)
+
+    # Head: the skull in hood cloth; the face texture is cloth too, except an eye slit with the eyes in it.
+    atlas.fill(0, 64, 64, 64, hood)
+    px = lib.face_px
+    (x0, y0), (x1, y1) = px(-0.11, -0.002), px(0.11, 0.034)
+    atlas.fill(min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0), skin)
+    (x0, y0), (x1, y1) = px(-0.11, -0.002), px(0.11, 0.003)
+    atlas.fill(min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0), shade(skin, 0.7))                 # mask edge shadow
+    eye = hexrgb(c['eye'])
+    for sx in (-1, 1):
+        ex, ey = px(sx * 0.038, 0.014)
+        atlas.ellipse(ex, ey, 3.8, 1.3, (0.92, 0.88, 0.8))                                            # a narrow, hard stare
+        atlas.ellipse(ex + sx * -0.6, ey, 1.4, 1.3, eye)
+        atlas.ellipse(ex, ey + 1.1, 4.0, 0.6, eye, 0.85)                                              # upper lid
+        bx, by = px(sx * 0.04, 0.029)
+        for k in range(-5, 6):
+            atlas.ellipse(bx + k * 0.9, by + k * sx * 0.45, 1.5, 1.4, (0.08, 0.06, 0.05))           # brows, slanted in: a scowl
+    h = Part('head')
+    U = 1.0 / 0.86
+    head_base(h, hood, jaw=1.0, unit=U)
+    R = lambda y, rx, front, back, col, **kw: ring(y * U, rx * U, (front - back) / 2 * U, col, cz=(front + back) / 2 * U, **{k: v * U for k, v in kw.items()})
+    # The hood: a shell over the skull a little proud of it, open at the face, with a knot and short tails at the back.
+    # Its front sits inside the face lower down (hidden there), so at the sides it frames the face, and comes
+    # forward smoothly over the forehead down to the eye slit (no step at the temples).
+    h.loft([R(-0.070, 0.072, 0.03, -0.105, shade(hood, 0.9)), R(-0.030, 0.078, 0.062, -0.108, hood),
+            R(0.010, 0.080, 0.072, -0.110, hood), R(0.030, 0.080, 0.088, -0.110, hood), R(0.045, 0.078, 0.104, -0.110, hood),
+            R(0.080, 0.071, 0.098, -0.108, hood), R(0.105, 0.062, 0.092, -0.104, hood),
+            R(0.125, 0.048, 0.07, -0.098, hood), R(0.138, 0.030, 0.04, -0.085, shade(hood, 1.1))], sides=12, cap_start=False)
+    h.box((0, 0.06 * U, -0.118 * U), (0.034 * U, 0.03 * U, 0.024 * U), shade(hood, 0.85))             # knot
+    for sx in (-1, 1):
+        h.tube([(sx * 0.01 * U, 0.055 * U, -0.124 * U), (sx * 0.03 * U, 0.0, -0.15 * U), (sx * 0.04 * U, -0.06 * U, -0.16 * U)],
+               [0.014 * U, 0.013 * U, 0.008 * U], hood, sides=4, flat=0.5)
+    for v in h.bm.verts:
+        v.co.z += 0.018 * U
+        v.co *= 0.86
+    parts.append(h)
+
+    for s in ('L', 'R'):
+        arm = arm_parts(s, jacket, shade(jacket, 0.5), skin, wide=False, forearm_cloth=guard)
+        parts += arm
+        legs = leg_parts(s, trousers, shade(trousers, 0.6), wraps=c['gaiters'], tabi=c['tabi'], sole='#a8915f', strap='#26262a')
+        # Slim the ballooning hakama legs into fitted trousers bound at the shin.
+        for part, k in zip(legs[:2], (0.74, 0.8)):
+            for v in part.bm.verts:
+                v.co.x *= k
+                v.co.y *= k
+        parts += legs
+
+    w = Part('weapon')
+    ninjato(w)
+    parts.append(w)
+    return parts, skin
+
+
 # One costume per character for now; the Bodyguard (1) and Wild Farmer (2) are shelved, not deleted.
 BUILDERS = {'musashi': (musashi, {0: MUSASHI_COSTUMES[0], 1: MUSASHI_COSTUMES[3]}),   # 1: player 2 in mirror matches
-            'yojimbo': (yojimbo, YOJIMBO_COSTUMES)}
+            'yojimbo': (yojimbo, YOJIMBO_COSTUMES),
+            'ninja': (ninja, NINJA_COSTUMES)}
 
 
 def build(cid, out_dir):

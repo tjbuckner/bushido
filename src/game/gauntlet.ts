@@ -6,8 +6,8 @@
 export const GAUNTLET = [
   { name: 'BANDIT', jp: '野盗', level: 2, stage: 'bamboo' },
   { name: 'RONIN', jp: '浪人', level: 4, stage: 'rain' },
-  { name: 'NINJA', jp: '忍', level: 6, stage: 'snow' },
-  { name: 'YOJIMBO', jp: '用心棒', level: 8, stage: 'grass' },
+  { name: 'NINJA', jp: '忍', level: 6, stage: 'snow', look: 'ninja' },        // look: fought as that character (else your P2 pick)
+  { name: 'YOJIMBO', jp: '用心棒', level: 8, stage: 'grass', look: 'yojimbo' },
   { name: 'KENSEI', jp: '剣聖', level: 9, stage: 'beach' },   // sword saint: the last duel on Ganryū's beach
 ] as const;
 

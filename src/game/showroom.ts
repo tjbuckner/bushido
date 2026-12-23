@@ -16,7 +16,7 @@ import { idlePose } from '../render/anim';
 import type { CharacterLook } from '../render/puppet';
 import { Puppet } from '../render/puppet';
 import { playerColors } from '../render/ps1';
-import { KATANA } from '../sim/data/katana';
+import { WEAPONS } from '../sim/data/weapons';
 import { createFighter, type Fighter } from '../sim/fighter';
 import { jointsOf } from '../sim/combat';
 import { solvePose } from '../sim/skeleton';
@@ -111,7 +111,8 @@ export class Showroom {
     faceMat.diffuseColor = Color3.Black(); faceMat.specularColor = Color3.Black();
     plane.material = faceMat;
     puppet.root.metadata = { plane };
-    const sim = look.weapon.id === 'katana' ? createFighter(0, 0, KATANA, 0, 1) : null;
+    const wd = WEAPONS[look.weapon.id];
+    const sim = wd ? createFighter(0, 0, wd, 0, 1) : null;
     return { key, puppet, sim, side, yaw, face, faceMat, swing: null, nextSwing: 1.2 + (side > 0 ? 1.6 : 0), moveIdx: side > 0 ? 3 : 0 };
   }
 

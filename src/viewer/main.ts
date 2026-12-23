@@ -9,7 +9,7 @@ import { PS1, flat } from '../render/ps1';
 import { createScene } from '../render/setup';
 import { loadModel } from '../render/models';
 import { bladeSegment, jointsOf } from '../sim/combat';
-import { KATANA } from '../sim/data/katana';
+import { WEAPONS } from '../sim/data/weapons';
 import type { Fighter } from '../sim/fighter';
 import { createFighter } from '../sim/fighter';
 import { guardPose, partsOf, solvePose } from '../sim/skeleton';
@@ -46,7 +46,8 @@ interface Slot { look: CharacterLook; costume: number; puppet: Puppet; hitboxes:
 function makeSlot(look: CharacterLook, costume: number): Slot {
   const puppet = new Puppet(scene, look, look.costumes[costume]);
   const hitboxes = new HitboxOverlay(scene, puppet.root);
-  const sim = look.weapon.id === 'katana' ? createFighter(0, 0, KATANA, 0, 1) : null;
+  const wd = WEAPONS[look.weapon.id];
+  const sim = wd ? createFighter(0, 0, wd, 0, 1) : null;
   // ?face=yell shows one expression (faces.ts); ?face=cycle steps through them all.
   const fq = new URLSearchParams(location.search).get('face');
   if (fq === 'cycle') { let k = 0; setInterval(() => puppet.setFace(EXPRESSIONS[k++ % EXPRESSIONS.length]!), 700); }
@@ -150,7 +151,8 @@ function copyViewLink(): void {
 }
 
 function startSwing(): void {
-  const moves = KATANA.moves.filter((m) => m.stance === state.stance);
+  const moves = (slots[state.index]!.sim?.weapon.moves ?? []).filter((m) => m.stance === state.stance);
+  if (!moves.length) return;
   state.swing = moves[state.moveIdx++ % moves.length]!;
   state.swingFrame = 0;
 }
@@ -186,7 +188,7 @@ const freeze = freezeMove ? { move: freezeMove, frame: Number(fq.get('frame') ??
 // Dev: &slide=N holds frame N of the slide (or &slide=play loops it).
 const slideQ = fq.get('slide');
 function slotsWeaponMove(id: string | null) {
-  return id ? KATANA.moves.find((m) => m.id.endsWith(id)) ?? null : null;
+  return id ? WEAPONS.katana!.moves.find((m) => m.id.endsWith(id)) ?? null : null;
 }
 
 let time = 0;

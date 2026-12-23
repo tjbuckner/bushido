@@ -1,6 +1,6 @@
 import type { CharacterLook, Costume, Dresser } from './puppet';
 import { LIMB } from '../sim/skeleton';
-import { CANE_SWORD_LOOK, KANABO_LOOK, KATANA_LOOK, NAGINATA_LOOK, PARASOL_SWORD_LOOK, REVOLVER_LOOK, YUMI_LOOK } from './weapons';
+import { CANE_SWORD_LOOK, KANABO_LOOK, KATANA_LOOK, NAGINATA_LOOK, NINJATO_LOOK, PARASOL_SWORD_LOOK, REVOLVER_LOOK, YUMI_LOOK } from './weapons';
 
 // Candidate roster, first pass. Historical figures are fair game; film characters get original
 // names and are archetype homages (no actor likenesses). All shapes are primitive placeholders.
@@ -104,6 +104,26 @@ export const YOJIMBO: CharacterLook = {
     { name: 'Navy', colors: { top: '#262c3e', legs: '#8e948a', sash: '#1c1d22', feet: '#a87b56', hair: '#141110', crest: '#e4dfd2' }, flags: { hakama: true, crest: true } },
   ],
   dress: (d, c) => MUSASHI.dress(d, c),
+};
+
+// Homage to Fūma Kotarō, leader of the Fūma ninja (historical caricature). Built model: art/blender/characters.py ninja.
+// Masked: no painted face to animate (expressions stay off).
+export const NINJA: CharacterLook = {
+  id: 'ninja', name: 'Fūma Kotarō', title: 'The Wind Demon of Sagami',
+  blurb: 'Leader of the Fūma shinobi. A short straight blade: less reach than a katana, but every cut ' +
+    'comes out faster and he is quick on his feet. Kunai at the hip, thrown first.',
+  scale: 0.98, weapon: NINJATO_LOOK,
+  models: { 0: 'models/ninja-0.glb', 1: 'models/ninja-1.glb' },   // 1: ash grey, player 2 in mirror matches
+  costumes: [
+    { name: 'Shadow', colors: { top: '#262830', legs: '#262830', sash: '#7a1a1c', feet: '#18181c', hair: '#1b1c22' }, flags: {} },
+    { name: 'Ash', colors: { top: '#5d5f64', legs: '#5d5f64', sash: '#2c3a66', feet: '#2a2a2e', hair: '#46484e' }, flags: {} },
+  ],
+  dress(d, c) {
+    body(d, { skin: col(c, 'hair'), top: col(c, 'top'), sleeve: col(c, 'top'), legs: col(c, 'legs'), feet: col(c, 'feet'), sash: col(c, 'sash') }, { bigSleeves: false, hakama: false });
+    d.ball('head', [0.23, 0.24, 0.25], [0, 0.03, -0.01], col(c, 'hair'), 2);                // hood
+    d.box('head', [0.16, 0.035, 0.03], [0, 0.03, 0.11], '#b07e42');                          // eye slit
+    d.box('torso', [0.035, 0.6, 0.04], [0, 0.35, -0.16], '#141414', [0, 0, 0.9]);           // scabbard on the back
+  },
 };
 
 export const TOMOE: CharacterLook = {
@@ -297,5 +317,5 @@ export const WARLORD: CharacterLook = {
 
 /** The starting five, then the bench. */
 export const STARTERS: CharacterLook[] = [MUSASHI, EXILE, SNOW, WARLORD, OUTLAW];
-export const ROSTER: CharacterLook[] = [...STARTERS, YOJIMBO, TOMOE, BENKEI, WANDERER];
+export const ROSTER: CharacterLook[] = [...STARTERS, YOJIMBO, NINJA, TOMOE, BENKEI, WANDERER];
 

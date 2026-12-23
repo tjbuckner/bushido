@@ -1,5 +1,6 @@
 import type { WeaponLook } from './puppet';
 import { KATANA } from '../sim/data/katana';
+import { NINJATO } from '../sim/data/ninjato';
 import { v3 } from '../sim/types';
 
 // Weapon models. Each is built along the 'weapon' bone: origin = right hand, +y = toward the
@@ -17,6 +18,17 @@ export const KATANA_LOOK: WeaponLook = {
     d.box('weapon', [0.016, 0.03, 0.036], [0, 0.05, 0], BRASS);           // habaki (collar)
     d.box('weapon', [0.022, 0.71, 0.038], [0, 0.42, 0], STEEL);           // blade (thicker than real, so it reads at 240p)
     d.box('weapon', [0.022, 0.06, 0.026], [0, 0.79, 0.006], STEEL, [0.35, 0, 0]); // kissaki (tip)
+  },
+};
+
+/** The ninja's straight short sword (the Blender model carries its own; this is the primitive fallback). */
+export const NINJATO_LOOK: WeaponLook = {
+  id: 'ninjato', name: 'Ninjatō', twoHanded: NINJATO.twoHanded, offHand: NINJATO.offHand,
+  guard: NINJATO.guard,
+  build(d) {
+    d.box('weapon', [0.03, 0.24, 0.035], [0, -0.11, 0], WRAP);
+    d.box('weapon', [0.085, 0.014, 0.085], [0, 0.026, 0], IRON);          // square tsuba
+    d.box('weapon', [0.022, NINJATO.bladeLength, 0.036], [0, 0.05 + NINJATO.bladeLength / 2, 0], STEEL);
   },
 };
 

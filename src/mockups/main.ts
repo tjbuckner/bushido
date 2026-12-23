@@ -5,7 +5,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { idlePose, victoryPose } from '../render/anim';
-import { EXILE, MUSASHI, OUTLAW, SNOW, STARTERS, WARLORD, YOJIMBO } from '../render/characters';
+import { EXILE, MUSASHI, NINJA, OUTLAW, SNOW, STARTERS, WARLORD, YOJIMBO } from '../render/characters';
 import type { CharacterLook } from '../render/puppet';
 import { MODELS, Puppet, preloadLooks } from '../render/puppet';
 import { flat } from '../render/ps1';
@@ -79,7 +79,7 @@ async function compose(id: string): Promise<void> {
 
   let stage: { update(dt: number, b: never[]): void } | null = null;
   if (q.get('models') === 'v1') MODELS.enabled = false;
-  await preloadLooks(scene, [...STARTERS, YOJIMBO]);
+  await preloadLooks(scene, [...STARTERS, YOJIMBO, NINJA]);
 
   // Start rendering right away: Babylon finishes compiling new materials while the loop runs,
   // and the portrait captures below wait on that.
@@ -101,7 +101,7 @@ async function compose(id: string): Promise<void> {
   switch (id) {
     case 'portrait': {
       // One character's head, framed to fill the window. Screenshot it at a small size to bake a portrait.
-      const l = [...STARTERS, YOJIMBO].find((c) => c.id === q.get('c')) ?? MUSASHI;
+      const l = [...STARTERS, YOJIMBO, NINJA].find((c) => c.id === q.get('c')) ?? MUSASHI;
       scene.clearColor.set(0.16, 0.13, 0.12, 1);
       S.toggleCrt(false);
       // Three-quarter view looking toward screen-right (the opponent of a 1P on the left); P2's copy
@@ -110,7 +110,7 @@ async function compose(id: string): Promise<void> {
       const j = solvePose(idlePose(l.weapon, 'mid', 0), l.weapon.offHand);
       p.setJoints(j);
       // Per-character framing (the model's head can sit higher or be smaller than the skeleton's): &dy= &dist= override.
-      const FRAME: Record<string, { dy: number; dist: number }> = { yojimbo: { dy: 0.075, dist: 1.0 } };
+      const FRAME: Record<string, { dy: number; dist: number }> = { yojimbo: { dy: 0.075, dist: 1.0 }, ninja: { dy: 0.04, dist: 1.2 } };
       const fr = FRAME[l.id] ?? { dy: 0, dist: 1 };
       const dy = Number(q.get('dy') ?? fr.dy), dist = Number(q.get('dist') ?? fr.dist);
       const hy = j.head.y * l.scale + dy;
