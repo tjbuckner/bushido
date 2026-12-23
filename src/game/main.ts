@@ -1,4 +1,5 @@
 import { FaceDriver } from '../render/expression';
+import { installPerfWarnings, softwareRendering } from './perfwarn';
 import type { Expression } from '../render/faces';
 import { BEHAVIOUR_HELP, Dummy, defaultDummy } from './training';
 import { openTunePanel } from './tune';
@@ -2245,9 +2246,7 @@ const perfLog = import.meta.env.DEV && !navigator.webdriver;
 const perfSession = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const pl = { t: 0, n: 0, worst: 0, slow: 0, u: 0, r: 0, uMax: 0, rMax: 0, since: performance.now() };
 /** Once per session: what the browser is running on (a slow machine vs a starved browser look the same in fps). */
-function softwareGLCheck(): boolean {
-  try { return !document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true }); } catch { return false; }
-}
+const softwareGLCheck = softwareRendering;
 const perfEnv = (() => {
   try {
     const gl = engine._gl as WebGL2RenderingContext;
@@ -2258,21 +2257,8 @@ const perfEnv = (() => {
 })();
 let perfFirst = true;
 
-/**
- * Software rendering: the browser has graphics acceleration switched off (or no usable GPU), so WebGL runs
- * on the CPU and the game crawls at ~30 fps or less. A context that refuses a "major performance caveat"
- * fails exactly then. Tell the player once, at load, how to fix it.
- */
 const softwareGL = softwareGLCheck();
-if (softwareGL) {
-  const n = document.createElement('div');
-  n.className = 'gpu-warn';
-  n.textContent = 'Graphics acceleration is off in this browser, so the game will run slowly. Turn on "Use graphics acceleration" in the browser settings (System), then restart the browser.';
-  n.style.cssText = 'position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:9999;max-width:min(90vw,640px);padding:8px 14px;background:#000c;color:#fff;border:1px solid #c22;font:13px/1.35 sans-serif;text-align:center;cursor:pointer';
-  n.onclick = () => n.remove();
-  document.body.appendChild(n);
-  setTimeout(() => n.remove(), 20000);
-}
+installPerfWarnings();
 function perfSample(ms: number, u: number, r: number): void {
   pl.t += ms; pl.n++; pl.worst = Math.max(pl.worst, ms); if (ms > 34) pl.slow++;
   pl.u += u; pl.r += r; pl.uMax = Math.max(pl.uMax, u); pl.rMax = Math.max(pl.rMax, r);
