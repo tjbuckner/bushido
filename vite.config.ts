@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
@@ -24,6 +24,40 @@ function playLog(): Plugin {
     },
   };
 }
+/**
+ * Dev server only, for paint.html: save a painted atlas (to art/textures/<model>.png, the hand-painted
+ * override finish.py keeps, and public/models/<model>.png, which the game loads) and list the
+ * reference images in reference/<id>/ (gitignored; served by the dev server, never built).
+ */
+function paintTool(): Plugin {
+  const root = import.meta.dirname;
+  return {
+    name: 'paint-tool',
+    configureServer(server) {
+      server.middlewares.use('/__paint/save', (req, res) => {
+        const model = new URL(req.url ?? '', 'http://x').searchParams.get('model') ?? '';
+        if (req.method !== 'POST' || !/^[a-z]+-\d+$/.test(model)) { res.statusCode = 400; res.end('bad model'); return; }
+        let body = '';
+        req.on('data', (c: Buffer) => { body += c; if (body.length > 2e7) req.destroy(); });
+        req.on('end', () => {
+          const m = /^data:image\/png;base64,(.+)$/.exec(body);
+          if (!m) { res.statusCode = 400; res.end('not a png'); return; }
+          const png = Buffer.from(m[1]!, 'base64');
+          mkdirSync(resolve(root, 'art/textures'), { recursive: true });
+          writeFileSync(resolve(root, 'art/textures', model + '.png'), png);
+          writeFileSync(resolve(root, 'public/models', model + '.png'), png);
+          res.statusCode = 204; res.end();
+        });
+      });
+      server.middlewares.use('/__paint/refs', (req, res) => {
+        const id = new URL(req.url ?? '', 'http://x').searchParams.get('id') ?? '';
+        const dir = resolve(root, 'reference', id.replace(/[^\w-]/g, ''));
+        const names = id && existsSync(dir) ? readdirSync(dir).filter((n) => /\.(png|jpe?g|webp)$/i.test(n)).sort((a, b) => Number(!a.startsWith('ps1')) - Number(!b.startsWith('ps1')) || a.localeCompare(b)) : [];
+        res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(names));
+      });
+    },
+  };
+}
 import { defineConfig } from 'vite';
 import { execSync } from 'node:child_process';
 
@@ -36,7 +70,7 @@ function buildId(): string {
 // locally (and on a custom domain later) it's '/'.
 export default defineConfig({
   base: process.env.BASE_PATH ?? '/',
-  plugins: [playLog()],
+  plugins: [playLog(), paintTool()],
   define: { __BUILD_ID__: JSON.stringify(buildId()) },
   build: {
     target: 'es2022',
@@ -51,6 +85,7 @@ export default defineConfig({
         frames: resolve(import.meta.dirname, 'frames.html'),
         experiment: resolve(import.meta.dirname, 'experiment.html'),
         voice: resolve(import.meta.dirname, 'voice.html'),
+        paint: resolve(import.meta.dirname, 'paint.html'),
       },
     },
   },

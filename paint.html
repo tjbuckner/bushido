@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bushido Texture Painter</title>
+    <style>
+      :root { --ink: #e8e2d0; --dim: #8c8676; --bg: #0b0b0d; --panel: #141210; --line: #2a2622; --accent: #c9a144; }
+      html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden; }
+      body { font: 13px/1.4 ui-monospace, Consolas, monospace; display: grid; grid-template-columns: 1fr 560px; grid-template-rows: auto 1fr; }
+      header { grid-column: 1 / 3; display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+      #view { position: relative; min-width: 0; min-height: 0; }
+      #c { width: 100%; height: 100%; display: block; outline: none; touch-action: none; cursor: crosshair; }
+      aside { background: var(--panel); border-left: 1px solid var(--line); overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+      #flatWrap { flex-shrink: 0; position: relative; width: 544px; height: 544px; background: #222 repeating-conic-gradient(#2a2a2a 0 25%, #222 0 50%) 0 0 / 16px 16px; }
+      #flatWrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+      #flat { cursor: crosshair; }
+      #wire, #cursor { pointer-events: none; }
+      button, select { font: inherit; color: var(--ink); background: #1b1916; border: 1px solid #3a352d; padding: 4px 8px; cursor: pointer; }
+      button:hover { border-color: var(--accent); }
+      button.on { background: #3a2f18; border-color: var(--accent); }
+      .sep { width: 1px; align-self: stretch; background: #3a352d; margin: 0 2px; }
+      #palette { display: flex; flex-wrap: wrap; gap: 3px; }
+      #palette div { width: 22px; height: 22px; border: 1px solid #000; cursor: pointer; }
+      #palette div.on { outline: 2px solid var(--accent); }
+      #current { width: 40px; height: 26px; padding: 0; border: 1px solid #3a352d; background: none; }
+      #status { color: var(--dim); margin-left: auto; min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+      #refs { max-width: 100%; margin: 4px 0; }
+      #refImg { max-width: 100%; image-rendering: pixelated; background: #fff; }
+      .hint { color: var(--dim); font-size: 12px; }
+      label { color: var(--dim); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <select id="model"></select>
+      <span class="sep"></span>
+      <label>Brush</label>
+      <button data-size="1" class="on">1</button><button data-size="2">2</button><button data-size="3">3</button><button data-size="5">5</button>
+      <button id="pick" title="Eyedropper (I, or Alt+click)">Pick</button>
+      <input type="color" id="current" value="#a87b56" title="Current colour" />
+      <span class="sep"></span>
+      <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
+      <span class="sep"></span>
+      <button id="arms" title="Hide the arms to reach the chest">Hide arms</button>
+      <button id="weapon">Hide sword</button>
+      <button id="lit" class="on" title="Game lighting; off shows the flat texture colours">Lit</button>
+      <button id="ps1" title="Preview with the PS1 effect (painting still works)">PS1</button>
+      <button id="wireBtn" class="on">UV lines</button>
+      <span class="sep"></span>
+      <button id="save" title="Ctrl+S: writes art/textures/MODEL.png (kept by npm run models) and public/models/MODEL.png (the game loads it)">Save</button>
+      <button id="download">Download PNG</button>
+      <button id="revert">Revert</button>
+      <span id="status"></span>
+    </header>
+    <div id="view"><canvas id="c"></canvas></div>
+    <aside>
+      <div id="flatWrap"><canvas id="flat"></canvas><canvas id="wire"></canvas><canvas id="cursor"></canvas></div>
+      <div class="hint">Left: paint (on the model or here). Right drag: orbit. Wheel: zoom. Middle / Shift+right: pan. Alt+click or I: pick a colour. Hover the model to see where you are on the texture.</div>
+      <div><label>Palette (colours in this texture, most used first)</label><div id="palette"></div></div>
+      <div><label>Reference</label>
+        <select id="refs"></select>
+        <input type="file" id="refFile" accept="image/*" />
+        <img id="refImg" alt="" />
+      </div>
+    </aside>
+    <script type="module" src="/src/paint/main.ts"></script>
+  </body>
+</html>
