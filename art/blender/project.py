@@ -279,6 +279,10 @@ if SIDE_FILL_ONLY:
     fill = (wsum <= 0) & (wsum_side > 0)
     acc[fill], wsum[fill] = acc_side[fill], wsum_side[fill]
 done = wsum > 0
+if target.get('keep_hair'):
+    # The builder painted the scalp (characters.ronin_scalp): its hair texels stay, so the hairline is the
+    # fitted one, not wherever the drawing's forehead lands on our head.
+    done &= ~((procedural @ np.array([0.3, 0.59, 0.11])) < 0.12)
 atlas[done, :3] = (acc[done] / wsum[done, None]).astype(np.float32)
 rgb = atlas[:, :, :3]
 for i, rect in enumerate(ISLANDS):

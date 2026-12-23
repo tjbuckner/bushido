@@ -67,6 +67,13 @@ for name in ('front', 'side'):
         rows = range(y1 - 1, y0, -1)
         print('EYECOL target ' + ''.join(code(ref[y, cx]) for y in rows))
         print('EYECOL ours   ' + ''.join(code(ours_r[y, cx]) for y in rows))
+    if name == 'side' and os.environ.get('HF_MAP'):
+        # ASCII map of the head (k hair/dark, s skin, b pale, . empty), one char per 2 px, front to the right.
+        code = lambda px, m: '.' if not m else ('b' if px[:3].mean() > 0.66 else ('k' if px[:3].mean() < 0.2 else 's'))
+        for y in range(y1 - 1, y0, -2):
+            yy = f'{(y - hy) * mpp:+.3f}'
+            print('MAP', yy, 'T', ''.join(code(ref[y, x], mr[y, x]) for x in range(x0, x1, 2)), ' O', ''.join(code(ours_r[y, x], mo_r[y, x]) for x in range(x0, x1, 2)))
+        print('MAPX', f'{(x0 - hx) * mpp:+.3f}', 'step', f'{2 * mpp:.4f}')
     print(f'FIT {name}: metres/px {mpp:.4f}, head bone at ({hx:.1f}, {hy:.1f})')
     for y in range(y1 - 1, y0, -10 if BODY else -2):
         t, o = np.nonzero(mr[y, x0:x1])[0], np.nonzero(mo_r[y, x0:x1])[0]

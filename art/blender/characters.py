@@ -38,11 +38,14 @@ def face_wrap_uv(gx, gy, gz):
     return (u * 0.5, 0.75 + (gy / lib.FY) * 0.25)
 
 
-def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False, hair=None, hairline=0.055, unit=1.0):
+def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False, hair=None, hairline=0.055, unit=1.0, profile=None, scalp=None):
     """
     Head as a lofted ellipsoid with a chin, cheekbones and a brow ridge, a wedge nose and ears.
     Front-facing faces sample the painted face texture; the rest use the skin vertex colour.
     wrap: the face texture wraps round the front and both sides, mirrored (for projected paint).
+    profile: replaces the default profile table P (same columns). scalp: (fn, final) for a head whose
+    hair is the skull itself (no hair shell): faces outside the wrapped texture take the colour
+    fn(y, z) gives (final metres, None = skin); final = (lift, scale) maps builder to final metres.
     """
     # The silhouette is drawn as profiles, then lofted: in side view a head reads by its centre line
     # (brow, nose, lips, chin), so that line is set explicitly, column by column, rather than left to
@@ -69,7 +72,7 @@ def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False, hair=None, hairl
         (0.110, 0.048, 0.062, 0.058, 0.046, -0.090),
         (0.128, 0.020, 0.020, 0.018, 0.014, -0.040),
     ]
-    P = [tuple(v * unit for v in row) for row in P]
+    P = [tuple(v * unit for v in row) for row in (profile or P)]
     SIDES = 16
     secs = []
     for i, (y, w, zc, zs, ze, zb) in enumerate(P):
@@ -104,6 +107,14 @@ def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False, hair=None, hairl
                         v = loop.vert.co
                         loop[p.uv].uv = face_wrap_uv(-v.x, v.z, -v.y)
                         loop[p.col] = (1, 1, 1, 1)
+                elif scalp:
+                    # Per vertex, so the hair edge on the back of the head is a Gouraud blend, not face steps.
+                    fn, (lift, scale) = scalp
+                    for loop in f.loops:
+                        v = loop.vert.co
+                        col = fn((v.z + lift) * scale, -v.y * scale, -v.x * scale)
+                        if col is not None:
+                            loop[p.col] = (*col[:3], 1)
             elif gz > 0.035 and -0.13 < gy < 0.12 and -f.normal.y > 0.55:
                 for loop in f.loops:
                     v = loop.vert.co
@@ -111,13 +122,103 @@ def head_base(p, skin, face_on_front=True, jaw=1.0, wrap=False, hair=None, hairl
                     loop[p.col] = (1, 1, 1, 1)
     for sx in (-1, 1):
         # Ears: a small rounded shell (lofted), not a slab; lobe at the bottom, rim wider at the top.
-        ec = shade(skin, 0.9)
+        ec = shade(skin, 0.8 if scalp else 0.9)            # painted-hair heads: a touch darker, so the ear reads on the cheek
         u = unit
         # Placed over the ear in the projected painting (headfit side view), and as tall as it.
         p.loft([ring(-0.024 * u, 0.004 * u, 0.005 * u, ec, cx=sx * 0.066 * u, cz=0.002 * u), ring(-0.017 * u, 0.007 * u, 0.010 * u, ec, cx=sx * 0.068 * u, cz=0.001 * u),
                 ring(0.000 * u, 0.009 * u, 0.015 * u, ec, cx=sx * 0.070 * u, cz=-0.001 * u), ring(0.022 * u, 0.009 * u, 0.016 * u, ec, cx=sx * 0.070 * u, cz=-0.003 * u),
                 ring(0.034 * u, 0.005 * u, 0.009 * u, ec, cx=sx * 0.068 * u, cz=-0.004 * u)], sides=6)
     return rings
+
+
+# Yojimbo's head (2026-12-23), fitted to the ronin turnaround's side and front (art/blender/headfit.py,
+# HF_MAP=1): shallower at the back (the old skull plus hair shell stuck out 2 cm behind the target), a
+# taller round crown, the nose higher and the mouth and chin set back and up. The hair is the skull itself:
+# no shell, so the hairline is painted (texture on the wrapped sides, vertex colour behind and on top) and
+# follows the target's curve exactly instead of being wherever a shell came out of the skull.
+#   y (final metres minus head_lift)  width  centre  eyes/cheeks  face edge  back
+RONIN_HEAD = [
+    (-0.094, 0.026, 0.034, 0.031, 0.022, 0.000),    # under the jaw, meeting the throat
+    (-0.089, 0.036, 0.072, 0.066, 0.052, -0.024),   # chin underside
+    (-0.081, 0.046, 0.079, 0.073, 0.058, -0.044),   # chin
+    (-0.072, 0.055, 0.078, 0.074, 0.062, -0.058),   # crease under the lip
+    (-0.063, 0.060, 0.083, 0.078, 0.065, -0.064),   # lower lip
+    (-0.054, 0.062, 0.084, 0.080, 0.067, -0.068),   # mouth line
+    (-0.044, 0.063, 0.089, 0.084, 0.069, -0.071),   # upper lip
+    (-0.033, 0.065, 0.092, 0.088, 0.071, -0.074),   # under the nose: cut back
+    (-0.020, 0.068, 0.110, 0.093, 0.074, -0.077),   # nose tip, cheekbones
+    (-0.006, 0.069, 0.106, 0.094, 0.075, -0.080),   # nose bridge
+    (0.010, 0.070, 0.099, 0.090, 0.076, -0.083),    # eyes (set back), nose root
+    (0.026, 0.070, 0.104, 0.099, 0.078, -0.084),    # brow ridge
+    (0.050, 0.068, 0.101, 0.095, 0.075, -0.085),    # forehead
+    (0.068, 0.067, 0.099, 0.093, 0.073, -0.084),
+    (0.090, 0.063, 0.093, 0.087, 0.068, -0.081),    # hair from here up, front and back
+    (0.110, 0.055, 0.082, 0.076, 0.059, -0.075),
+    (0.125, 0.048, 0.066, 0.061, 0.047, -0.065),
+    (0.136, 0.034, 0.040, 0.037, 0.028, -0.050),
+    (0.142, 0.014, 0.012, 0.010, 0.008, -0.026),    # crown
+]
+
+
+def _lerp_table(x, pts):
+    if x <= pts[0][0]:
+        return pts[0][1]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if x <= x1:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return pts[-1][1]
+
+
+def ronin_scalp(hair, skin):
+    """Colour of the ronin's head at final head-space (y, z): hair, stubble or None (skin). From the
+    target's side view: the hair comes forward to the temple, sweeps down to a sideburn in front of the
+    ear, wraps round behind the ear and stops at the nape; stubble along the jaw."""
+    front = [(0.000, 0.015), (0.012, 0.017), (0.036, 0.024), (0.050, 0.031), (0.062, 0.040), (0.080, 0.050), (0.100, 0.055), (0.30, 0.055)]
+    nape = [(-0.085, -0.050), (-0.055, -0.036), (-0.030, -0.010), (-0.018, 0.000)]   # behind the ear the hair reaches lower
+    noise = lambda y, z: (math.sin(y * 9123.1 + z * 3141.7) * 43758.5) % 1.0
+
+    def fn(y, z, x):
+        # Front hairline: straight across the brow, its corners rounding down into the temples.
+        th = math.degrees(math.atan2(abs(x), max(z, 1e-6))) if z > 0 else 90.0
+        k = min(1.0, max(0.0, (th - 22) / 30))
+        top = 0.101 - 0.026 * k * k * (3 - 2 * k) + 0.002 * math.sin(th * 0.4)
+        ear = ((z + 0.004) / 0.0135) ** 2 + ((y - 0.029) / 0.033) ** 2 < 1      # skin just round the ear
+        low = _lerp_table(z, nape) if z < -0.018 else 0.000
+        if y > top or (y > low and z < _lerp_table(y, front) and not ear):
+            return hair
+        if -0.075 < y < 0.000 - (z - 0.010) * 0.5 and z > 0.010:      # stubble along the jaw from the sideburn
+            return mix(skin, hair, 0.22 + 0.2 * noise(y, z))
+        return None
+    return fn
+
+
+def paint_wrap_scalp(atlas, profile, unit, final, fn):
+    """Paint the scalp rule into the wrapped face texture: each texel's point on the skull (the profile's
+    ellipses, between rows) is coloured by fn; skin texels are left as they are. The front projection
+    then paints over what the target's front view covers."""
+    lift, scale = final
+    P = [tuple(v * unit for v in row) for row in profile]
+    S = atlas.SIZE
+    for j in range(S // 2, S):
+        gy = ((j + 0.5) / S - 0.75) / 0.25 * lib.FY
+        if not P[0][0] <= gy <= P[-1][0]:
+            continue
+        k = next(i for i in range(len(P) - 1) if P[i + 1][0] >= gy)
+        t = (gy - P[k][0]) / (P[k + 1][0] - P[k][0])
+        w, ze, zb = (P[k][c] + (P[k + 1][c] - P[k][c]) * t for c in (1, 4, 5))
+        zf = ze / 0.7071
+        cz, b = (zf + zb) / 2, (zf - zb) / 2
+        for i in range(S // 2):
+            th = (i + 0.5) / S / 0.5 * WRAP
+            s, co = math.sin(th), math.cos(th)
+            A = (s / w) ** 2 + (co / b) ** 2
+            B = -2 * co * cz / b ** 2
+            C = (cz / b) ** 2 - 1
+            r = (-B + math.sqrt(max(0.0, B * B - 4 * A * C))) / (2 * A)
+            col = fn((gy + lift) * scale, r * co * scale, r * s * scale)
+            if col is not None:
+                o = (j * S + i) * 4
+                atlas.px[o:o + 3] = list(col[:3])
 
 
 def paint_face(atlas, skin, brow, eye='#141110', mouth='#6a3a2a', stubble=None, scowl=0.0, closed=False):
@@ -671,7 +772,14 @@ def musashi(atlas, c):
         paint_face(atlas, skin, brow='#120e0b', stubble='#7a5a44', scowl=1.1)
     h = Part('head')
     U = 1.0 / c.get('head_scale', 1.0)                      # head numbers below are final metres
-    head_base(h, skin, jaw=1.0, wrap=bool(c.get('painted')), hair=hair if 'band' in c else None, unit=U, hairline=0.070 * U)
+    ronin = c.get('ronin_head')
+    if ronin:   # hair painted on a skull fitted to the target (RONIN_HEAD): no shell, a true hairline
+        final = (c.get('head_lift', 0.0) * U, c.get('head_scale', 1.0))
+        scalp = ronin_scalp(hair, skin)
+        paint_wrap_scalp(atlas, RONIN_HEAD, U, final, scalp)
+        head_base(h, skin, jaw=1.0, wrap=True, unit=U, profile=RONIN_HEAD, scalp=(scalp, final))
+    else:
+        head_base(h, skin, jaw=1.0, wrap=bool(c.get('painted')), hair=hair if 'band' in c else None, unit=U, hairline=0.070 * U)
     # A section given by its front and back edge (final metres), so silhouettes can be typed in.
     R = lambda y, rx, front, back, col, **kw: ring(y * U, rx * U, (front - back) / 2 * U, col, cz=(front + back) / 2 * U, **{k: v * U for k, v in kw.items()})
     rnd = lib.seeded(7)
@@ -681,7 +789,8 @@ def musashi(atlas, c):
     # Flat at the back and on top, as on the target: the back of the head drops straight into the neck.
     # By the ear the shell's front edge sits well inside the skull (hidden), so its surface comes out
     # of the head right behind the ear, as on the target, not a few centimetres further back.
-    h.loft([R(-0.050, 0.054, -0.040, -0.097, shade(hair, 0.9)), R(-0.030, 0.068, 0.010, -0.099, hair),
+    if not ronin:
+      h.loft([R(-0.050, 0.054, -0.040, -0.097, shade(hair, 0.9)), R(-0.030, 0.068, 0.010, -0.099, hair),
             R(-0.010, 0.072, 0.020, -0.100, hair), R(0.010, 0.074, 0.022, -0.101, hair),
             R(0.036, 0.074, 0.026, -0.102, hair),                                    # right behind the ear
             R(0.045, 0.072, 0.074, -0.103, hair), R(0.080, 0.067, 0.082, -0.104, hair),
@@ -697,9 +806,15 @@ def musashi(atlas, c):
                    tip_color=shade(hair, 1.35))
     # The topknot: a round bun on the crown, leaning back, tied at its base with a pale cord.
     # Smaller than it was and set back on the crown, as in the films and the PS1 target.
-    h.tube([(0, 0.126 * U, -0.040 * U), (0, 0.136 * U, -0.045 * U), (0, 0.146 * U, -0.055 * U), (0, 0.152 * U, -0.070 * U), (0, 0.149 * U, -0.086 * U)],
-           [0.022 * U, 0.031 * U, 0.034 * U, 0.029 * U, 0.014 * U], hair, sides=7)
-    h.tube([(0, 0.128 * U, -0.041 * U), (0, 0.134 * U, -0.043 * U)], 0.021 * U, hexrgb('#cfc4a8'), sides=6)          # cord binding
+    if ronin:   # the target's bun sits on the back of the crown and leans back, tied at its base
+        h.tube([(0, 0.128 * U, -0.040 * U), (0, 0.138 * U, -0.054 * U), (0, 0.148 * U, -0.068 * U), (0, 0.154 * U, -0.086 * U),
+                (0, 0.149 * U, -0.104 * U), (0, 0.139 * U, -0.112 * U)],
+               [0.015 * U, 0.017 * U, 0.023 * U, 0.028 * U, 0.022 * U, 0.009 * U], hair, sides=8)
+        h.tube([(0, 0.137 * U, -0.052 * U), (0, 0.142 * U, -0.059 * U)], 0.019 * U, hexrgb('#cfc4a8'), sides=6)      # cord binding
+    else:
+        h.tube([(0, 0.126 * U, -0.040 * U), (0, 0.136 * U, -0.045 * U), (0, 0.146 * U, -0.055 * U), (0, 0.152 * U, -0.070 * U), (0, 0.149 * U, -0.086 * U)],
+               [0.022 * U, 0.031 * U, 0.034 * U, 0.029 * U, 0.014 * U], hair, sides=7)
+        h.tube([(0, 0.128 * U, -0.041 * U), (0, 0.134 * U, -0.043 * U)], 0.021 * U, hexrgb('#cfc4a8'), sides=6)          # cord binding
     if c.get('sprigs'):
         # Sanjuro's untidy hair: loose sprigs sticking out over the ears and at the temples, and the end
         # of the topknot splayed into a short brush. Thin cones, so they read in silhouette.
@@ -707,8 +822,10 @@ def musashi(atlas, c):
                                           (0.060, 0.020, 0.010, 0.088, 0.010, 0.012), (0.050, 0.090, -0.060, 0.072, 0.112, -0.080)):
             for sx in (-1, 1):
                 h.cone((sx * bx * U, by * U, bz * U), (sx * tx * U, ty * U, tz * U), 0.009 * U, hair, sides=3, tip_color=shade(hair, 1.3))
-        for (tx, ty, tz) in ((0.0, 0.163, -0.098), (0.010, 0.158, -0.100), (-0.010, 0.158, -0.100)):
-            h.cone((0, 0.149 * U, -0.086 * U), (tx * U, ty * U, tz * U), 0.006 * U, hair, sides=3, tip_color=shade(hair, 1.3))
+        brush = ((0, 0.150, -0.100), ((0.0, 0.166, -0.120), (0.014, 0.156, -0.124), (-0.014, 0.156, -0.124))) if ronin else \
+                ((0, 0.149, -0.086), ((0.0, 0.163, -0.098), (0.010, 0.158, -0.100), (-0.010, 0.158, -0.100)))
+        for (tx, ty, tz) in brush[1]:
+            h.cone(tuple(v * U for v in brush[0]), (tx * U, ty * U, tz * U), 0.006 * U, hair, sides=3, tip_color=shade(hair, 1.3))
     if 'band' in c:                                          # hachimaki: low across the brow, knotted behind
         band = hexrgb(c['band'])
         # Hugging the head, sloping down to the knot at the back. The tails are not modelled: the game
@@ -762,11 +879,11 @@ def musashi(atlas, c):
 YOJIMBO_COSTUMES = {
     0: dict(name='Ronin', neat=True, long_sleeves=True, v_collar=True, style='hakama', kimono='#2b2d33', crest='#e4dfd2', crests='five', hakama='#8e948a', obi='#1c1d22',
             ties='#26272d', collar='#9d9480', hair='#141110', tabi='#a87b56', skin='#a87b56', sprigs=True, plain_face=True, paintable=True, sleeve_slim=0.9,
-            head_scale=0.86, head_lift=0.018, painted=True),
+            head_scale=0.86, head_lift=0.018, painted=True, ronin_head=True),
     # Player 2 in a mirror match: the same man in dark navy.
     1: dict(name='Ronin (navy)', neat=True, long_sleeves=True, v_collar=True, style='hakama', kimono='#262c3e', crest='#e4dfd2', crests='five', hakama='#8e948a', obi='#1c1d22',
             ties='#26272d', collar='#9d9480', hair='#141110', tabi='#a87b56', skin='#a87b56', sprigs=True, plain_face=True, paintable=True, sleeve_slim=0.9,
-            head_scale=0.86, head_lift=0.018, painted=True),
+            head_scale=0.86, head_lift=0.018, painted=True, ronin_head=True),
 }
 
 

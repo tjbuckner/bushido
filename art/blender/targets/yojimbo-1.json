@@ -3,5 +3,6 @@
  "head_views": [
   "front"
  ],
- "head_min_facing": 0.5
+ "head_min_facing": 0.5,
+ "keep_hair": true
 }
