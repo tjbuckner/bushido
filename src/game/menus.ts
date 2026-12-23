@@ -7,6 +7,7 @@ import type { Ruleset } from '../sim/rules';
 import { basicsHtml, tips } from './basics';
 import { PRESET_INFO, PRESET_NAMES, RULE_PRESETS, presetOf, savePreset, type PresetName } from './presets';
 import type { Structure } from './match';
+import type { LobbyState, Member } from '../net/party';
 import type { Item, Screen, Screens } from './screens';
 
 /**
@@ -18,9 +19,12 @@ import type { Item, Screen, Screens } from './screens';
  *   in a fight: Esc / Start -> pause
  */
 
-export type OnlineView =
-  | { s: 'idle'; error?: string } | { s: 'working'; text: string } | { s: 'hosting'; code: string }
-  | { s: 'lobby'; code: string; guestCostume: number | null };
+export type OnlineView = { s: 'idle'; error?: string } | { s: 'working'; text: string } | { s: 'lobby'; code: string };
+export interface PartyView {
+  me: string; host: boolean; members: Member[]; lobby: LobbyState;
+  call: { ids: string[]; secs: number } | null;   // "get ready": the next pair, seconds to auto-start
+  auto: boolean; inMatch: boolean;
+}
 
 export interface MenuSettings {
   botLevel: number; blind: boolean; stage: string; structure: Structure; rules: Ruleset;
@@ -62,7 +66,7 @@ export interface MenuCtx {
   results(): { winner: string; lines: string[]; rank?: { kanji: string; name: string; why: string } | null };
   online: {
     view(): OnlineView;
-    slot(): 0 | 1 | null;
+    party(): PartyView | null;
     host(): void;
     join(code: string): void;
     leave(): void;
@@ -70,6 +74,14 @@ export interface MenuCtx {
     invite(): string;
     chat: { from: string; text: string }[];
     say(text: string): void;
+    name(): string;
+    setName(n: string): void;
+    looks(): { id: string; name: string }[];
+    look(): string;
+    cycleLook(d: number): void;
+    /** Host: change the lobby settings (format, first to) and send them to everyone. */
+    edit(fn: (l: LobbyState) => void): void;
+    toggleAuto(): void;
   };
   video: { ps1(): boolean; crt(): boolean; togglePs1(): void; toggleCrt(): void; screen: CrtScreen };
   sound: { volume(): number; setVolume(v: number): void };
@@ -267,10 +279,18 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       anyKey: () => ctx.startMatch(pending),
     },
     {
-      id: 'online', jp: '通信', title: 'ONLINE', subtitle: 'Create a room and send your friend the code, or join theirs.', overlay: true,
+      id: 'online', jp: '通信', title: 'ONLINE', subtitle: 'Create a room and send your friends the code (up to 8), or join theirs.', overlay: true,
       body: (b) => {
         const v = ctx.online.view();
         if (v.s === 'idle' && v.error) b.appendChild(h('div', 'error', v.error));
+        // Your name, shown in the lobby and over your fighter (saved in this browser).
+        const nrow = h('div', 'code-row');
+        const name = document.createElement('input');
+        name.className = 'name-in'; name.placeholder = 'Your name'; name.maxLength = 12; name.value = ctx.online.name() === 'Player' ? '' : ctx.online.name();
+        name.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') name.blur(); };
+        name.onchange = () => ctx.online.setName(name.value);
+        nrow.append(h('span', 'code-label', 'Your name:'), name);
+        b.appendChild(nrow);
         const row = h('div', 'code-row');
         const inp = document.createElement('input');
         inp.className = 'code-in'; inp.placeholder = 'CODE'; inp.maxLength = 4;
@@ -288,39 +308,80 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
     },
     {
       id: 'lobby', jp: '控室', title: 'LOBBY', overlay: true,
+      // The party room: everyone stays here between matches (Halo-style). The host sets the format;
+      // the queue decides who fights next; everyone else watches the match live.
       body: (b) => {
-        const v = ctx.online.view(), slot = ctx.online.slot();
+        const v = ctx.online.view(), p = ctx.online.party();
         if (v.s === 'working') { b.appendChild(h('div', 'status', v.text)); return; }
-        if (v.s === 'idle') { b.appendChild(h('div', 'error', v.error ?? 'Not connected.')); return; }
+        if (v.s === 'idle' || !p) { b.appendChild(h('div', 'error', (v.s === 'idle' && v.error) || 'Not connected.')); return; }
         b.appendChild(h('div', 'room-code', v.code));
-        const players = h('div', 'players');
-        const ready = v.s === 'lobby';
-        players.append(h('div', `slot${slot === 0 ? ' you' : ''}`, `HOST${slot === 0 ? ' (you)' : ''} · ready`),
-          h('div', `slot${slot === 1 ? ' you' : ''}${ready ? '' : ' empty'}`, ready ? `GUEST${slot === 1 ? ' (you)' : ''} · ready` : 'waiting for a challenger…'));
+        const L = p.lobby, nameOf = (id: string) => p.members.find((m) => m.id === id)?.name ?? '?';
+        // Who's up: the match in progress, or the next pair with the countdown.
+        // The countdown number lives in .cd spans that main.ts updates in place (a re-render would wipe typed chat).
+        const cd = () => (p.call && p.call.secs < 99 ? `<span class="cd">${p.call.secs}</span>` : '');
+        if (p.call && p.call.ids.includes(p.me) && !L.fighters) { const g = h('div', 'get-ready'); g.innerHTML = `GET READY: you're up${cd() ? ` in ${cd()}` : ''}!`; b.appendChild(g); }
+        const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+        const nx = h('div', 'status next-up');
+        nx.innerHTML = L.fighters ? `NOW FIGHTING: ${esc(nameOf(L.fighters[0]))} vs ${esc(nameOf(L.fighters[1]))}`
+          : L.queue.length >= 2 ? `NEXT: ${esc(nameOf(L.queue[0]!))} vs ${esc(nameOf(L.queue[1]!))}${cd() ? ` · starts in ${cd()}` : ''}`
+          : 'Waiting for a challenger: send the code.';
+        b.appendChild(nx);
+        // The party: queue order, character, record this session.
+        const players = h('div', 'players party');
+        L.queue.forEach((id, k) => {
+          const m = p.members.find((x) => x.id === id);
+          if (!m) return;
+          const t = L.table[id] ?? { w: 0, l: 0, kills: 0, deaths: 0 };
+          const role = L.fighters?.includes(id) ? 'fighting' : !L.fighters && k < 2 ? 'next' : `#${k + 1}`;
+          const look = ctx.online.looks().find((l) => l.id === m.look)?.name ?? m.look;
+          const row = h('div', `slot${id === p.me ? ' you' : ''}${role === 'fighting' || role === 'next' ? ' up' : ''}`);
+          row.append(h('b', '', `${m.name}${id === p.me ? ' (you)' : ''}${id === 'H' ? ' ★' : ''}`), h('span', 'look', look), h('span', 'rec', `${t.w}W ${t.l}L`), h('span', 'role', role));
+          players.appendChild(row);
+        });
         b.appendChild(players);
-        // Chat: a paper scroll of messages and a line to type on. Doubles as the tournament host's mic later.
+        // Last match: the scoreboard and its accolades.
+        if (L.last) {
+          const r = L.last, card = h('div', 'last-match');
+          card.append(h('div', 'lm-title', `LAST MATCH · ${r.names[0]} ${r.wins[0]} – ${r.wins[1]} ${r.names[1]}${r.winner ? ` · ${nameOf(r.winner)} wins` : ''}`));
+          for (const a of r.accolades) { const row = h('div', 'accolade'); row.append(h('em', '', a.jp), h('b', '', a.title), document.createTextNode(` ${a.who}: ${a.why}`)); card.appendChild(row); }
+          b.appendChild(card);
+        }
+        // Chat: a paper scroll of messages and a line to type on.
         const chat = h('div', 'chat');
         const log = h('div', 'chat-log');
-        for (const m of ctx.online.chat.slice(-40)) { const line = h('div', 'msg'); line.append(h('b', '', `${m.from}: `), document.createTextNode(m.text)); log.appendChild(line); }
+        for (const m of ctx.online.chat.slice(-40)) { const line = h('div', 'msg'); if (m.from) line.append(h('b', '', `${m.from}: `)); line.append(document.createTextNode(m.text)); log.appendChild(line); }
         const inp = document.createElement('input');
-        inp.className = 'chat-in'; inp.placeholder = ready ? 'Say something… (Enter)' : 'Chat opens when your opponent joins'; inp.maxLength = 160; inp.disabled = !ready;
+        inp.className = 'chat-in'; inp.placeholder = 'Say something… (Enter)'; inp.maxLength = 160;
         inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' && inp.value.trim()) { ctx.online.say(inp.value.trim()); inp.value = ''; requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.chat-in')?.focus()); } };
         chat.append(log, inp);
         b.appendChild(chat);
         requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
-        if (!ready) b.appendChild(h('div', 'status', 'Send the code, or the invite link, to your opponent.'));
-        else if (slot === 1) b.appendChild(h('div', 'status', 'Waiting for the host to start.'));
       },
       items: () => {
-        const v = ctx.online.view(), host = ctx.online.slot() === 0;
+        const v = ctx.online.view(), p = ctx.online.party();
         const its: Item[] = [];
-        if ((v.s === 'hosting' || v.s === 'lobby') && host) { S.queue = 0; S.teamSize = 1; S.fighters = 2; its.push(matchItem(), stageItem()); }   // online: plain duel or tug
-        if (v.s === 'lobby' && host) its.push({ label: 'START MATCH', act: () => ctx.online.start() });
-        if (v.s === 'hosting' || v.s === 'lobby') its.push({ label: 'Copy invite link', sub: ctx.online.invite(), act: () => { void navigator.clipboard?.writeText(ctx.online.invite()); } });
+        if (v.s !== 'lobby' || !p) { its.push({ label: 'LEAVE', act: () => { ctx.online.leave(); screens.reset('title', 'main', 'online'); } }); return its; }
+        if (p.inMatch) its.push({ label: 'BACK TO THE MATCH', act: () => ctx.resume() });
+        its.push({ label: 'Your fighter', value: () => ctx.online.looks().find((l) => l.id === ctx.online.look())?.name ?? '?', change: (d) => ctx.online.cycleLook(d) });
+        if (p.host) {
+          const L = p.lobby;
+          if (!L.fighters && L.queue.length >= 2) its.push({ label: 'START NEXT MATCH', sub: 'The first two in the line fight; everyone else watches.', act: () => ctx.online.start() });
+          its.push(
+            { label: 'Format', value: () => (ctx.online.party()?.lobby.format === 'rotate' ? 'Rotate' : 'Winner stays on'),
+              sub: 'Winner stays on: the loser goes to the back of the line. Rotate: both go to the back, so everyone gets a turn.',
+              change: () => ctx.online.edit((l) => { l.format = l.format === 'winner' ? 'rotate' : 'winner'; }) },
+            { label: 'First to', value: () => String(ctx.online.party()?.lobby.firstTo ?? 3), change: (d) => ctx.online.edit((l) => { l.firstTo = Math.max(1, Math.min(9, l.firstTo + (d < 0 ? -1 : 1))); }) },
+            { label: 'Match', value: () => (S.structure === 'tug' ? 'Tug of war' : S.structure === 'iai' ? 'The draw' : 'Duel'),
+              change: () => { S.structure = S.structure === 'duel' ? 'tug' : S.structure === 'tug' ? 'iai' : 'duel'; S.queue = 0; S.teamSize = 1; S.fighters = 2; } },
+            stageItem(),
+            { label: 'Auto-start', value: () => (ctx.online.party()?.auto ? 'On' : 'Off'), sub: 'After a match, the next one starts by itself after a short countdown.', change: () => ctx.online.toggleAuto() },
+          );
+        }
+        its.push({ label: 'Copy invite link', sub: ctx.online.invite(), act: () => { void navigator.clipboard?.writeText(ctx.online.invite()); } });
         its.push({ label: 'LEAVE', act: () => { ctx.online.leave(); screens.reset('title', 'main', 'online'); } });
         return its;
       },
-      back: () => { ctx.online.leave(); screens.reset('title', 'main', 'online'); return false; },
+      back: () => { const p = ctx.online.party(); if (p?.inMatch) { ctx.resume(); return false; } ctx.online.leave(); screens.reset('title', 'main', 'online'); return false; },
     },
     {
       id: 'training', jp: '稽古', title: 'TRAINING', overlay: true,

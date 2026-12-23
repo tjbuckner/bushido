@@ -60,11 +60,19 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   desync hashes every 60 confirmed frames). Anything the match does must be deterministic and live in
   `Match.step` (e.g. rematch is decided there from synced inputs). `Match.snapshot()/restore()` must
   capture every field that changes, including the round log.
-- `src/net/link.ts`: PeerJS rooms; a 4-letter code is the host's peer id. TURN relay: optional, via `VITE_ICE_URL` (a Cloudflare
+- `src/net/party.ts`: the party, a Halo-style room of up to 8 that stays connected between matches (star around the host).
+  The host's queue picks the two fighters (winner stays on / rotate); they run rollback with messages relayed by the host,
+  which joins both input streams (`FeedBuilder`) and streams confirmed frames to everyone else; `src/net/spectate.ts`
+  plays that feed a few frames behind (late joiners fast-forward from frame 0). The host ends the match (`Match.rematchOnInput`
+  off), scores it (lobby scoreboard + accolades in main.ts `partyResult`) and calls the next pair ("GET READY").
+- `src/net/link.ts`: room codes, ICE config, start settings; a 4-letter code is the host's peer id. TURN relay: optional, via `VITE_ICE_URL` (a Cloudflare
   Worker returning short-lived TURN credentials; set as a repo Actions variable). Plan + Worker code: `docs/online-relay.md`. console `__netRoute()` = direct/relay.
 - Tests: `npm run rollback` (simulated bad networks must match an offline replay);
-  `npx tsx scripts/online-e2e.ts` with `vite preview --port 4175` running (two real browsers, bots over PeerJS).
-- Dev URLs: `?host=ABCD` (fixed room, auto-start), `?room=ABCD` (join), `&netbot=7` (a bot plays for you).
+  `npx tsx scripts/online-e2e.ts` with `vite preview --port 4175` running (two real browsers, bots over PeerJS);
+  `npx tsx scripts/party-e2e.ts [secs]` (three browsers: two fight, a late joiner watches; 90+ s also checks the lobby rotation);
+  `npx tsx scripts/lobby-chat.ts` (menus, chat, start).
+- Dev URLs: `?host=ABCD` (fixed room, auto-start as soon as two are in), `?room=ABCD` (join), `&netbot=7` (a bot plays for you),
+  `&first=N` on the host (lobby first-to).
 - Effects only fire for freshly simulated frames (`onStep(f, resim)`), never during re-simulation.
 
 ## Babylon gotchas

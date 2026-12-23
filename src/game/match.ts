@@ -116,6 +116,9 @@ export class Match {
    *  line = who waits, in order; wins per player. The round's loser hands the controller to the
    *  next in line and joins the back; first player to firstTo wins takes the match. */
   king: { seat: number[]; line: number[]; wins: number[] } | null = null;
+  /** Game over + a cut press = rematch. Off in a party (the lobby picks what's next); set before the
+   *  first step, identically on every peer. */
+  rematchOnInput = true;
   /** Iaijutsu draw state for this round (structure 'iai' only). */
   iai: IaiState | null = null;
 
@@ -191,7 +194,7 @@ export class Match {
   step(human: Intent[]): void {
     // Game over: any human pressing attack starts a rematch. Decided here (from the synced inputs)
     // rather than in the UI, so both machines restart on exactly the same frame online.
-    if (this.phase === 'over' && this.phaseTick > 40 && human.some((h) => h?.attackNormal || h?.attackReverse)) {
+    if (this.rematchOnInput && this.phase === 'over' && this.phaseTick > 40 && human.some((h) => h?.attackNormal || h?.attackReverse)) {
       this.rematch();
       return;
     }

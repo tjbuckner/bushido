@@ -48,11 +48,13 @@ import type { Ruleset } from '../sim/rules';
 import { poseOf, solvePose, type Pose } from '../sim/skeleton';
 import { cloneWorld, hashWorld } from '../sim/snapshot';
 import { stepWorld, type World } from '../sim/world';
-import { Link, newRoomCode, normalizeCode } from '../net/link';
+import { newRoomCode, normalizeCode } from '../net/link';
+import { Party, FeedBuilder, advanceQueue, cleanName, type MatchResult, type FighterTally } from '../net/party';
+import { Spectator } from '../net/spectate';
 import type { StartSettings } from '../net/link';
 import { RollbackSession } from '../net/rollback';
 import type { RollbackGame } from '../net/rollback';
-import type { MatchSnapshot, Structure } from './match';
+import type { MatchSnapshot, RoundLog, Structure } from './match';
 import { MUSASHI, ROSTER } from '../render/characters';
 import type { CharacterLook } from '../render/puppet';
 import { Effects } from '../render/effects';
@@ -60,7 +62,7 @@ import { WIND } from '../render/ribbons';
 import { CONTROLS as CONTROL_LEVELS_LIVE, ControlFilter } from '../input/controls';
 (window as unknown as { __wind: typeof WIND }).__wind = WIND;
 /** Console: is this online connection direct or through the TURN relay? (docs/online-relay.md) */
-(window as unknown as { __netRoute: () => Promise<string> }).__netRoute = async () => (net ? net.link.detectRoute() : 'not online');
+(window as unknown as { __netRoute: () => Promise<string> }).__netRoute = async () => (party ? party.detectRoute() : 'not online');
 import { HitboxOverlay, MODELS, Puppet, preloadLooks } from '../render/puppet';
 import { flat } from '../render/ps1';
 import { createScene } from '../render/setup';
@@ -316,7 +318,7 @@ const LIBRARY_KEY = 'chanbara.replays', LIBRARY_SIZE = 6;
  *  fights (those with a decided round) that attract mode replays. */
 // Safety net: any uncaught error shows a reload panel (crash.ts) instead of a frozen game; the match
 // so far is saved as the 'last' replay first, so ?replay=last can reproduce it.
-installCrashScreen({ onCrash: () => { try { saveReplay(); } catch { /* */ } if (net) leaveOnline(); }, downloadLogs: () => downloadLogs() });
+installCrashScreen({ onCrash: () => { try { saveReplay(); } catch { /* */ } if (party) leaveOnline(); }, downloadLogs: () => downloadLogs() });
 
 function saveReplay(): void {
   if (!recorder || recorder.ticks < 60 || !match) return;
@@ -398,7 +400,8 @@ function renderMenu(): void { screens.refresh(); }
 /** Open the right menu for the moment (pause in a match, else the main menu), or close menus. */
 function showMenu(on: boolean): void {
   if (!on) { screens.close(); quietUntil = renderFrame + 12; return; }
-  if (match && mode !== 'demo') screens.reset('pause');
+  if (match && mode === 'online' && party) screens.reset('title', 'main', 'online', 'lobby');   // a party match keeps running behind its lobby
+  else if (match && mode !== 'demo') screens.reset('pause');
   else screens.reset('title', 'main');
 }
 
@@ -725,9 +728,9 @@ function playReplay(data: ReplayData): void {
   replayTag(true);
 }
 
-function start(m: Mode, keepMenu = false): void {
+function start(m: Mode, keepMenu = false, keepParty = false): void {
   if (m === 'online') return;                       // online matches start from the lobby
-  if (net) leaveOnline();
+  if (party && !keepParty) leaveOnline();
   if (killReplay) endKillReplay();                  // e.g. pressing start during the attract demo's replay
   mode = m;
   // Character select picks. A mirror match in the same colours tints player 2.
@@ -963,7 +966,7 @@ const controlFilters = [new ControlFilter(), new ControlFilter()];
 /** The fighter a local input slot drives (for the filter: picking up a sword while disarmed). */
 function slotFighter(slot: number): Fighter | null {
   if (!match) return null;
-  if (mode === 'online') return net ? match.world.fighters[net.slot] ?? null : null;
+  if (mode === 'online') return net && net.slot !== null ? match.world.fighters[net.slot] ?? null : null;
   const i = match.sides.findIndex((s) => s.control.kind === 'human' && s.control.slot === slot);
   return i >= 0 ? match.world.fighters[i] ?? null : null;
 }
@@ -981,39 +984,63 @@ function readHumanIntents(): Intent[] {
 }
 
 // ------------------------------------------------------------------------------------------
-// Online: lobby (room codes) and the rollback session.
+// Online: the party (party.ts: a room of up to 8 that stays together between matches), the
+// rollback session when you fight, and the spectator feed when you watch.
 
-type OnlineState =
-  | { s: 'idle'; error?: string } | { s: 'working'; text: string } | { s: 'hosting'; code: string }
-  | { s: 'lobby'; code: string; guestCostume: number | null };
+type OnlineState = { s: 'idle'; error?: string } | { s: 'working'; text: string } | { s: 'lobby'; code: string };
 let online: OnlineState = { s: 'idle' };
-let net: { link: Link; slot: 0 | 1; session: RollbackSession<MatchSnapshot> | null } | null = null;
+let party: Party | null = null;
+/** The party match in progress on this machine: fighting (slot 0/1, rollback) or watching (spectator). */
+let net: { party: Party; slot: 0 | 1 | null; session: RollbackSession<MatchSnapshot> | null; spect: Spectator | null; lastNet: number; ending: boolean } | null = null;
+/** "Get ready": the next pair called by the host, and when the auto-start fires (local clock). */
+let partyCall: { ids: string[]; at: number } | null = null;
+const PARTY_OVER_TICKS = 330;      // after the match is decided: victory pose + line, then back to the lobby
+const PARTY_AUTOSTART_S = 12;      // the lobby's countdown before the next match starts by itself
+let autoStartTimer = 0;
+let partyAutoStart = true;
+
+// The lobby's countdown: tick the number in place once a second.
+window.setInterval(() => {
+  if (!partyCall || partyCall.at === Infinity) return;
+  const secs = Math.max(0, Math.ceil((partyCall.at - performance.now()) / 1000));
+  document.querySelectorAll('#menu .cd').forEach((el) => { el.textContent = String(secs); });
+}, 250);
+
+const NAME_KEY = 'chanbara.name';
+function myName(): string { return localStorage.getItem(NAME_KEY) || 'Player'; }
+function myLook(): string { return localStorage.getItem('chanbara.look') || PLAYABLE[settings.picks.p1]?.id || MUSASHI.id; }
 
 function leaveOnline(error?: string): void {
   if (mode === 'online') { saveReplay(); recorder = null; }
-  net?.link.close();
-  net = null;
+  clearTimeout(autoStartTimer);
+  party?.close();
+  party = null; net = null; partyCall = null;
   if (mode === 'online') match = null;
   online = { s: 'idle', error };
   chatLog.length = 0;
-  if (match && mode === 'online') match = null;
   screens.reset('title', 'main', 'online');
 }
 const chatLog: { from: string; text: string }[] = [];
 
-function wireLink(link: Link, slot: 0 | 1): void {
-  net = { link, slot, session: null };
-  link.onClose = () => { if (net?.link === link) leaveOnline('Your opponent disconnected.'); };
-  link.onMessage = (w) => {
-    if (w.k === 'net') net?.session?.receive(w.m);
-    else if (w.k === 'bye') leaveOnline('Your opponent left.');
-    else if (w.k === 'hello') {
-      // Both sides say hello with their build: an old tab against a new deploy would desync mid-match.
-      if (w.v !== BUILD_ID) { leaveOnline('You and your opponent are on different versions of the game: both refresh the page.'); return; }
-      if (slot === 0 && online.s === 'lobby') { link.send({ k: 'hello', name: 'P1', costume: 0, v: BUILD_ID }); online = { ...online, guestCostume: w.costume }; renderMenu(); if (dev.autoStart) hostStart(); }
-    }
-    else if (w.k === 'start') startOnline(w.s, 1);
-    else if (w.k === 'chat') { chatLog.push({ from: slot === 0 ? 'GUEST' : 'HOST', text: String(w.text).slice(0, 160) }); renderMenu(); }
+function wireParty(p: Party): void {
+  party = p;
+  p.onClose = (why) => { if (party === p) leaveOnline(why); };
+  p.onChange = () => {
+    // Host: a fighter left mid-match = the match ends; anyone joining mid-match starts watching it.
+    const f = p.lobby.fighters;
+    if (p.isHost && f && !f.every((id) => p.member(id))) hostEndMatch(true);
+    if (p.isHost && dev.autoStart && !p.lobby.fighters && p.lobby.queue.length >= 2) hostStart();   // ?host=CODE: start as soon as someone joins
+    renderMenu();
+  };
+  p.onMessage = (w, from) => {
+    if (w.k === 'net') { if (net?.session) { net.lastNet = performance.now(); net.session.receive(w.m); } }
+    else if (w.k === 'feed') net?.spect?.push(w.start, w.ins);
+    else if (w.k === 'roster') { renderMenu(); if (p.isHost && p.lobby.fighters) catchUpLateJoiners(); }
+    else if (w.k === 'start') startPartyMatch(w.s, w.fighters, w.names, w.looks, w.feed);
+    else if (w.k === 'end') endPartyMatch();
+    else if (w.k === 'call') { partyCall = { ids: w.ids, at: w.secs === null ? Infinity : performance.now() + w.secs * 1000 }; if (w.ids.includes(p.me)) play('clash', { volume: 1, rate: 0.7 }); renderMenu(); }
+    else if (w.k === 'chat') { chatLog.push({ from: w.from ?? '', text: String(w.text).slice(0, 160) }); renderMenu(); }
+    void from;
   };
 }
 
@@ -1025,9 +1052,12 @@ async function hostRoom(fixedCode?: string): Promise<void> {
   renderMenu();
   try {
     const code = fixedCode ?? newRoomCode();
-    const link = await Link.host(code, () => { online = { s: 'lobby', code, guestCostume: null }; renderMenu(); });
-    wireLink(link, 0);
-    online = { s: 'hosting', code };
+    const p = await Party.host(code, { name: myName(), look: myLook() });
+    wireParty(p);
+    const devFirst = Number(devQ.get('first') ?? 0);
+    if (devFirst >= 1) p.lobby.firstTo = Math.min(9, devFirst);   // dev: &first=N
+    online = { s: 'lobby', code };
+    p.sendRoster();
   } catch (e) { online = { s: 'idle', error: (e as Error).message }; }
   renderMenu();
 }
@@ -1038,28 +1068,58 @@ async function joinRoom(raw: string): Promise<void> {
   online = { s: 'working', text: `Joining ${code}…` };
   renderMenu();
   try {
-    const link = await Link.join(code);
-    wireLink(link, 1);
-    link.send({ k: 'hello', name: 'P2', costume: 0, v: BUILD_ID });
-    online = { s: 'lobby', code, guestCostume: null };
+    const p = await Party.join(code, { name: myName(), look: myLook() });
+    wireParty(p);
+    online = { s: 'lobby', code };
   } catch (e) { online = { s: 'idle', error: (e as Error).message }; }
   renderMenu();
 }
 
+/** Host: start the next match from the front of the queue. */
 function hostStart(): void {
-  if (!net || online.s !== 'lobby') return;
-  let guest: number;
-  guest = 1;                                                    // same character: the guest gets the alt palette
-  const s: StartSettings = { seed: (Date.now() % 100000) + 1, stage: settings.stage, rules: { ...settings.rules }, costumes: [0, guest], firstTo: 5, structure: settings.structure, teamSize: settings.teamSize, queue: settings.queue };
-  net.link.send({ k: 'start', s });
-  startOnline(s, 0);
+  const p = party;
+  if (!p?.isHost || p.lobby.fighters || p.lobby.queue.length < 2) return;
+  clearTimeout(autoStartTimer);
+  const ids = [p.lobby.queue[0]!, p.lobby.queue[1]!] as [string, string];
+  const mem = ids.map((id) => p.member(id)!);
+  const looks = mem.map((m) => (PLAYABLE.some((l) => l.id === m.look) ? m.look : MUSASHI.id)) as [string, string];
+  const s: StartSettings = { seed: (Date.now() % 100000) + 1, stage: settings.stage, rules: { ...settings.rules }, costumes: [0, looks[0] === looks[1] ? 1 : 0], firstTo: p.lobby.firstTo, structure: settings.structure, teamSize: 1, queue: 0 };
+  p.lobby.fighters = ids;
+  p.feed = new FeedBuilder();
+  partyCall = null;
+  p.sendRoster();
+  p.broadcast({ k: 'start', s, fighters: ids, names: mem.map((m) => m.name) as [string, string], looks, feed: [] });
+}
+let lastStart: { s: StartSettings; names: [string, string]; looks: [string, string] } | null = null;
+
+/** Host: anyone who joined after the match began gets it from the first frame, to fast-forward. */
+const caughtUp = new Set<string>();
+function catchUpLateJoiners(): void {
+  const p = party, f = p?.lobby.fighters;
+  if (!p || !f || !lastStart || !p.feed) return;
+  for (const m of p.members) {
+    if (m.id === p.me || f.includes(m.id) || caughtUp.has(m.id)) continue;
+    caughtUp.add(m.id);
+    p.sendTo(m.id, { k: 'start', s: lastStart.s, fighters: f, names: lastStart.names, looks: lastStart.looks, feed: p.feed.all });
+  }
 }
 
-function startOnline(s: StartSettings, slot: 0 | 1): void {
-  if (!net) return;
+function startPartyMatch(s: StartSettings, ids: [string, string], names: [string, string], looks: [string, string], feed: number[]): void {
+  const p = party;
+  if (!p) return;
+  if (net && mode === 'online') return;                      // already in it (a late catch-up start)
+  lastStart = { s, names, looks };
+  if (p.isHost) { caughtUp.clear(); for (const m of p.members) caughtUp.add(m.id); }
+  partyCall = null;
+  if (killReplay) endKillReplay();
+  replayTag(false);                                         // the lobby's attract demo may have been showing a recorded fight
   mode = 'online';
-  const side = (i: 0 | 1): Side => ({ name: `${i === 0 ? 'HOST' : 'GUEST'}${i === slot ? ' (you)' : ''}`, look: MUSASHI, costume: s.costumes[i], control: { kind: 'human', slot: i }, wins: 0 });
-  const m = new Match([side(0), side(1)], s.firstTo, s.seed, s.rules, s.structure ?? 'duel', s.stage ?? 'dojo', s.teamSize ?? 1, s.queue ?? 0);
+  const slot = ids.indexOf(p.me);
+  const me = slot === 0 || slot === 1 ? slot : null;
+  const lookOf = (id: string) => PLAYABLE.find((l) => l.id === id) ?? MUSASHI;
+  const side = (i: 0 | 1): Side => ({ name: `${names[i]}${i === me ? ' (you)' : ''}`, look: lookOf(looks[i]), costume: s.costumes[i], control: { kind: 'human', slot: i }, wins: 0 });
+  const m = new Match([side(0), side(1)], s.firstTo, s.seed, s.rules, s.structure ?? 'duel', s.stage ?? 'dojo', 1, 0);
+  m.rematchOnInput = false;
   match = m;
   startLog(m, 'online', s.stage ?? settings.stage);
   setStage(s.stage as StageId);
@@ -1069,21 +1129,99 @@ function startOnline(s: StartSettings, slot: 0 | 1): void {
   lastScreen = m.tug.seq;
   paused = false;
   applyBlindLighting(false);
-  const game: RollbackGame<MatchSnapshot> = {
-    save: () => m.snapshot(), load: (x) => m.restore(x), step: (inputs) => m.step(inputs), hash: () => hashWorld(m.world),
-  };
-  net.session = new RollbackSession(game, slot, (msg) => net?.link.send({ k: 'net', m: msg }), 2, 10,
-    (_f, resim) => { if (!resim) afterTick(m); });
-  // Online replays record confirmed frames only (never a prediction a rollback later fixed).
   const rec = new ReplayRecorder(m, s.seed);
   recorder = rec; player = null; savedRounds = 0;
-  net.session.onConfirmed = (_f, ins) => {
-    rec.recordPacked(ins);
-    if (m.log.length !== savedRounds) { savedRounds = m.log.length; saveReplay(); }
-  };
-  netBot = dev.netbot ? new Bot(slot, dev.netbot, s.seed + slot) : null;
-  online = { s: 'idle' };
+  const saveRounds = () => { if (m.log.length !== savedRounds) { savedRounds = m.log.length; saveReplay(); } };
+  if (me !== null) {
+    const game: RollbackGame<MatchSnapshot> = {
+      save: () => m.snapshot(), load: (x) => m.restore(x), step: (inputs) => m.step(inputs), hash: () => hashWorld(m.world),
+    };
+    const session = new RollbackSession(game, me, (msg) => party?.sendNet(msg), 2, 10, (_f, resim) => { if (!resim) afterTick(m); });
+    // Online replays record confirmed frames only (never a prediction a rollback later fixed).
+    session.onConfirmed = (_f, ins) => { rec.recordPacked(ins); saveRounds(); };
+    net = { party: p, slot: me, session, spect: null, lastNet: performance.now(), ending: false };
+    netBot = dev.netbot ? new Bot(me, dev.netbot, s.seed + me) : null;
+  } else {
+    const spect = new Spectator((ins) => m.step(ins), (_f, catchingUp) => { if (!catchingUp) afterTick(m); });
+    net = { party: p, slot: null, session: null, spect, lastNet: performance.now(), ending: false };
+    spect.push(0, feed);
+    netBot = null;
+    // Watchers record too: the feed is the confirmed inputs.
+    const origPush = spect.push.bind(spect);
+    spect.push = (start, ins) => { origPush(start, ins); for (let k = 0; k + 1 < ins.length; k += 2) rec.recordPacked([ins[k]!, ins[k + 1]!]); saveRounds(); };
+    for (let k = 0; k + 1 < feed.length; k += 2) rec.recordPacked([feed[k]!, feed[k + 1]!]);
+  }
   showMenu(false);
+}
+
+/** Host: the match is over (or a fighter left): score it, move the queue, send everyone back. */
+function hostEndMatch(abandoned = false): void {
+  const p = party, m = match, f = p?.lobby.fighters;
+  if (!p?.isHost || !f) return;
+  const l = p.lobby;
+  const result = m && mode === 'online' ? partyResult(m, f, abandoned) : null;
+  if (result) {
+    l.last = result;
+    l.games++;
+    result.ids.forEach((id, i) => {
+      const t = (l.table[id] ??= { w: 0, l: 0, kills: 0, deaths: 0 });
+      if (result.winner === id) t.w++; else if (result.winner) t.l++;
+      t.kills += result.stats[i]!.kills; t.deaths += result.stats[1 - i]!.kills;
+    });
+  }
+  advanceQueue(l, result?.winner ?? null);
+  l.fighters = null;
+  p.feed = null;
+  p.sendRoster();
+  p.broadcast({ k: 'end' });
+  if (l.queue.length >= 2) {
+    const secs = dev.autoStart ? 3 : partyAutoStart ? PARTY_AUTOSTART_S : null;
+    p.broadcast({ k: 'call', ids: [l.queue[0]!, l.queue[1]!], secs });
+    if (secs !== null) autoStartTimer = window.setTimeout(() => hostStart(), secs * 1000);
+  }
+}
+
+/** The scoreboard entry for a finished party match (host). Per-fighter numbers come from the round log. */
+function partyResult(m: Match, ids: [string, string], abandoned: boolean): MatchResult {
+  const tally = (): FighterTally => ({ kills: 0, perfects: 0, evades: 0, catches: 0, throws: 0, dishonour: 0, fastest: 0 });
+  const stats: [FighterTally, FighterTally] = [tally(), tally()];
+  for (const r of m.log) {
+    const t = stats[r.winner];
+    if (!t) continue;
+    if (r.how !== 'timeout') t.kills++;
+    if (!t.fastest || r.ticks < t.fastest) t.fastest = r.ticks;
+    if (r.dishonour === r.winner) t.dishonour++;
+  }
+  const wins = [m.sides[0]?.wins ?? 0, m.sides[1]?.wins ?? 0] as [number, number];
+  const winner = abandoned ? (party?.member(ids[0]) ? ids[0] : party?.member(ids[1]) ? ids[1] : null) : m.matchWinner === 0 || m.matchWinner === 1 ? ids[m.matchWinner] : null;
+  const names = ids.map((id, i) => party?.member(id)?.name ?? m.sides[i]?.name ?? id) as [string, string];
+  return { ids, names, wins, winner, rounds: m.log.length, stats, accolades: accolades(m, names, stats, wins) };
+}
+
+/** Smash-style end-of-match awards. Only ones that actually happened are given. */
+function accolades(m: Match, names: readonly string[], stats: readonly FighterTally[], wins: readonly number[]): MatchResult['accolades'] {
+  const out: MatchResult['accolades'] = [];
+  const fast = [0, 1].filter((i) => stats[i]!.fastest > 0).sort((a, b) => stats[a]!.fastest - stats[b]!.fastest)[0];
+  if (fast !== undefined) out.push({ title: 'SWIFTEST BLADE', jp: '神速', who: names[fast]!, why: `a kill ${(stats[fast]!.fastest / TICK_RATE).toFixed(1)} s into a round` });
+  const w = wins[0]! > wins[1]! ? 0 : wins[1]! > wins[0]! ? 1 : -1;
+  if (w >= 0 && wins[1 - w] === 0 && wins[w]! >= 2) out.push({ title: 'FLAWLESS', jp: '完勝', who: names[w]!, why: `won ${wins[w]}–0` });
+  // Came back from two or more rounds down.
+  if (w >= 0) { let a = 0, b = 0, worst = 0; for (const r of m.log) { if (r.winner === w) a++; else if (r.winner === 1 - w) b++; worst = Math.max(worst, b - a); } if (worst >= 2) out.push({ title: 'COMEBACK', jp: '逆転', who: names[w]!, why: `won from ${worst} rounds down` }); }
+  const dis = [0, 1].find((i) => stats[i]!.dishonour > 0);
+  if (dis !== undefined) out.push({ title: 'DISHONOURED', jp: '卑怯', who: names[dis]!, why: `${stats[dis]!.dishonour} dishonourable kill${stats[dis]!.dishonour > 1 ? 's' : ''}` });
+  const long = m.log.reduce((a, r) => (r.ticks > a.ticks ? r : a), m.log[0] ?? { ticks: 0, winner: -1 } as RoundLog);
+  if (long.ticks > 20 * TICK_RATE && names[long.winner]) out.push({ title: 'WAR OF NERVES', jp: '我慢', who: names[long.winner]!, why: `outlasted a ${Math.round(long.ticks / TICK_RATE)} s standoff` });
+  return out;
+}
+
+/** Everyone: the host ended the match: back to the lobby, the party still together. */
+function endPartyMatch(): void {
+  if (mode === 'online') { saveReplay(); recorder = null; }
+  net = null; netBot = null;
+  if (killReplay) endKillReplay();
+  start('demo', true, true);
+  screens.reset('title', 'main', 'online', 'lobby');
+  showMenu(true);
 }
 
 // renderOnline: replaced by the lobby screen (menus.ts).
@@ -1931,7 +2069,7 @@ let desyncNoted = false;
 function updateNetBanner(): void {
   const s = net?.session;
   if (!net || !s || mode !== 'online') { netBanner.style.display = 'none'; desyncNoted = false; return; }
-  const quiet = performance.now() - net.link.lastHeard;
+  const quiet = performance.now() - net.lastNet;
   if (quiet > NET_LOST_MS) { leaveOnline('Connection lost: no word from your opponent for 10 seconds.'); netBanner.style.display = 'none'; return; }
   if (s.stats.desync !== null && !desyncNoted) {
     desyncNoted = true;
@@ -1953,7 +2091,7 @@ function updateStats(): void {
   const last = log[log.length - 1];
   const ns = net?.session?.stats;
   if (mode === 'online' && ns) {
-    s.textContent = `ping ${Math.round(net!.link.rtt)} ms · frame ${ns.frame} · rollbacks ${ns.rollbacks} (deepest ${ns.maxRollbackSeen}f) · waits ${ns.stalls}` + (ns.desync !== null ? ` · DESYNC at ${ns.desync}!` : '');
+    s.textContent = `ping ${Math.round(net!.party.rtt)} ms · frame ${ns.frame} · rollbacks ${ns.rollbacks} (deepest ${ns.maxRollbackSeen}f) · waits ${ns.stalls}` + (ns.desync !== null ? ` · DESYNC at ${ns.desync}!` : '');
     return;
   }
   s.textContent = mode === 'botbot'
@@ -2042,7 +2180,7 @@ function hideOccluders(): void {
 const teacher = new Teacher(typeof localStorage === 'undefined' ? null : localStorage);
 /** Fighter indices played by humans on this screen (they get the referee's explanations). */
 function localHumans(): number[] {
-  return mode === 'local' ? [0, 1] : mode === 'bot' || mode === 'training' ? [0] : mode === 'online' && net ? [net.slot] : [];
+  return mode === 'local' ? [0, 1] : mode === 'bot' || mode === 'training' ? [0] : mode === 'online' && net && net.slot !== null ? [net.slot] : [];
 }
 /** A one-line tip for the moment, above the button prompts (only for moves the rules allow). */
 function promptHint(m: Match, f: Fighter): string | null {
@@ -2084,7 +2222,7 @@ function hudView(m: Match): HudView {
   };
   if (mode === 'local') { add(0, 0, 'left', P1_KEYS); add(1, 1, 'right', P2_KEYS); }
   else if (mode === 'bot' || mode === 'training') add(0, 0, 'right', P1_KEYS);
-  else if (mode === 'online' && net) add(net.slot, 0, 'right', P1_KEYS);
+  else if (mode === 'online' && net && net.slot !== null) add(net.slot, 0, 'right', P1_KEYS);
   return { players, prompts: hudOpts.prompts && !player && !killReplay, foeStance: hudOpts.foeStance };
 }
 
@@ -2131,7 +2269,7 @@ engine.runRenderLoop(() => {
   else if (padOrder.some((p) => pads.pressed(p, 8))) { if (!killReplay) startKillReplay(); }   // Share/Select: replay the kill
 
   const m = match;
-  if (m && (!menuOpen || net?.session || mode === 'demo')) {   // online games and the title's attract demo keep running
+  if (m && (!menuOpen || net || mode === 'demo')) {   // online games and the title's attract demo keep running
     const speed = mode === 'botbot' ? settings.speed : 1;
     if (!paused || net) acc += dt * (killReplay ? killReplaySpeed() : howto ? howtoSpeed() : m.timeScale) * speed;
     if (stepOnce) { acc = Math.max(acc, STEP); }
@@ -2142,6 +2280,9 @@ engine.runRenderLoop(() => {
         // Online: the rollback session simulates (and re-simulates) frames; effects fire from onStep.
         net.session.tick(netBot ? netBot.think(m.world) : menuOpen ? NO_INTENT : humanIntents()[0]!);
         if (!net) break;
+      } else if (net?.spect) {
+        // Watching: play the host's feed of confirmed inputs (spectate.ts).
+        net.spect.tick();
       } else {
         if (killReplay) {
           // Kill replay: step the copy with the recorded intents; any attack press skips it.
@@ -2218,6 +2359,8 @@ engine.runRenderLoop(() => {
     } else if (!menuOpen && match === m && !gauntlet?.next && (mode === 'bot' || mode === 'local' || (mode === 'botbot' && devResults)) && m.phase === 'over' && m.phaseTick > 90) screens.push('results');
     if (renderFrame % 15 === 0) updateStats();
     updateNetBanner();
+    // Party host: the match is decided and the victory has played out: back to the lobby.
+    if (party?.isHost && net && match === m && mode === 'online' && m.phase === 'over' && m.phaseTick > PARTY_OVER_TICKS) hostEndMatch();
   } else {
     input.endTick();
   }
@@ -2685,12 +2828,12 @@ const menuCtx: MenuCtx = {
   howTo: () => startHowto(),
   training: (lessons) => { lessonRun = lessons ? new LessonRun(lessonsFor(settings.rules)) : null; start('training'); applyLesson(); },
   lessonCount: () => ({ done: Math.min(lessonsDone(), lessonsFor(settings.rules).length), total: lessonsFor(settings.rules).length }),
-  attract: () => { if (!match || mode !== 'demo') { if (net) leaveOnline(); start('demo', true); } },
+  attract: () => { if (!match || mode !== 'demo') { if (party) leaveOnline(); start('demo', true); } },
   inMatch: () => match !== null && mode !== 'demo',
   isOnline: () => mode === 'online' && !!net?.session,
   resume: () => showMenu(false),
   restart: () => start(mode),
-  quitToTitle: () => { if (net) leaveOnline(); match = null; gauntlet = null; screens.reset('title'); },
+  quitToTitle: () => { if (party) leaveOnline(); match = null; gauntlet = null; screens.reset('title'); },
   rematch: () => { if (gauntlet) { gauntlet = { k: 0, next: false }; start('bot'); return; } match?.rematch(); showMenu(false); },
   results: () => {
     const m = match;
@@ -2707,14 +2850,29 @@ const menuCtx: MenuCtx = {
   },
   online: {
     view: () => online,
-    slot: () => net?.slot ?? null,
+    party: () => party ? {
+      me: party.me, host: party.isHost, members: party.members, lobby: party.lobby,
+      call: partyCall ? { ids: partyCall.ids, secs: Math.max(0, Math.ceil((partyCall.at - performance.now()) / 1000)) } : null,
+      auto: partyAutoStart, inMatch: !!net,
+    } : null,
     host: () => void hostRoom(),
     join: (code) => void joinRoom(code),
     leave: () => leaveOnline(),
     start: () => hostStart(),
     invite: () => `${location.origin}${location.pathname}?room=${'code' in online ? online.code : ''}`,
     chat: chatLog,
-    say: (text) => { net?.link.send({ k: 'chat', text }); chatLog.push({ from: 'YOU', text }); renderMenu(); },
+    say: (text) => { party?.say(text); },
+    name: () => myName(),
+    setName: (n) => { const c = cleanName(n, 'Player'); localStorage.setItem(NAME_KEY, c); party?.pick({ name: c }); renderMenu(); },
+    looks: () => PLAYABLE.map((l) => ({ id: l.id, name: l.name })),
+    look: () => myLook(),
+    cycleLook: (d) => {
+      const i = Math.max(0, PLAYABLE.findIndex((l) => l.id === myLook()));
+      const next = PLAYABLE[(i + PLAYABLE.length + (d < 0 ? -1 : 1)) % PLAYABLE.length]!;
+      localStorage.setItem('chanbara.look', next.id); party?.pick({ look: next.id }); renderMenu();
+    },
+    edit: (fn) => { if (!party?.isHost) return; fn(party.lobby); party.sendRoster(); },
+    toggleAuto: () => { partyAutoStart = !partyAutoStart; if (!partyAutoStart) { clearTimeout(autoStartTimer); partyCall = partyCall && { ...partyCall, at: Infinity }; } renderMenu(); },
   },
   video: {
     ps1: () => PS1.enabled, crt: () => S.crt.enabled,
@@ -2829,5 +2987,6 @@ void NO_INTENT;
 /** Read-only handle for browser tests (scripts/*.ts drive headless Chrome). */
 (globalThis as unknown as { __chanbara: object }).__chanbara = {
   get match() { return match; }, get player() { return player; }, get recorder() { return recorder; },
+  get party() { return party && { me: party.me, members: party.members, lobby: party.lobby, net: net && { slot: net.slot, frame: net.session?.frame ?? net.spect?.frame ?? 0, desync: net.session?.stats.desync ?? null } }; },
   get faces() { return views.map((v) => v.puppet.face?.expression ?? null); },
 };
