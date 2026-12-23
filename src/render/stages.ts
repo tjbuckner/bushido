@@ -693,7 +693,41 @@ function rainVillage(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'
   }
   // Farmhouses: timber walls under heavy thatched roofs, behind the line.
   const wall = flat(scene, '#3b3128'), thatch = flat(scene, '#5b5141'), beam = flat(scene, '#1f1812');
+  // Front details (2026-12-23): a koshi lattice of thin slats, a lean-to eave over the front, and either a shop
+  // curtain (noren, every other house) or a warm paper window lit from inside; barrels by the wall.
+  const slat = flat(scene, '#2a211a'), eave = flat(scene, '#2e2c2e'), noren = flat(scene, '#2a3550'), crest = flat(scene, '#d8d4c8');
+  const windowMat = new StandardMaterial('rain-window', scene);
+  windowMat.emissiveColor = Color3.FromHexString('#e0a050'); windowMat.diffuseColor = Color3.Black(); windowMat.disableLighting = true; windowMat.specularColor = Color3.Black();
+  const barrelMat = flat(scene, '#5a4632'), hoop = flat(scene, '#1c1612');
+  let houseNo = 0;
   const house = (x: number, z: number, w: number, d: number, h: number) => {
+    const k = houseNo++, fz = z - d / 2 - 0.03;
+    for (let i = 0; i < Math.floor(w / 0.22); i++) {
+      if (k % 2 === 0 && Math.abs(-w / 2 + 0.2 + i * 0.22 - (-w / 4)) < 0.7) continue;   // leave the shop doorway open
+      const sl = MeshBuilder.CreateBox('rain-slat', { width: 0.05, height: h * 0.62, depth: 0.04 }, scene);
+      sl.position.set(x - w / 2 + 0.2 + i * 0.22, h * 0.31, fz); sl.material = slat;
+    }
+    const lean = MeshBuilder.CreateBox('rain-eave', { width: w + 0.4, height: 0.06, depth: 1.0 }, scene);
+    lean.position.set(x, h * 0.72, fz - 0.4); lean.rotation.x = -0.35; lean.material = eave;
+    if (k % 2 === 0) {
+      // noren: three hanging panels across the doorway, a pale crest on the middle one
+      for (let j = -1; j <= 1; j++) {
+        const n = MeshBuilder.CreateBox('rain-noren', { width: 0.42, height: 0.75, depth: 0.02 }, scene);
+        n.position.set(x - w / 4 + j * 0.45, h * 0.62 - 0.4, fz - 0.06); n.rotation.x = 0.05 * j; n.material = noren;
+      }
+      const c = MeshBuilder.CreateDisc('rain-noren', { radius: 0.11, tessellation: 8 }, scene);
+      c.position.set(x - w / 4, h * 0.62 - 0.35, fz - 0.08); c.material = crest;
+    }
+    const win = MeshBuilder.CreatePlane('rain-window', { width: 0.9, height: 0.55 }, scene);
+    win.position.set(x + w / 4, h * 0.45, fz - 0.005); win.material = windowMat;
+    for (let b = 0; b < (k % 3) + 1; b++) {
+      const br = MeshBuilder.CreateCylinder('rain-barrel', { height: 0.6, diameter: 0.5, tessellation: 8 }, scene);
+      br.position.set(x + w / 2 + 0.35 - b * 0.55, 0.3, fz - 0.4 + (b % 2) * 0.2); br.material = barrelMat;
+      for (const dy of [-0.18, 0.18]) {
+        const hp = MeshBuilder.CreateCylinder('rain-barrel', { height: 0.04, diameter: 0.52, tessellation: 8 }, scene);
+        hp.position.set(br.position.x, 0.3 + dy, br.position.z); hp.material = hoop;
+      }
+    }
     const body = MeshBuilder.CreateBox('rain-house', { width: w, height: h, depth: d }, scene);
     body.position.set(x, h / 2, z); body.material = wall;
     const roof = MeshBuilder.CreateCylinder('rain-roof', { height: w * 1.1, diameter: d * 1.25, tessellation: 3 }, scene);
@@ -721,6 +755,18 @@ function rainVillage(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'
     }
   };
   house(-12, 11, 6, 4, 2.6); house(-3, 15, 7, 4.5, 2.8); house(7, 12, 6.5, 4, 2.5); house(17, 16, 7, 5, 3); house(-22, 17, 6, 4, 2.6);
+  // The village well between the houses: a stone ring, a little roof on two posts, a bucket on its rope.
+  {
+    const wx = 1.8, wz = 9;
+    const ring = MeshBuilder.CreateCylinder('rain-well', { height: 0.7, diameter: 1.1, tessellation: 8 }, scene);
+    ring.position.set(wx, 0.35, wz); ring.material = flat(scene, '#55524c');
+    for (const dx of [-0.55, 0.55]) prop(scene, 0.1, 1.9, 0.1, wx + dx, 0.95, wz, '#2b2119', 'rain-well');
+    const wr = MeshBuilder.CreateCylinder('rain-well', { height: 1.5, diameter: 0.9, tessellation: 3 }, scene);
+    wr.rotation.z = Math.PI / 2; wr.position.set(wx, 2.05, wz); wr.scaling.set(1, 1, 0.5); wr.material = eave;
+    prop(scene, 0.04, 0.9, 0.04, wx, 1.4, wz, '#8a7a5a', 'rain-well');
+    const bucket = MeshBuilder.CreateCylinder('rain-well', { height: 0.25, diameterTop: 0.28, diameterBottom: 0.22, tessellation: 6 }, scene);
+    bucket.position.set(wx, 0.85, wz); bucket.material = barrelMat;
+  }
   // A red oil-paper umbrella (wagasa) dropped in the mud behind the line, open, on its side.
   const umb = MeshBuilder.CreateCylinder('wagasa', { height: 0.32, diameterTop: 0.05, diameterBottom: 1.05, tessellation: 14 }, scene);
   umb.position.set(2.6, 0.36, 1.6); umb.rotation.set(0.25, 0.4, 1.25); umb.material = flat(scene, SHU);
