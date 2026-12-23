@@ -39,6 +39,7 @@ import { bowPose, idlePose, limpPose, runPose, victoryPose, walkPose, RUN_STRIDE
 import type { Stage, StageId } from '../render/stages';
 import { STAGES, applyEnv, buildStage } from '../render/stages';
 import { DEFAULT_RULES } from '../sim/rules';
+import { RULE_PRESETS, savedPreset } from './presets';
 import type { Ruleset } from '../sim/rules';
 import { poseOf, solvePose } from '../sim/skeleton';
 import { cloneWorld, hashWorld } from '../sim/snapshot';
@@ -142,7 +143,7 @@ const settings = {
   blind: false, speed: 1, hitboxes: false,
   seed: null as number | null,           // fixed seed for repeatable bot matches (dev)
   stage: 'dojo' as StageId,
-  rules: { ...DEFAULT_RULES } as Ruleset,
+  rules: { ...RULE_PRESETS[savedPreset()] } as Ruleset,   // the Rules menu's preset (Beginner / Full), saved in the browser
   structure: 'duel' as Structure,        // duel rounds, or Nidhogg tug of war
   teamSize: 1,                           // relay: players per team sharing a controller
   queue: 0,                              // winner stays on: players in the line (0 = off)
@@ -2407,6 +2408,7 @@ const menuCtx: MenuCtx = {
     setLook: (id: LookId) => { hudOpts.look = id; saveHud(); applyMono(); },
   },
   controlsText: CONTROLS,
+  activeRules: () => match?.world.rules ?? settings.rules,
 };
 registerMenus(screens, menuCtx);
 applyMono();

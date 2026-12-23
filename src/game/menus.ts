@@ -3,6 +3,8 @@ import { JP_NAMES } from './names';
 import { LOOKS, type LookId } from '../render/ps1';
 import type { CharacterLook } from '../render/puppet';
 import type { Ruleset } from '../sim/rules';
+import { basicsHtml, tips } from './basics';
+import { PRESET_INFO, PRESET_NAMES, RULE_PRESETS, presetOf, savePreset, type PresetName } from './presets';
 import type { Structure } from './match';
 import type { Item, Screen, Screens } from './screens';
 
@@ -32,6 +34,8 @@ export interface MenuSettings {
 
 export interface MenuCtx {
   settings: MenuSettings;
+  /** The rules in play: the running match's, else the menu settings (the cheat sheet lists only what's on). */
+  activeRules(): Ruleset;
   stages: readonly { id: string; name: string }[];
   roster: readonly CharacterLook[];
   /** Character select's 3D showroom (live fighters + faces) on/off. */
@@ -149,6 +153,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'VS PLAYER', sub: 'Two players, one machine: shared keyboard or two pads.', act: () => { pending = 'local'; screens.push('setup'); } },
         { label: 'ONLINE', sub: 'Play a friend anywhere with a 4-letter room code.', act: () => screens.push('online') },
         { label: 'TRAINING', sub: 'Practise on a dummy that guards, attacks, dodges or catches. Shows frame advantage.', act: () => ctx.training() },
+        { label: 'THE BASICS', sub: 'One page: how a duel works and what the buttons do.', act: () => screens.push('basics') },
         { label: 'HOW TO PLAY', sub: 'A two-minute video of every move, played on the real game.', act: () => ctx.howTo() },
         { label: 'OPTIONS', sub: 'Rules, video, sound, controls.', act: () => screens.push('options') },
         { label: 'EXTRAS', sub: 'Bot vs bot, attract demo, character viewer, game logs.', act: () => screens.push('extras') },
@@ -223,6 +228,8 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         const a = ctx.playable[S.picks.p1], c = ctx.playable[S.picks.p2];
         b.append(h('div', 'vs-left', a?.name ?? ''), h('div', 'vs-mark', 'VS'), h('div', 'vs-right', c?.name ?? ''),
           h('div', 'vs-info', `${ctx.stages.find((s) => s.id === S.stage)?.name ?? ''} · ${S.structure === 'tug' ? 'Tug of war' : S.structure === 'iai' ? 'The draw' : 'Duel'}`));
+        const tl = tips(S.rules);
+        b.appendChild(h('div', 'vs-tip', `心得 · ${tl[Math.floor(Math.random() * tl.length)] ?? ''}`));
       },
       enter: () => { const t = window.setTimeout(() => ctx.startMatch(pending), 2200); return () => window.clearTimeout(t); },
       anyKey: () => ctx.startMatch(pending),
@@ -305,6 +312,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'Title logo', value: () => (titleLogo() === 'brush' ? 'Brush 剣' : 'Chunky チャンバラ'), sub: 'Which logo the title screen shows.',
           change: () => setTitleLogo(titleLogo() === 'brush' ? 'chunky' : 'brush') },
         { label: 'Rules…', act: () => screens.push('rules') },
+        { label: 'The basics…', act: () => screens.push('basics') },
         { label: 'Controls…', act: () => screens.push('controls') },
       ],
     },
@@ -345,7 +353,10 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       id: 'rules', jp: '掟', title: 'RULES', subtitle: 'Design switches. Online, the host\u2019s rules are used.', overlay: true,
       items: () => {
         const r = S.rules;
+        const apply = (n: PresetName): void => { Object.assign(r, RULE_PRESETS[n]); for (const k of Object.keys(r) as (keyof Ruleset)[]) if (!(k in RULE_PRESETS[n])) delete r[k]; savePreset(n); };
         return [
+          { label: 'Preset', value: () => presetOf(r), sub: ((p) => (p === 'Custom' ? 'Your own mix. Pick a preset to reset.' : PRESET_INFO[p]))(presetOf(r)),
+            change: (d) => { const p = presetOf(r), i = p === 'Custom' ? (d > 0 ? -1 : 0) : PRESET_NAMES.indexOf(p); apply(PRESET_NAMES[(i + d + PRESET_NAMES.length) % PRESET_NAMES.length]!); } },
           { label: 'Arm cuts', value: () => (r.armPassThrough ? 'Clean cuts pass through' : 'Arms stop the blade'), change: () => { r.armPassThrough = !r.armPassThrough; } },
           { label: 'Guard blocks', value: () => (r.guardBlocks ? 'On' : 'Off'), sub: 'A held sword stops a cut.', change: () => { r.guardBlocks = !r.guardBlocks; } },
           { label: 'Parry window', value: () => `${r.parryWindow} frames`, sub: 'How early a counter-swing can meet a cut.', change: (d) => { r.parryWindow = Math.max(0, Math.min(14, r.parryWindow + d * 2)); } },
@@ -367,6 +378,11 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
           { label: 'Perfect dodge', value: () => (r.perfectDodge ? 'On' : 'Off'), sub: 'Dodge through a cut at the last moment to freeze the attacker.', change: () => { r.perfectDodge = !r.perfectDodge; } },
         ];
       },
+    },
+    {
+      id: 'basics', jp: '心得', title: 'THE BASICS', overlay: true,
+      body: (b) => { const d = document.createElement('div'); d.innerHTML = basicsHtml(ctx.activeRules()); b.appendChild(d); },
+      items: () => [{ label: 'BACK', act: () => screens.pop() }],
     },
     {
       id: 'controls', jp: '操作', title: 'CONTROLS', overlay: true,
