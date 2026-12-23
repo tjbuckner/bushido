@@ -63,7 +63,7 @@ export class Effects {
     this.dustMat = flat(scene, '#8f8576');
     // Fill the pools up front: a killing blow sprays ~70 drops at once, and building those boxes
     // mid-fight made the first kill of a match a long frame.
-    for (const [k, n] of [['blood', 140], ['spark', 48], ['dust', 16]] as const) for (let i = 0; i < n; i++) this.give(MeshBuilder.CreateBox(k, { size: 1 }, scene));
+    for (const [k, n] of [['blood', 170], ['spark', 48], ['dust', 48]] as const) for (let i = 0; i < n; i++) this.give(MeshBuilder.CreateBox(k, { size: 1 }, scene));
     // Warm every effect shader up front: the first blood of a match used to stall a frame ~200 ms.
     // Compiling isn't enough (the GPU driver finishes the job on the first real draw), so each
     // material is drawn once on a speck in front of the camera during the first frames (update()).
@@ -94,6 +94,11 @@ export class Effects {
       const vel = dir.scale(speed).add(new Vector3((Math.random() - 0.5) * spread, 0.8 + Math.random() * 2.2, (Math.random() - 0.5) * spread));
       this.spawnDrop(at, vel, fast ? 0.011 : 0.02, i);
     }
+    // Chunky PS1 blood, after BB2: a share of square, unstretched blobs that hang in the air with the streaks.
+    for (let i = 0; i < Math.round(amount * 0.25); i++) {
+      const vel = dir.scale(1 + Math.random() * 3).add(new Vector3((Math.random() - 0.5) * 1.6, 1 + Math.random() * 2.4, (Math.random() - 0.5) * 1.6));
+      this.spawnDrop(at, vel, 0.028 + Math.random() * 0.03, i, true);
+    }
   }
 
   /**
@@ -104,12 +109,12 @@ export class Effects {
     this.jets.push({ follow, dir, t: 0, dur, rate, acc: 0 });
   }
 
-  private spawnDrop(at: Vector3, vel: Vector3, thick: number, i: number): void {
+  private spawnDrop(at: Vector3, vel: Vector3, thick: number, i: number, chunk = false): void {
     const m = this.take('blood');
     m.material = this.bloodMats[i % this.bloodMats.length]!;
     m.position.copyFrom(at);
-    m.scaling.set(thick, thick, 1);
-    this.live.push({ mesh: m, vel, life: 3, kind: 'blood', landed: false, len: thick * (2 + Math.random() * 2), size: thick });
+    m.scaling.set(thick, thick, chunk ? thick : 1);
+    this.live.push({ mesh: m, vel, life: 3, kind: 'blood', landed: false, len: chunk ? undefined : thick * (2 + Math.random() * 2), size: thick });
   }
 
   /** One slow drop from a wound; it falls straight down and pools. */
@@ -168,6 +173,22 @@ export class Effects {
     const p = at.clone();
     a.position.copyFrom(p);
     this.glints.push({ mesh: a, follow: () => p, t: 0 });
+  }
+
+  private puffMats = new Map<string, StandardMaterial>();
+  /** A small kick of snow / dust / petals at the feet (steps, dodges, landings), in the stage's colour. */
+  puff(at: Vector3, color: string, n = 6, power = 1): void {
+    let mat = this.puffMats.get(color);
+    if (!mat) { mat = flat(this.scene, color); this.puffMats.set(color, mat); }
+    for (let i = 0; i < n; i++) {
+      const m = this.take('dust');
+      m.material = mat;
+      const size = (0.025 + Math.random() * 0.03) * (0.7 + power * 0.3);
+      m.scaling.setAll(size);
+      m.position.set(at.x + (Math.random() - 0.5) * 0.2, 0.03, at.z + (Math.random() - 0.5) * 0.2);
+      const vel = new Vector3((Math.random() - 0.5) * 1.6 * power, (0.4 + Math.random() * 0.7) * power, (Math.random() - 0.5) * 0.8 * power);
+      this.live.push({ mesh: m, vel, life: 0.25 + Math.random() * 0.25, kind: 'spark', landed: false, size });
+    }
   }
 
   /** A puff of dust at the feet (knockdowns): grey sparks that drift up and fade. */

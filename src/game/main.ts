@@ -389,6 +389,7 @@ interface View {
   key: string;                            // pool key (character + costume), see viewPool
   puppet: Puppet; hitboxes: HitboxOverlay;
   ghost: Puppet; ghostFlash: number;      // dodge afterimage
+  puffState: string; puffAir: boolean; puffT: number;   // footstep puffs
   trail: Puppet[]; trailBuf: { x: number; y: number; z: number; ry: number; j: Joints }[]; trailA: number;   // BB2-style afterimage trail on dodges and dashes
   lastFrame: number;                      // attack frame last tick (for telegraph sounds), -1 = not attacking
   prev: Vector3; deathT: number; winT: number; dripT: number;
@@ -464,7 +465,7 @@ function buildViews(m: Match): void {
     const f = m.world.fighters[i]!;
     const kit = takeKit(s, f);
     return {
-      ...kit, key: kitKey(s), ghostFlash: 0, trailBuf: [], trailA: 0, lastFrame: -1,
+      ...kit, key: kitKey(s), ghostFlash: 0, trailBuf: [], trailA: 0, puffState: f.state.t, puffAir: false, puffT: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
       vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, severZone: null, sever: null, heldSide: null, deathKind: 'ragdoll', wound: null, notoBy: -1, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null, face: new FaceDriver(),
     };
@@ -1044,6 +1045,8 @@ function ping(i: number, strength: number): void {
   rings.push({ mesh: ring, t: 0 });
 }
 
+/** Footstep puff colour per stage ground. */
+const PUFF_COLOR: Record<string, string> = { snow: '#eef2f6', dojo: '#9c8466', bamboo: '#7d7050', grass: '#8f9a64', dusk: '#a08a62', cherry: '#f2b8c8', hill: '#f2b8c8' };
 let trailMatCache: StandardMaterial | null = null;
 /** The afterimage trail's colour: BB2's cyan (the mono look keeps only red, so it greys out there). */
 function trailMat(): StandardMaterial {
@@ -2106,6 +2109,17 @@ engine.runRenderLoop(() => {
         for (const gm of v.ghost.root.getChildMeshes()) if (gm.material !== ghostMat() && !gm.metadata?.bladeLine) gm.material = ghostMat();
         v.ghost.setVisibility(Math.max(dodging ? 0.22 : 0, v.ghostFlash * 0.7));
       } else v.ghost.setVisibility(0);
+      // Footstep puffs in the stage's ground (snow, dust, petals): dodges, landings and running steps.
+      if (ts > 0 && m.phase !== 'intro') {
+        const col = PUFF_COLOR[m.stage] ?? '#8f8576';
+        const air = f.pos.y > 0.05;
+        const feet = new Vector3(p.root.position.x, 0, p.root.position.z);
+        if (f.state.t === 'dodge' && v.puffState !== 'dodge') effects.puff(feet, col, 8, 1.2);
+        else if (v.puffAir && !air) effects.puff(feet, col, 10, 1.4);
+        v.puffT -= dt * ts;
+        if (!air && v.runAmt > 0.6 && v.puffT <= 0) { effects.puff(feet, col, 4, 0.8); v.puffT = 0.24; }
+        v.puffState = f.state.t; v.puffAir = air;
+      }
       // Afterimage trail (BB2 leaves cyan copies behind fast moves): copies of where the fighter was
       // 4 and 8 frames ago while dodging, rolling or dashing, fading out once they slow down.
       const fast = f.state.t === 'dodge' || (v.runAmt > 0.6 && f.state.t === 'idle');
