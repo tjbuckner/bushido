@@ -56,7 +56,7 @@ export interface MenuCtx {
   restart(): void;
   quitToTitle(): void;
   rematch(): void;
-  results(): { winner: string; lines: string[] };
+  results(): { winner: string; lines: string[]; rank?: { kanji: string; name: string; why: string } | null };
   online: {
     view(): OnlineView;
     slot(): 0 | 1 | null;
@@ -442,6 +442,11 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       body: (b) => {
         const r = ctx.results();
         b.appendChild(h('div', 'winner', r.winner));
+        if (r.rank) {   // the victory title (rank.ts), a red stamp like BB2's kanji rank
+          const st = h('div', 'rank');
+          st.append(h('div', 'rank-kanji', r.rank.kanji), h('div', 'rank-name', r.rank.name), h('div', 'rank-why', r.rank.why));
+          b.appendChild(st);
+        }
         for (const l of r.lines) b.appendChild(h('div', 'stat', l));
       },
       items: () => [

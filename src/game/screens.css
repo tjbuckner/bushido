@@ -88,6 +88,12 @@ html #menu .screen-title.tucked .logo-jp, html #menu .screen-title.tucked .logo,
 /* Results */
 #menu .winner { font-size: 30px; font-weight: 900; color: #fff3c4; letter-spacing: 0.1em; }
 #menu .stat { color: #cfc6ad; }
+/* Victory title: a red hanko-style stamp with the English name and the reason beside it. */
+#menu .rank { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 16px; align-items: center; margin: 10px 0 14px; }
+#menu .rank-kanji { grid-row: span 2; font: 44px/1 'Yu Mincho', 'MS Mincho', serif; font-weight: 900; color: #fbf7ee; background: #c0161e; padding: 8px 10px; border: 3px double #fbf7ee; transform: rotate(-4deg); animation: stamp 0.35s cubic-bezier(0.2, 1.6, 0.4, 1) both 0.3s; }
+#menu .rank-name { font: 22px 'Dela Gothic One', Anton, sans-serif; letter-spacing: 0.12em; color: #e8383f; align-self: end; }
+#menu .rank-why { color: #cfc6ad; align-self: start; }
+@keyframes stamp { from { transform: rotate(-4deg) scale(2.4); opacity: 0; } to { transform: rotate(-4deg) scale(1); opacity: 1; } }
 
 /* Character select over the 3D showroom: full screen, see-through; name plates in the logo style. */
 #menu .screen-select, #menu .screen-select.overlay { width: 100%; max-width: none; height: 100%; max-height: 100%; overflow: hidden;

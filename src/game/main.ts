@@ -23,6 +23,7 @@ import { FilmGrain } from '../render/film';
 import { LOOK, LOOKS, playerColors, type LookId } from '../render/ps1';
 import { downloadLogs, logNote, logTick, startLog } from './playlog';
 import { keyName, type Btn } from './prompts';
+import { rankOf } from './rank';
 import { Ragdoll } from '../render/ragdoll';
 import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
 import { lockFeet, newFootLock, type FootLock } from '../render/footlock';
@@ -151,6 +152,10 @@ const settings = {
   picks: { p1: 0, p2: 0, alt1: false, alt2: false },   // character select (indices into PLAYABLE)
 };
 let mode: Mode = 'bot';
+/** Dev: &first=N plays first to N; &results=1 lets bot-vs-bot end on the results screen too. */
+const devQ = new URLSearchParams(location.search);
+const devFirst = Number(devQ.get('first') ?? 0);
+const devResults = devQ.get('results') === '1';
 let match: Match | null = null;
 /**
  * Kill replay (offline): the last few seconds are kept as (world before the tick, intents applied).
@@ -687,7 +692,7 @@ function start(m: Mode, keepMenu = false): void {
   const seed = settings.seed ?? (Date.now() % 100000) + 1;
   // Demo: every bout is a fresh random pairing on a random stage (the first honours ?stage=).
   const stageId = m === 'demo' && demoBouts++ > 0 ? nextDemoStage() : m !== 'demo' && settings.structure === 'iai' ? 'dusk' : settings.stage;
-  match = new Match(sides, m === 'botbot' || m === 'demo' || m === 'training' ? 1e9 : settings.structure === 'iai' ? 3 : 5, seed, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure, stageId, m === 'demo' || m === 'training' ? 1 : settings.teamSize, m === 'demo' || m === 'training' || m === 'botbot' ? 0 : settings.queue);
+  match = new Match(sides, devFirst && m !== 'demo' && m !== 'training' ? devFirst : m === 'botbot' || m === 'demo' || m === 'training' ? 1e9 : settings.structure === 'iai' ? 3 : 5, seed, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure, stageId, m === 'demo' || m === 'training' ? 1 : settings.teamSize, m === 'demo' || m === 'training' || m === 'botbot' ? 0 : settings.queue);
   recorder = m === 'bot' || m === 'local' ? new ReplayRecorder(match, seed) : null;
   player = null; savedRounds = 0;
   setStage(stageId);
@@ -2005,7 +2010,7 @@ engine.runRenderLoop(() => {
     }
     if (paused) acc = 0;
     // Match over (offline): the results screen.
-    if (!menuOpen && match === m && (mode === 'bot' || mode === 'local') && m.phase === 'over' && m.phaseTick > 90) screens.push('results');
+    if (!menuOpen && match === m && (mode === 'bot' || mode === 'local' || (mode === 'botbot' && devResults)) && m.phase === 'over' && m.phaseTick > 90) screens.push('results');
     if (renderFrame % 15 === 0) updateStats();
     updateNetBanner();
   } else {
@@ -2469,6 +2474,7 @@ const menuCtx: MenuCtx = {
     const sum = (k: 'perfects' | 'evades' | 'blocks') => m.log.reduce((a, r) => a + r[k], 0);
     return {
       winner: w ? `${w.name} WINS` : 'DRAW',
+      rank: w ? rankOf(m.log, m.matchWinner, m.structure) : null,
       lines: [`${m.sides.map((s) => `${s.name} ${s.wins}`).join(' – ')}`,
         `${m.log.length} ${m.structure === 'tug' ? 'kills' : 'rounds'} · perfect defenses ${sum('perfects')} · perfect dodges ${sum('evades')} · blocks ${sum('blocks')}`],
     };
