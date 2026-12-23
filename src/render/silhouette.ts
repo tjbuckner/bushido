@@ -51,7 +51,7 @@ const KEEP = new Set(['rain-bloom', 'faller-shadow']);
 /** Reflect the sky: puddles, the river. */
 const MIRRORS = new Set(['rain-puddle', 'river', 'beach-sea', 'beach-swash']);
 /** Falling weather reads as light specks against the dark (snow) rather than dark ones. */
-const PALE = new Set(['flake', 'beach-foam']);
+const PALE = new Set(['flake', 'beach-foam', 'petal', 'petal-half']);   // petals: near-black specks read as flies in the sky
 
 export const SIL_PALETTES: Record<string, SilPalette> = {
   // Busted Bayou teal: mint haze, deep green-black near.
