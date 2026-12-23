@@ -4,14 +4,15 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
 import { ROSTER } from '../render/characters';
 import type { CharacterLook } from '../render/puppet';
 import { Puppet, preloadLooks } from '../render/puppet';
 import { createScene } from '../render/setup';
-import { guardPose, solvePose } from '../sim/skeleton';
+import type { Joints } from '../sim/skeleton';
+import { LIMB, guardPose, solvePose } from '../sim/skeleton';
 
 // Texture painter (paint.html): paint a character's atlas directly on the in-game model, or on the
 // flat texture beside it. Save writes art/textures/<model>.png (finish.py then uses it as-is on every
@@ -55,7 +56,7 @@ let ps1Attached = false;
 await preloadLooks(scene, [entry.look]);
 const puppet = new Puppet(scene, entry.look, entry.look.costumes[entry.costume]);
 puppet.root.rotation.y = Math.PI;   // facing the camera
-puppet.setJoints(solvePose(guardPose(entry.look.weapon, 'mid'), entry.look.weapon.offHand));
+puppet.setJoints(solvePose(guardPose(entry.look.weapon, 'mid'), entry.look.weapon.offHand));   // guard (see views below)
 
 // ---- the atlas: a canvas, shown on the model through a DynamicTexture -----------------------
 const img = new Image();
@@ -67,7 +68,7 @@ const tex = new DynamicTexture('paint', { width: W, height: H }, scene, false, T
 tex.hasAlpha = false;
 const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
 // (The status line must never change the layout: the 3D view moving between hover and click put paint
-// in the wrong place. paint.html keeps the toolbar on one line.)
+// in the wrong place. paint.html draws it over the 3D view.)
 ctx.imageSmoothingEnabled = false;
 ctx.drawImage(img, 0, 0);
 tex.update(false);   // the game loads the PNG with invertY = false; match it
@@ -250,24 +251,64 @@ toggle('ps1', (on) => {
 toggle('wireBtn', (on) => { wire.style.display = on ? '' : 'none'; }, true);
 
 function pngData(): string { return ctx.canvas instanceof HTMLCanvasElement ? ctx.canvas.toDataURL('image/png') : ''; }
-async function save(): Promise<void> {
-  status('saving…');
-  try {
-    const r = await fetch(`/__paint/save?model=${encodeURIComponent(entry.model)}`, { method: 'POST', body: pngData() });
-    if (!r.ok) throw new Error(await r.text());
-    dirty = false;
-    status(`saved art/textures/${entry.model}.png + public/models/${entry.model}.png`);
-  } catch (err) {
-    status(`save needs the dev server (npm run dev); use Download instead. ${String(err).slice(0, 80)}`);
-  }
+// Candidates (dev server): Save adds one; picking one loads it; Use in game makes it live.
+const cands = $<HTMLSelectElement>('cands');
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+async function api(path: string, body?: string): Promise<Response> {
+  const r = await fetch(`/__paint/${path}`, { method: body === undefined ? 'GET' : 'POST', body });
+  if (!r.ok) throw new Error(await r.text());
+  return r;
 }
-$('save').onclick = () => void save();
-$('download').onclick = () => { const a = document.createElement('a'); a.href = pngData(); a.download = `${entry.model}.png`; a.click(); };
-$('revert').onclick = async () => {
-  if (dirty && !confirm('Throw away unsaved paint?')) return;
-  const fresh = new Image(); fresh.src = atlasUrl(); await fresh.decode();
-  beginStroke(); ctx.clearRect(0, 0, W, H); ctx.drawImage(fresh, 0, 0); commit(); dirty = false; status('reverted to the saved texture');
+async function refreshCands(select?: string): Promise<void> {
+  try {
+    const { candidates } = (await (await api(`list?model=${entry.model}`)).json()) as { candidates: { name: string; live: boolean }[] };
+    cands.length = 0;
+    cands.add(new Option(candidates.length ? '— candidates —' : '(no candidates yet)', ''));
+    for (const c of candidates) cands.add(new Option(`${c.live ? '● ' : ''}${c.name}`, c.name));
+    cands.value = select ?? '';
+  } catch { cands.length = 0; cands.add(new Option('(dev server only)', '')); }
+}
+async function save(): Promise<void> {
+  const name = prompt('Name this candidate (letters, digits, - and _):', stamp())?.trim();
+  if (!name) return;
+  if (!/^[\w-]{1,60}$/.test(name) || name === 'generated') { status('names: letters, digits, - and _ only (not "generated")'); return; }
+  try {
+    await api(`save?model=${entry.model}&name=${name}`, pngData());
+    dirty = false;
+    status(`saved candidate ${name} (the game is unchanged until Use in game)`);
+    await refreshCands(name);
+  } catch (err) { status(`save needs the dev server (npm run dev); Download works anywhere. ${String(err).slice(0, 60)}`); }
+}
+async function loadInto(url: string): Promise<void> {
+  const im = new Image(); im.src = url; await im.decode();
+  beginStroke(); ctx.clearRect(0, 0, W, H); ctx.drawImage(im, 0, 0); commit();
+}
+cands.onchange = async () => {
+  const name = cands.value;
+  if (!name) return;
+  if (dirty && !confirm('Load this candidate over your unsaved paint? (Undo brings it back.)')) return;
+  await loadInto(`/art/textures/candidates/${entry.model}/${name}.png?t=${Date.now()}`);
+  dirty = false;
+  status(`loaded candidate ${name}`);
 };
+$('save').onclick = () => void save();
+$('use').onclick = async () => {
+  const name = cands.value;
+  if (!name) { status('pick a saved candidate first (Save makes one)'); return; }
+  try { await api(`use?model=${entry.model}&name=${name}`, ''); status(`${name} is now the game's texture (refresh the game to see it)`); await refreshCands(name); }
+  catch (err) { status(String(err).slice(0, 100)); }
+};
+$('default').onclick = async () => {
+  if (!confirm('Go back to the generated texture in the game? Your candidates are kept.')) return;
+  try {
+    await api(`default?model=${entry.model}`, '');
+    await loadInto(atlasUrl()); dirty = false;
+    status('the game uses the generated texture again (npm run models regenerates it too)');
+    await refreshCands();
+  } catch (err) { status(String(err).slice(0, 100)); }
+};
+$('download').onclick = () => { const a = document.createElement('a'); a.href = pngData(); a.download = `${entry.model}-${stamp()}.png`; a.click(); };
+void refreshCands();
 window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
@@ -276,6 +317,129 @@ window.addEventListener('keydown', (e) => {
   else if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); void save(); }
   else if (k === 'i') setPicking(!picking);
   else if (k === '[' || k === ']') { const i = sizeBtns.findIndex((b) => b.classList.contains('on')); sizeBtns[Math.max(0, Math.min(sizeBtns.length - 1, i + (k === ']' ? 1 : -1)))]!.click(); }
+});
+
+// ---- views, A-pose and onion skin ---------------------------------------------------------------
+// Flat views use an orthographic camera, so the reference drawing (an orthographic turnaround) can be
+// laid over the model exactly. The guard pose only lines up at the head; A-pose lines up the body.
+const guard = solvePose(guardPose(entry.look.weapon, 'mid'), entry.look.weapon.offHand);
+function aPose(): Joints {
+  const v = (x: number, y: number, z: number) => ({ x, y, z });
+  const hips = v(0, 0.92, 0), neck = v(0, 0.92 + LIMB.torso, 0), head = v(0, neck.y + 0.17, 0);
+  const arm = (s: number) => {
+    const sh = v(s * LIMB.shoulder, neck.y - 0.07, 0), d = [s * 0.3, -0.95], n = Math.sqrt(d[0]! * d[0]! + d[1]! * d[1]!);
+    const el = v(sh.x + d[0]! / n * LIMB.upperArm, sh.y + d[1]! / n * LIMB.upperArm, 0);
+    return [sh, el, v(el.x + d[0]! / n * LIMB.foreArm, el.y + d[1]! / n * LIMB.foreArm, 0)] as const;
+  };
+  const leg = (s: number) => {
+    const hp = v(s * LIMB.hip, hips.y - 0.04, 0);
+    return [hp, v(hp.x + s * 0.013, hp.y - LIMB.thigh, 0), v(hp.x + s * 0.026, hp.y - LIMB.thigh - LIMB.shin, 0)] as const;
+  };
+  const [shoulderR, elbowR, handR] = arm(1), [shoulderL, elbowL, handL] = arm(-1);
+  const [hipR, kneeR, footR] = leg(1), [hipL, kneeL, footL] = leg(-1);
+  return { hips, neck, head, shoulderL, elbowL, handL, shoulderR, elbowR, handR, hipL, kneeL, footL, hipR, kneeR, footR,
+    dir: v(0.3, -0.95, 0.1), grip: handR, chest: v(0, 0, 1), pelvisFwd: v(0, 0, 1) };
+}
+let posed: 'guard' | 'apose' = 'guard';
+toggle('apose', (on) => { posed = on ? 'apose' : 'guard'; puppet.setJoints(on ? aPose() : guard); });
+
+type View = 'front' | 'side' | 'back' | 'free';
+let view: View = 'free';
+// Camera angles: the model faces the camera at alpha -PI/2; the side view shows his left side, as the
+// turnaround does (worked out by laying the side drawing over the model).
+const ALPHA: Record<Exclude<View, 'free'>, number> = { front: -Math.PI / 2, side: 0, back: Math.PI / 2 };
+const viewBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-view]')];
+function setView(v: View): void {
+  view = v;
+  viewBtns.forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+  if (v === 'free') { camera.mode = ArcRotateCamera.PERSPECTIVE_CAMERA; return; }
+  camera.mode = ArcRotateCamera.ORTHOGRAPHIC_CAMERA;
+  camera.alpha = ALPHA[v]; camera.beta = Math.PI / 2;
+  void loadOnion();
+}
+for (const b of viewBtns) b.onclick = () => setView(b.dataset.view as View);
+
+const onionImg = $<HTMLImageElement>('onionImg');
+let onionOn = false, onionFlip = false;
+const nudge = { x: 0, y: 0, k: 1 };
+/** The reference figure's crown, chin and feet rows and its head's centre column, found by scanning for non-white pixels. */
+let refFit: { crown: number; chin: number; feet: number; cx: number; w: number; h: number } | null = null;
+let onionSrc = '';
+async function loadOnion(): Promise<void> {
+  if (view === 'free') return;
+  const names = [...$<HTMLSelectElement>('refs').options].map((o) => o.value);
+  const name = names.find((n) => new RegExp(`^ps1-.*-${view}\\.png$`).test(n));
+  const src = name ? `/reference/${entry.look.id}/${name}` : refImg.src;
+  if (!src || src === onionSrc) return;
+  onionSrc = src;
+  const im = new Image(); im.src = src; await im.decode();
+  const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+  const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(im, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data;
+  const ink = (x: number, y: number) => { const i = (y * c.width + x) * 4; return d[i]! + d[i + 1]! + d[i + 2]! < 690; };
+  let crown = -1, feet = -1;
+  for (let y = 0; y < c.height && crown < 0; y++) for (let x = 0; x < c.width; x++) if (ink(x, y)) { crown = y; break; }
+  for (let y = c.height - 1; y >= 0 && feet < 0; y--) for (let x = 0; x < c.width; x++) if (ink(x, y)) { feet = y; break; }
+  const chin = crown + (feet - crown) * 0.135;   // PS1 heroic proportions: about 7.4 heads tall
+  let sx = 0, n = 0;
+  for (let y = Math.round(crown + (chin - crown) * 0.4); y < chin; y++) for (let x = 0; x < c.width; x++) if (ink(x, y)) { sx += x; n++; }
+  refFit = { crown, chin, feet, cx: n ? sx / n : c.width / 2, w: c.width, h: c.height };
+  onionImg.src = src;
+}
+const headMesh = meshes.find((m) => partOf(m) === 'head');
+function worldToScreen(p: Vector3): Vector3 {
+  const vp = camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight());
+  const r = Vector3.Project(p, Matrix.IdentityReadOnly, scene.getTransformMatrix(), vp);
+  const k = canvas.clientWidth / engine.getRenderWidth();
+  return new Vector3(r.x * k, r.y * k, r.z);
+}
+function placeOnion(): void {
+  const on = onionOn && view !== 'free' && !!refFit && !!headMesh;
+  onionImg.style.display = on ? 'block' : 'none';
+  if (!on || !refFit || !headMesh) return;
+  // Fit: A-pose matches crown and feet; the guard pose (knees bent) matches the head only.
+  const hb = headMesh.getBoundingInfo().boundingBox;
+  let top: Vector3, bottom: Vector3, refTop: number, refBottom: number;
+  if (posed === 'apose') {
+    let lo = Infinity;
+    for (const m of meshes) if (m.isVisible) lo = Math.min(lo, m.getBoundingInfo().boundingBox.minimumWorld.y);
+    top = worldToScreen(new Vector3(hb.centerWorld.x, hb.maximumWorld.y, hb.centerWorld.z));
+    bottom = worldToScreen(new Vector3(hb.centerWorld.x, lo, hb.centerWorld.z));
+    refTop = refFit.crown; refBottom = refFit.feet;
+  } else {
+    top = worldToScreen(new Vector3(hb.centerWorld.x, hb.maximumWorld.y, hb.centerWorld.z));
+    bottom = worldToScreen(new Vector3(hb.centerWorld.x, hb.minimumWorld.y, hb.centerWorld.z));
+    refTop = refFit.crown; refBottom = refFit.chin;
+  }
+  const k = (bottom.y - top.y) / (refBottom - refTop) * nudge.k;
+  const cx = view === 'side' ? (onionFlip ? refFit.w - refFit.cx : refFit.cx) : (onionFlip ? refFit.w - refFit.cx : refFit.cx);
+  const x = top.x - cx * k + nudge.x, y = top.y - refTop * k + nudge.y;
+  onionImg.style.width = `${refFit.w}px`; onionImg.style.height = `${refFit.h}px`;
+  onionImg.style.opacity = $<HTMLInputElement>('onionAlpha').value;
+  onionImg.style.transform = onionFlip ? `translate(${x + refFit.w * k}px, ${y}px) scale(${-k}, ${k})` : `translate(${x}px, ${y}px) scale(${k})`;
+}
+toggle('onion', (on) => { onionOn = on; if (on && view === 'free') setView('front'); void loadOnion(); });
+toggle('onionFlip', (on) => { onionFlip = on; });
+scene.onBeforeRenderObservable.add(() => {
+  if (camera.mode === ArcRotateCamera.ORTHOGRAPHIC_CAMERA) {
+    const half = camera.radius * 0.42, a = engine.getRenderWidth() / engine.getRenderHeight();
+    camera.orthoTop = half; camera.orthoBottom = -half; camera.orthoLeft = -half * a; camera.orthoRight = half * a;
+  }
+});
+scene.onAfterRenderObservable.add(placeOnion);
+window.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return;
+  const k = e.key;
+  if (k === 'o' || k === 'O') { $('onion').click(); return; }
+  if (k === 'f' || k === 'F') { setView('front'); return; }
+  if (!onionOn) return;
+  const step = e.shiftKey ? 10 : 1;
+  if (k === 'ArrowLeft') nudge.x -= step; else if (k === 'ArrowRight') nudge.x += step;
+  else if (k === 'ArrowUp') nudge.y -= step; else if (k === 'ArrowDown') nudge.y += step;
+  else if (k === '+' || k === '=') nudge.k *= 1.01; else if (k === '-') nudge.k /= 1.01;
+  else if (k === '0') { nudge.x = nudge.y = 0; nudge.k = 1; }
+  else return;
+  e.preventDefault();
 });
 
 // ---- palette: the texture's own colours, most used first --------------------------------------
@@ -306,7 +470,7 @@ try {
     const names = (await r.json()) as string[];
     const box = $<HTMLSelectElement>('refs');
     for (const n of names) box.add(new Option(n, n));
-    box.onchange = () => { refImg.src = `/reference/${entry.look.id}/${box.value}`; };
+    box.onchange = () => { refImg.src = `/reference/${entry.look.id}/${box.value}`; };   // the onion takes ps1-*-<view>.png
     box.value = names.find((n) => /^ps1-.*-front/.test(n)) ?? names[0] ?? '';
     if (box.value) box.onchange(new Event('change'));
   }

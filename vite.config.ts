@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
@@ -25,8 +25,7 @@ function playLog(): Plugin {
   };
 }
 /**
- * Dev server only, for paint.html: save a painted atlas (to art/textures/<model>.png, the hand-painted
- * override finish.py keeps, and public/models/<model>.png, which the game loads) and list the
+ * Dev server only, for paint.html: painted atlas candidates (save / list / use / back to default) and the
  * reference images in reference/<id>/ (gitignored; served by the dev server, never built).
  */
 function paintTool(): Plugin {
@@ -34,20 +33,63 @@ function paintTool(): Plugin {
   return {
     name: 'paint-tool',
     configureServer(server) {
+      // Candidates: every Save is a new PNG in art/textures/candidates/<model>/; "use" makes one live
+      // (art/textures/<model>.png, which finish.py keeps, + public/models/<model>.png, which the game
+      // loads); "default" goes back to the generated texture (kept as candidates/<model>/generated.png
+      // the first time anything goes live).
+      const paths = (model: string) => {
+        const cand = resolve(root, 'art/textures/candidates', model);
+        return { cand, live: resolve(root, 'art/textures', model + '.png'), game: resolve(root, 'public/models', model + '.png'), generated: resolve(cand, 'generated.png') };
+      };
+      const args = (req: { url?: string }) => {
+        const u = new URL(req.url ?? '', 'http://x').searchParams;
+        const model = u.get('model') ?? '', name = u.get('name') ?? '';
+        return { model: /^[a-z]+-\d+$/.test(model) ? model : '', name: /^[\w-]{1,60}$/.test(name) ? name : '' };
+      };
+      const fail = (res: { statusCode: number; end: (s?: string) => void }, why: string) => { res.statusCode = 400; res.end(why); };
       server.middlewares.use('/__paint/save', (req, res) => {
-        const model = new URL(req.url ?? '', 'http://x').searchParams.get('model') ?? '';
-        if (req.method !== 'POST' || !/^[a-z]+-\d+$/.test(model)) { res.statusCode = 400; res.end('bad model'); return; }
+        const { model, name } = args(req);
+        if (req.method !== 'POST' || !model || !name || name === 'generated') { fail(res, 'bad model or name'); return; }
         let body = '';
         req.on('data', (c: Buffer) => { body += c; if (body.length > 2e7) req.destroy(); });
         req.on('end', () => {
           const m = /^data:image\/png;base64,(.+)$/.exec(body);
-          if (!m) { res.statusCode = 400; res.end('not a png'); return; }
-          const png = Buffer.from(m[1]!, 'base64');
-          mkdirSync(resolve(root, 'art/textures'), { recursive: true });
-          writeFileSync(resolve(root, 'art/textures', model + '.png'), png);
-          writeFileSync(resolve(root, 'public/models', model + '.png'), png);
+          if (!m) { fail(res, 'not a png'); return; }
+          const P = paths(model);
+          mkdirSync(P.cand, { recursive: true });
+          writeFileSync(resolve(P.cand, name + '.png'), Buffer.from(m[1]!, 'base64'));
           res.statusCode = 204; res.end();
         });
+      });
+      server.middlewares.use('/__paint/list', (req, res) => {
+        const { model } = args(req);
+        if (!model) { fail(res, 'bad model'); return; }
+        const P = paths(model);
+        const live = existsSync(P.live) ? readFileSync(P.live) : null;
+        const list = existsSync(P.cand) ? readdirSync(P.cand).filter((n) => n.endsWith('.png')).map((n) => ({
+          name: n.slice(0, -4), live: !!live && readFileSync(resolve(P.cand, n)).equals(live), time: statSync(resolve(P.cand, n)).mtimeMs,
+        })).sort((a, b) => b.time - a.time) : [];
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ candidates: list, override: !!live }));
+      });
+      server.middlewares.use('/__paint/use', (req, res) => {
+        const { model, name } = args(req);
+        const P = paths(model);
+        const src = model && name ? resolve(P.cand, name + '.png') : '';
+        if (req.method !== 'POST' || !src || !existsSync(src)) { fail(res, 'no such candidate'); return; }
+        mkdirSync(P.cand, { recursive: true });
+        if (!existsSync(P.live) && !existsSync(P.generated) && existsSync(P.game)) copyFileSync(P.game, P.generated);
+        copyFileSync(src, P.live);
+        copyFileSync(src, P.game);
+        res.statusCode = 204; res.end();
+      });
+      server.middlewares.use('/__paint/default', (req, res) => {
+        const { model } = args(req);
+        const P = paths(model);
+        if (req.method !== 'POST' || !model) { fail(res, 'bad model'); return; }
+        if (existsSync(P.live)) rmSync(P.live);
+        if (existsSync(P.generated)) copyFileSync(P.generated, P.game);
+        res.statusCode = 204; res.end();
       });
       server.middlewares.use('/__paint/refs', (req, res) => {
         const id = new URL(req.url ?? '', 'http://x').searchParams.get('id') ?? '';
