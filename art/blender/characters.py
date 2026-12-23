@@ -299,8 +299,10 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
                     sides=10, color_fn=pleat, uv_rect=uv_rect)
         else:   # straight hakama (no gaiters): the thigh ends exactly as wide and deep as the shin starts, no step at the knee
             th_end = (0.155, 0.15)
-            th.loft([ring(-0.03, 0.125, 0.125, tc), ring(0.14, 0.14, 0.142, tc), ring(0.30, 0.15, 0.148, tc), ring(0.46, 0.155, 0.15, tc)],
-                    sides=10, color_fn=pleat, uv_rect=uv_rect)
+            # The end (and its cap) shaded as a fold: with the knee bent the cap tilts toward the camera and,
+            # lit flat with no pleat shading, read as a pale band across the knee.
+            th.loft([ring(-0.03, 0.125, 0.125, tc), ring(0.14, 0.14, 0.142, tc), ring(0.30, 0.15, 0.148, tc), ring(0.40, 0.153, 0.15, tc),
+                     ring(0.46, 0.155, 0.15, shade(tc, 0.62))], sides=10, color_fn=pleat, uv_rect=uv_rect)
         sh = Part('shin' + name_suffix)
     if bare:
         pass
@@ -321,7 +323,9 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
         sh.loft(secs, sides=8, uv_rect=wrap_uv, uv_by_t=bool(wrap_uv))
     else:
         sc = (1.0, 1.0, 1.0) if shin_uv else cloth            # with an island, the texture carries the colour (pleats stay vertex shade)
-        sh.loft([ring(-0.02, 0.155, 0.15, sc), ring(0.22, 0.17, 0.15, sc, cz=-0.01), ring(0.37, 0.185, 0.145, sc, cz=-0.03),
+        # The top starts inside the thigh, a little narrower and shaded: its rim (and cap) caught the sky light
+        # as a pale arc across a bent knee when it sat flush with the thigh's end.
+        sh.loft([ring(-0.06, 0.138, 0.133, shade(sc, 0.6)), ring(0.03, 0.156, 0.15, sc), ring(0.22, 0.17, 0.15, sc, cz=-0.01), ring(0.37, 0.185, 0.145, sc, cz=-0.03),
              ring(0.40, 0.185, 0.145, shade(sc, 0.6) if shin_uv else hem, cz=-0.03)], sides=10, color_fn=pleat, cap_end=False, uv_rect=shin_uv)
         sh.loft([ring(0.395, 0.18, 0.14, shade(cloth, 0.55), cz=-0.03), ring(0.396, 0.04, 0.04, shade(cloth, 0.55))], sides=10, cap_start=False)   # inner hem
     ft = Part('foot' + name_suffix)
@@ -344,7 +348,7 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
     k = th_end
     kc = shade(cloth, 0.62 if not bare else 0.92)
     if not bare and not wraps:   # straight hakama: the cap stays inside the wide shin tube, in the cloth's colour
-        k, kc = (0.14, 0.13), cloth   # the painted hakama reads darker than its base colour
+        k, kc = (0.14, 0.13), shade(cloth, 0.78)   # the painted hakama reads darker than its base colour
     sh.loft([ring(-0.10, k[0] * 0.3, k[1] * 0.3, kc, cz=0.004), ring(-0.06, k[0] * 0.84, k[1] * 0.84, kc, cz=0.005),
              ring(0.0, k[0] * 0.95, k[1] * 0.95, kc, cz=0.006), ring(0.06, k[0] * 0.84, k[1] * 0.84, kc, cz=0.005),
              ring(0.10, k[0] * 0.3, k[1] * 0.3, kc, cz=0.004)], sides=10 if not bare else 8)
