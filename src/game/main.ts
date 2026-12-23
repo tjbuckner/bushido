@@ -2245,15 +2245,34 @@ const perfLog = import.meta.env.DEV && !navigator.webdriver;
 const perfSession = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const pl = { t: 0, n: 0, worst: 0, slow: 0, u: 0, r: 0, uMax: 0, rMax: 0, since: performance.now() };
 /** Once per session: what the browser is running on (a slow machine vs a starved browser look the same in fps). */
+function softwareGLCheck(): boolean {
+  try { return !document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true }); } catch { return false; }
+}
 const perfEnv = (() => {
   try {
     const gl = engine._gl as WebGL2RenderingContext;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     return { gpu: ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '?', ua: navigator.userAgent.slice(0, 160),
-      brave: 'brave' in navigator, cores: navigator.hardwareConcurrency };
+      brave: 'brave' in navigator, cores: navigator.hardwareConcurrency, software: softwareGLCheck() };
   } catch { return null; }
 })();
 let perfFirst = true;
+
+/**
+ * Software rendering: the browser has graphics acceleration switched off (or no usable GPU), so WebGL runs
+ * on the CPU and the game crawls at ~30 fps or less. A context that refuses a "major performance caveat"
+ * fails exactly then. Tell the player once, at load, how to fix it.
+ */
+const softwareGL = softwareGLCheck();
+if (softwareGL) {
+  const n = document.createElement('div');
+  n.className = 'gpu-warn';
+  n.textContent = 'Graphics acceleration is off in this browser, so the game will run slowly. Turn on "Use graphics acceleration" in the browser settings (System), then restart the browser.';
+  n.style.cssText = 'position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:9999;max-width:min(90vw,640px);padding:8px 14px;background:#000c;color:#fff;border:1px solid #c22;font:13px/1.35 sans-serif;text-align:center;cursor:pointer';
+  n.onclick = () => n.remove();
+  document.body.appendChild(n);
+  setTimeout(() => n.remove(), 20000);
+}
 function perfSample(ms: number, u: number, r: number): void {
   pl.t += ms; pl.n++; pl.worst = Math.max(pl.worst, ms); if (ms > 34) pl.slow++;
   pl.u += u; pl.r += r; pl.uMax = Math.max(pl.uMax, u); pl.rMax = Math.max(pl.rMax, r);
@@ -2281,7 +2300,7 @@ engine.runRenderLoop(() => {
     const ms = engine.getDeltaTime(); fpsT += ms; fpsN++; fpsWorst = Math.max(fpsWorst, ms);
     if (fpsT > 500) {
       const n = fpsN;
-      fpsEl.textContent = `${Math.round(n * 1000 / fpsT)} fps · worst ${fpsWorst.toFixed(0)} ms · logic ${(perf.upd / n).toFixed(1)}/${perf.updMax.toFixed(1)} · render ${(perf.rnd / n).toFixed(1)}/${perf.rndMax.toFixed(1)} ms · steps 0:${perf.steps[0]} 1:${perf.steps[1]} 2+:${perf.steps[2]! + perf.steps[3]!} · ${scene.getActiveMeshes().length} meshes · ${engine.getRenderWidth()}x${engine.getRenderHeight()}${document.hasFocus() ? '' : ' · NOT FOCUSED: the browser throttles inactive windows, click the game'}`;
+      fpsEl.textContent = `${Math.round(n * 1000 / fpsT)} fps · worst ${fpsWorst.toFixed(0)} ms · logic ${(perf.upd / n).toFixed(1)}/${perf.updMax.toFixed(1)} · render ${(perf.rnd / n).toFixed(1)}/${perf.rndMax.toFixed(1)} ms · steps 0:${perf.steps[0]} 1:${perf.steps[1]} 2+:${perf.steps[2]! + perf.steps[3]!} · ${scene.getActiveMeshes().length} meshes · ${engine.getRenderWidth()}x${engine.getRenderHeight()}${softwareGL ? ' · SOFTWARE RENDERING: graphics acceleration is off' : ''}${document.hasFocus() ? '' : ' · NOT FOCUSED: the browser throttles inactive windows, click the game'}`;
       fpsT = 0; fpsN = 0; fpsWorst = 0; perf.upd = perf.updMax = perf.rnd = perf.rndMax = 0; perf.steps = [0, 0, 0, 0];
     }
   }
