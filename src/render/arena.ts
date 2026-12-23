@@ -27,7 +27,7 @@ export function buildDojo(scene: Scene, halfWidth: number): void {
   }
   for (const y of [0.9, 1.8, 2.7]) {
     const rail = MeshBuilder.CreateBox('rail', { width: W, height: 0.05, depth: 0.06 }, scene);
-    rail.position.set(0, y, 2.52);
+    rail.position.set(0, y, 2.53);   // a cm behind the posts' fronts: coplanar crossings z-fought
     rail.material = flat(scene, '#4a3222');
   }
   for (let x = -W / 2 + 1.5; x < W / 2; x += 4.5) {                   // heavy pillars

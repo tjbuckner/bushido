@@ -50,7 +50,8 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - `?replay=last` plays back the latest bot/local match (`src/game/replay.ts`: setup + packed human inputs; bots re-think from the seed). `tests/replay.ts` checks replays match every tick
 - `?mode=howto` the How to Play video (`src/game/howto.ts`: chapters = scripted replays; `findTiming` searches the sim for the press frame that makes each big moment happen, and tests/replay.ts checks they still do)
 - `?mode=training- `?mode=training` training room (`src/game/training.ts`): slot 1 is a scripted dummylesson=K` guided lessons (`src/game/lessons.ts`, tests/lessons.ts checks each is completable); `?mode=training` training room (`src/game/training.ts`): slot 1 is a scripted dummy (keys 1/2/3 = behaviour/stance/cut); the readout shows the last exchange and frame advantage. `tests/training.ts` checks each behaviour
-- `&fps=1` frame-rate overlay (fps, logic/render ms, sim steps per frame, meshes; long frames in `__perf.hitches`)
+- `&fps=1` frame-rate overlay (fps, logic/render ms, sim steps per frame, meshes; long frames in `__perf.hitches`). On the dev server every
+  page load also logs a sample every 5 s to `logs/perf/<session>.jsonl` (fps, worst frame, object counts, heap, screen/stage)
 - `&affine=0..1` PS1 affine texture warp strength (`PS1.affine`, default 0.7; also on characters.html)
 - `&tune=1` live feel panel (`src/game/tune.ts`, offline only): edits rules and the feel objects in rules.ts / katana.ts in place; Copy changes gives JSON to paste back
 - Headless screenshots: Chrome `--headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --screenshot=...` against `vite preview`

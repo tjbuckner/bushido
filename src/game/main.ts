@@ -2242,6 +2242,31 @@ const newStuff: string[] = [];
 (window as unknown as { __stage: () => typeof stage }).__stage = () => stage;   // test scripts (logs/puddles.ts)
 if (fpsEl) { scene.onNewMaterialAddedObservable.add((mt) => newStuff.push(`f${renderFrame} mat ${mt.name}`)); scene.onNewMeshAddedObservable.add((me) => { newStuff.push(`f${renderFrame} mesh ${me.name}`); }); }
 let frameT0 = 0, frameSteps = 0;
+/**
+ * Dev server only: a frame-rate sample every 5 s to logs/perf/<session>.jsonl (vite.config.ts /__perflog),
+ * on every screen, so slowdowns over a long session can be read afterwards: fps, worst frame, logic and
+ * render ms, scene object counts, JS heap, and what was on screen.
+ */
+const perfLog = import.meta.env.DEV && !navigator.webdriver;
+const perfSession = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+const pl = { t: 0, n: 0, worst: 0, slow: 0, u: 0, r: 0, uMax: 0, rMax: 0, since: performance.now() };
+function perfSample(ms: number, u: number, r: number): void {
+  pl.t += ms; pl.n++; pl.worst = Math.max(pl.worst, ms); if (ms > 34) pl.slow++;
+  pl.u += u; pl.r += r; pl.uMax = Math.max(pl.uMax, u); pl.rMax = Math.max(pl.rMax, r);
+  if (performance.now() - pl.since < 5000) return;
+  const mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+  const sample = {
+    session: perfSession, at: new Date().toISOString().slice(11, 19), up: Math.round(performance.now() / 1000),
+    fps: Math.round(pl.n * 1000 / Math.max(1, pl.t)), worst: Math.round(pl.worst), slowFrames: pl.slow,
+    logic: +(pl.u / pl.n).toFixed(1), logicMax: +pl.uMax.toFixed(1), render: +(pl.r / pl.n).toFixed(1), renderMax: +pl.rMax.toFixed(1),
+    mode, stage: stage.id, phase: match?.phase ?? null, menu: menuOpen ? (document.querySelector('#menu .screen')?.className.match(/screen-(\S+)/)?.[1] ?? '?') : null,
+    hidden: document.hidden, meshes: scene.meshes.length, active: scene.getActiveMeshes().length, mats: scene.materials.length,
+    tex: scene.textures.length, geo: scene.geometries.length, nodes: scene.transformNodes.length,
+    heapMB: mem ? Math.round(mem.usedJSHeapSize / 1e6) : null, res: `${engine.getRenderWidth()}x${engine.getRenderHeight()}`,
+  };
+  void fetch('/__perflog', { method: 'POST', body: JSON.stringify(sample) }).catch(() => { /* not the dev server */ });
+  Object.assign(pl, { t: 0, n: 0, worst: 0, slow: 0, u: 0, r: 0, uMax: 0, rMax: 0, since: performance.now() });
+}
 const knownFx = new Set<string>();
 const seenActive = new Set<number>();
 engine.runRenderLoop(() => {
@@ -2752,6 +2777,7 @@ engine.runRenderLoop(() => {
   if (warmFrames > 0) { warmFrames--; warmEffects(false); }
   wipe.capture();
   wipe.update(dt);
+  if (perfLog) perfSample(engine.getDeltaTime(), tRender - frameT0, performance.now() - tRender);
   if (fpsEl) {
     const tEnd = performance.now(), u = tRender - frameT0, r = tEnd - tRender;
     perf.upd += u; perf.updMax = Math.max(perf.updMax, u); perf.rnd += r; perf.rndMax = Math.max(perf.rndMax, r);
@@ -2759,6 +2785,8 @@ engine.runRenderLoop(() => {
     for (const am of scene.getActiveMeshes().data.slice(0, scene.getActiveMeshes().length)) if (!seenActive.has(am.uniqueId)) { seenActive.add(am.uniqueId); if (renderFrame > 30) newStuff.push(`f${renderFrame} active ${am.name} ${am.material?.name ?? ''}`); }
     const fx = Object.keys((engine as unknown as { _compiledEffects: Record<string, unknown> })._compiledEffects ?? {});
     if (fx.length !== knownFx.size) { for (const k of fx) if (!knownFx.has(k)) { knownFx.add(k); if (renderFrame > 3) newStuff.push(`f${renderFrame} effect ${k.slice(0, 160)}`); } }
+    if (perf.hitches.length > 300) perf.hitches.splice(0, 100);   // a long session must not grow without bound
+    if (newStuff.length > 500) newStuff.splice(0, 200);
     if (u + r > 12) perf.hitches.push(`f${renderFrame} logic ${u.toFixed(1)} render ${r.toFixed(1)} steps ${frameSteps} ${match?.phase ?? "-"} ${match?.world.events.map((e) => e.type).join(",") ?? ""} meshes ${scene.meshes.length} mats ${scene.materials.length}`);
     if (perf.hitches.length > 200) perf.hitches.shift();
   }

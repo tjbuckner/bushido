@@ -835,11 +835,21 @@ function dojoProps(scene: Scene, half: number): void {
   // Name boards (nafudakake): a row of members' wooden tags under a little roof.
   const nx = 3.2;
   prop(scene, 2.0, 0.08, 0.14, nx, 2.95, 2.42, wood, 'nafuda-roof');
+  // The board and its 12 tags are one painted plane: stacked slivers a few mm apart shimmered under
+  // the PS1 vertex snap (each layer's edges jump separately), so the tags and ink live in the texture.
   prop(scene, 1.9, 0.5, 0.03, nx, 2.6, 2.45, '#5a4230', 'nafuda-board');
+  const ntex = new DynamicTexture('nafuda-tex', { width: 64, height: 16 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
+  const ng = ntex.getContext() as unknown as CanvasRenderingContext2D;
+  ng.fillStyle = '#5a4230'; ng.fillRect(0, 0, 64, 16);
   for (let i = 0; i < 12; i++) {
-    prop(scene, 0.1, 0.4, 0.015, nx - 0.85 + i * 0.155, 2.6, 2.425, i % 4 === 0 ? '#c8b89a' : '#d8ccb0', 'nafuda');
-    prop(scene, 0.03, 0.22, 0.01, nx - 0.85 + i * 0.155, 2.62, 2.415, '#2a2020', 'nafuda-ink');
+    const x = 2 + i * 5;
+    ng.fillStyle = i % 4 === 0 ? '#c8b89a' : '#d8ccb0'; ng.fillRect(x, 1, 4, 14);
+    ng.fillStyle = '#2a2020'; ng.fillRect(x + 1, 3 + (i % 3), 2, 7 - (i % 2) * 2);
   }
+  ntex.update(true);
+  const nm = new StandardMaterial('nafuda', scene); nm.diffuseTexture = ntex; nm.specularColor = Color3.Black();
+  const tags = MeshBuilder.CreatePlane('nafuda', { width: 1.86, height: 0.46 }, scene);
+  tags.position.set(nx, 2.6, 2.43); tags.material = nm;
   // Kamidana shrine shelf on the beam, with a sakaki branch each side.
   prop(scene, 1.3, 0.06, 0.4, 0.5, 3.18, 2.2, wood, 'kamidana');
   prop(scene, 0.5, 0.32, 0.28, 0.5, 3.37, 2.2, '#c9b48a', 'kamidana-shrine');

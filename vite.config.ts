@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
@@ -7,6 +7,21 @@ function playLog(): Plugin {
   return {
     name: 'play-log',
     configureServer(server) {
+      // Frame-rate samples (every 5 s from the game page): one JSON line each, logs/perf/<session>.jsonl.
+      server.middlewares.use('/__perflog', (req, res) => {
+        let body = '';
+        req.on('data', (c: Buffer) => { body += c; if (body.length > 1e5) req.destroy(); });
+        req.on('end', () => {
+          try {
+            const s = JSON.parse(body) as { session: string };
+            const dir = resolve(import.meta.dirname, 'logs/perf');
+            mkdirSync(dir, { recursive: true });
+            appendFileSync(resolve(dir, `${String(s.session).replace(/[^\w-]/g, '')}.jsonl`), JSON.stringify(s) + '\n');
+            res.statusCode = 204;
+          } catch { res.statusCode = 400; }
+          res.end();
+        });
+      });
       server.middlewares.use('/__playlog', (req, res) => {
         let body = '';
         req.on('data', (c: Buffer) => { body += c; if (body.length > 5e6) req.destroy(); });
