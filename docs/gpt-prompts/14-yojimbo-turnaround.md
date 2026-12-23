@@ -17,23 +17,25 @@ Musashi" from across the room, so lean on the silhouette:
 Gameplay identity: fights dirty, fastest draw from the scabbard. Katana plus a short wakizashi, both
 with dark diamond-wrapped hilts and round guards.
 
-Attach (local only, never post publicly) from `reference/yojimbo/`:
-`ss-10-full-front-walk-two-swords-hakama-ties`, `ss-29-full-back-walk-town-a`,
-`ss-17-full-side-leaning-post-sword`, `body-front-walk-dust-arms-in-kimono` and
-`ss-02-crest-chest-closeup-face-three-quarter`, plus one current in-game screenshot of Musashi so the
-style matches. (`ss-21`..`ss-25` show the hakama hem and straw sandals if it gets the feet wrong.)
+Attach exactly two images (local only, never post publicly), both in `reference/yojimbo/`:
+1. `upload-1-yojimbo-reference-board.png`: eight labelled film stills on one sheet (front, arms-in-kimono,
+   side, back, crest, face, sword hilts, hakama hem and sandals).
+2. `upload-2-musashi-style-target.png`: Musashi's PS1 turnaround (front / side / back), for the art style and scale.
+
+Step 2 happens in the same chat, so it needs no new uploads.
 
 Step 1, concept:
 ```
 Original character concept for a 1v1 samurai duel game, late-1990s PlayStation low-poly style
-(like Bushido Blade): a scruffy, sardonic wandering ronin in his thirties. Worn, baggy dark charcoal-grey
-kimono with small white family crests (kamon) on the chest, sleeves and back, a pale
+(like Bushido Blade), inspired by the costume in image 1: a scruffy, sardonic wandering ronin in his thirties. Worn, baggy dark charcoal-grey
+kimono with five small white family crests (kamon: a ring around a five-lobed flower) on the chest, sleeves and back, a pale
 under-kimono collar showing, a thin dark obi with a katana and a short wakizashi tucked in, loose faded
 pale-grey hakama to the ankles with the front ties hanging, straw sandals.
 Unshaven: stubble, a grown-out shaved crown and a loose, messy topknot. Arms folded inside the
-kimono, one hand out at the collar scratching his chin, shoulders hunched. Same art style and scale
-as the attached character, but a clearly different silhouette (dark kimono over pale hakama, no vest, no headband). Full body,
-plain background. Give 3 variations of the kimono colour and crest.
+kimono, one hand out at the collar scratching his chin, shoulders hunched. Image 1 is black and white:
+use the colours described here. Exactly the same art style, rendering and scale as the character in
+image 2, but a clearly different silhouette (dark kimono over pale hakama, no vest, no headband). Full body,
+plain background. Give 3 variations of the kimono colour (all dark).
 ```
 
 Step 2, once you like one (same rules as 07):
@@ -42,7 +44,7 @@ Make a clean character turnaround of this design for texturing: front / side (fa
 A-pose (arms out of the kimono, slightly away from the body), same scale and framing in each, each on
 plain white at 1024x2048, FLAT LIGHTING (no shading, shadows or highlights), crisp colour areas,
 crests as clean white shapes. Low-poly PlayStation-era proportions: slightly big head, hands and feet,
-about 8 heads tall, matching the attached character's height.
+about 8 heads tall, matching the height of the character in image 2.
 ```
 
 Then: `art/blender/split_turnaround.py -- <sheet.png> reference/yojimbo ps1-ronin` and follow
