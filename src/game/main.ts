@@ -26,6 +26,7 @@ import { keyName, type Btn } from './prompts';
 import { rankOf } from './rank';
 import { GAUNTLET, stageCard } from './gauntlet';
 import { LessonRun, lessonsFor } from './lessons';
+import { TEACH, Teacher, taught, type TeachKey } from './teach';
 import { Ragdoll } from '../render/ragdoll';
 import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
 import { lockFeet, newFootLock, type FootLock } from '../render/footlock';
@@ -1446,6 +1447,11 @@ function afterTick(m: Match): void {
   // What each fighter was doing on the tick before (for COUNTER / PUNISH: what the victim was caught in).
   const before = lastStates.get(m);
   lastStates.set(m, w.fighters.map((f) => { const s = f.state; return s.t === 'attack' ? (s.frame < s.move.startup ? 'windup' : s.frame >= s.move.startup + s.move.active ? 'recovery' : 'active') : s.t; }));
+  // The referee as teacher (teach.ts): a technique done to a local player is named and explained in their hint line.
+  if (hudOpts.learn && !killReplay && mode !== 'demo') for (const e of w.events) for (const v of localHumans()) {
+    const k = taught(e, v, before?.[v]);
+    if (k) teacher.saw(k, v, performance.now() / 1000);
+  }
   for (const e of w.events) {
     // Blade lock: the bind and the break.
     if (e.type === 'lock' || e.type === 'lockbreak') {
@@ -1896,6 +1902,11 @@ function hideOccluders(): void {
   occluders = want;
 }
 
+const teacher = new Teacher(typeof localStorage === 'undefined' ? null : localStorage);
+/** Fighter indices played by humans on this screen (they get the referee's explanations). */
+function localHumans(): number[] {
+  return mode === 'local' ? [0, 1] : mode === 'bot' || mode === 'training' ? [0] : mode === 'online' && net ? [net.slot] : [];
+}
 /** A one-line tip for the moment, above the button prompts (only for moves the rules allow). */
 function promptHint(m: Match, f: Fighter): string | null {
   if (m.phase !== 'fight' || f.state.t === 'dead') return null;
@@ -1904,6 +1915,8 @@ function promptHint(m: Match, f: Fighter): string | null {
   // They're wide open: lost a blade lock, staggered by a Perfect Defense, frozen by a perfect dodge.
   const open = foes.find((o) => o.state.t === 'stagger' && !o.state.down && o.state.duration - o.state.frame > 14 && (o.state.duration === LOCK.open || o.state.duration === o.weapon.staggerFrames));
   if (open && f.state.t === 'idle') return 'They\u2019re open: <b>cut now!</b>';
+  const ref = hudOpts.learn ? teacher.line(f.id, performance.now() / 1000) : null;
+  if (ref) return ref;
   if (r.stickyFacing && foes.some((o) => (o.pos.x - f.pos.x) * f.facing < 0 && Math.abs(o.pos.x - f.pos.x) < 2.5)) return 'Enemy behind you: <b>○ + away</b> turns round';
   if (f.disarmed && r.barehandCatch && ahead && !m.world.drops.length) return 'No sword: <b>L1</b> at their cut\u2019s height takes the blade';
   return null;
@@ -2591,6 +2604,9 @@ applyMono();
   dev.netbot = Number(q.get('netbot') ?? 0);
   // Dev: &gauntlet=K starts a gauntlet at fight K (0-4); &gcard=K just shows that fight's stage card.
   if (q.get('gauntlet')) { gauntlet = { k: Math.max(0, Math.min(GAUNTLET.length - 1, Number(q.get('gauntlet')))), next: false }; start('bot'); }
+  // Dev: ?teach=perfectDodge shows the referee's explanation for P1 (for screenshots), repeating.
+  const devTeach = q.get('teach');
+  if (devTeach && devTeach in TEACH) window.setInterval(() => teacher.force(devTeach as TeachKey, 0, performance.now() / 1000), 1000);
   // Dev: ?mode=training&lesson=K opens the lessons at lesson K.
   if (qm === 'training' && q.get('lesson') !== null) { lessonRun = new LessonRun(lessonsFor(settings.rules)); for (let k = 0; k < Number(q.get('lesson')); k++) lessonRun.next(); applyLesson(); }
   if (q.get('gcard')) { const k = Number(q.get('gcard')); stageCard(k, STAGES.find((x) => x.id === GAUNTLET[k]?.stage)?.name ?? '', 600000, () => {}); }
