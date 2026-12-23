@@ -26,6 +26,26 @@ export const BARKS: Record<string, Barks> = {
       'The Way is in training. Go and train.',                 // GRS: "the Way is in training"
     ],
   },
+  // DRAFT (owner to approve): the nameless bodyguard. Originals in his voice (dry, mercenary, unbothered),
+  // not lines from the films.
+  yojimbo: {
+    round: [
+      'That one was free.',
+      'Hm.',
+      'You should have asked for more money.',
+      'Get a doctor. Or a priest.',
+      'Next time, bring friends. It pays better.',
+      'Sit down before you fall down.',
+    ],
+    match: [
+      'Both sides paid me. Only one of you is standing.',
+      'I am getting tired of this town.',
+      'Good swords are cheap here. Good swordsmen are not.',
+      'The best sword stays in its sheath. Yours should have.',
+      'Somebody pay me. I am hungry.',
+      'Name? Call me whatever is growing outside.',   // he names himself after the view from the window
+    ],
+  },
 };
 
 /** The line for this win, or null (most round wins are silent). Deterministic. */
