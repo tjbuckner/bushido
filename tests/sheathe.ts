@@ -15,20 +15,25 @@ function fight(rules: Ruleset = DEFAULT_RULES, gap = 4) {
   return m;
 }
 const UP: Intent = { ...NO_INTENT, moveY: 1 };
-/** Up to high, then Up again to sheathe; wait it out. */
-function sheathe(m: Match) {
+/** Up to high, then hold Up to sheathe; wait it out. */
+function sheathe(m: Match, hold = SHEATHE.hold + 2) {
   m.step([UP, NO_INTENT]); for (let t = 0; t < 20; t++) m.step([NO_INTENT, NO_INTENT]);
-  m.step([UP, NO_INTENT]); for (let t = 0; t < SHEATHE.time + 2; t++) m.step([NO_INTENT, NO_INTENT]);
+  for (let t = 0; t < hold; t++) m.step([UP, NO_INTENT]);
+  m.step([NO_INTENT, NO_INTENT]); for (let t = 0; t < SHEATHE.time + 2; t++) m.step([NO_INTENT, NO_INTENT]);
 }
 {
   const m = fight(); sheathe(m);
   const f = m.world.fighters[0]!;
-  check(f.sheathed && f.stance === 'high', 'Up at high stance sheathes the sword');
+  check(f.sheathed && f.stance === 'high', 'holding Up at high stance sheathes the sword');
   m.step([{ ...NO_INTENT, attackNormal: true }, NO_INTENT]);
   const s = f.state;
   const mid = f.weapon.moves.find((mv) => mv.stance === 'mid' && mv.kind === 'normal')!;
   check(s.t === 'attack' && !!s.draw && s.move.startup === Math.max(SHEATHE.minStartup, mid.startup - SHEATHE.faster) && !f.sheathed,
     `a cut press is a draw-cut: the mid cut, faster (startup ${s.t === 'attack' ? s.move.startup : '?'} vs ${mid.startup})`);
+}
+{
+  const m = fight(); sheathe(m, 3);
+  check(!m.world.fighters[0]!.sheathed, "a tap of Up at high doesn’t sheathe (no accidents)");
 }
 {
   const m = fight(); sheathe(m);

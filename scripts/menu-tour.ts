@@ -41,7 +41,7 @@ await key('ArrowDown', 3); await key('Enter'); await shot('online');
 await key('Escape'); await key('ArrowDown', 2); await key('Enter'); await shot('basics');
 await key('Escape'); await key('ArrowDown', 2); await key('Enter'); await shot('options');   // (skips TRAINING, HOW TO PLAY)
 await key('ArrowDown', 3); await key('Enter'); await shot('crt');
-await key('Escape'); await key('ArrowDown', 5); await key('Enter'); await shot('rules');
+await key('Escape'); await key('ArrowDown', 7); await key('Enter'); await shot('rules');
 await key('Escape'); await key('ArrowDown', 2); await key('Enter'); await shot('controls');   // (skips The basics…)
 await key('Escape'); await key('Escape'); await key('ArrowDown'); await key('Enter'); await shot('extras');
 await key('Escape'); await key('ArrowUp', 8); await key('Enter');

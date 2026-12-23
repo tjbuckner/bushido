@@ -57,6 +57,7 @@ import { MUSASHI, ROSTER } from '../render/characters';
 import type { CharacterLook } from '../render/puppet';
 import { Effects } from '../render/effects';
 import { WIND } from '../render/ribbons';
+import { CONTROLS as CONTROL_LEVELS_LIVE, ControlFilter } from '../input/controls';
 (window as unknown as { __wind: typeof WIND }).__wind = WIND;
 /** Console: is this online connection direct or through the TURN relay? (docs/online-relay.md) */
 (window as unknown as { __netRoute: () => Promise<string> }).__netRoute = async () => (net ? net.link.detectRoute() : 'not online');
@@ -939,8 +940,20 @@ const saveHud = () => localStorage.setItem('chanbara.hud', JSON.stringify(hudOpt
 const usingPad = [false, false];
 let shownIntents: Intent[] = [];
 
+/** Each local player's control level (src/input/controls.ts), applied between their pad/keys and the game. */
+const controlLevels = CONTROL_LEVELS_LIVE;
+const controlFilters = [new ControlFilter(), new ControlFilter()];
+/** The fighter a local input slot drives (for the filter: picking up a sword while disarmed). */
+function slotFighter(slot: number): Fighter | null {
+  if (!match) return null;
+  if (mode === 'online') return net ? match.world.fighters[net.slot] ?? null : null;
+  const i = match.sides.findIndex((s) => s.control.kind === 'human' && s.control.slot === slot);
+  return i >= 0 ? match.world.fighters[i] ?? null : null;
+}
 function humanIntents(): Intent[] {
-  shownIntents = readHumanIntents();
+  const raw = readHumanIntents();
+  const humans = mode === 'training' ? 1 : 2;   // training: index 1 is the dummy
+  shownIntents = raw.map((it, i) => (i < humans ? controlFilters[i]!.filter(it, controlLevels[i]!, slotFighter(i)) : it));
   return shownIntents;
 }
 function readHumanIntents(): Intent[] {
@@ -2044,7 +2057,7 @@ function hudView(m: Match): HudView {
       if (changed) try { localStorage.setItem('chanbara.used', JSON.stringify(usedCounts)); } catch { /* private mode */ }
     }
     const learned = hudOpts.learn ? Object.fromEntries(BTN_OF.map(([b]) => [b, (usedCounts[b] ?? 0) >= LEARNED])) as Partial<Record<Btn, boolean>> : undefined;
-    players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: it, catches: m.world.rules.catches, throws: m.world.rules.throws, bareCatch: !!m.world.rules.barehandCatch, dirt: !!m.world.rules.dirtKick, sheathe: !!m.world.rules.sheathe,
+    players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: it, catches: m.world.rules.catches && controlLevels[slot] !== 'beginner', throws: m.world.rules.throws && controlLevels[slot] !== 'beginner', bareCatch: !!m.world.rules.barehandCatch, dirt: !!m.world.rules.dirtKick && controlLevels[slot] === 'expert', sheathe: !!m.world.rules.sheathe && controlLevels[slot] === 'expert', jump: controlLevels[slot] !== 'beginner',
       nearDrop: fighter.disarmed && m.world.drops.some((d) => Math.abs(d.x - fighter.pos.x) <= PICKUP.reach), hint: promptHint(m, fighter), learned });
   };
   if (mode === 'local') { add(0, 0, 'left', P1_KEYS); add(1, 1, 'right', P2_KEYS); }
@@ -2592,10 +2605,12 @@ const CONTROLS = `Keyboard P1  A/D move (double-tap forward: sprint · double-ta
              Hold a cut: charge it (the blade glints when full; wins clashes, breaks catches)
              Blades crossed (same stance, close): change stance to flick their sword away
              In a jump, S + a cut: dive kick (knocks down; a catch or a live cut beats it) · Sprinting, S: slide under high cuts
+             Expert controls only: S + Space dirt kick · hold W at high stance: sheathe (next cut is a fast draw) · hold a cut: charge
 Keyboard P2  ←/→ move · ↑/↓ stance · , horizontal cut · ; vertical cut · . sidestep · / jump · RShift catch
 Gamepad     stick/d-pad move+stance · □/X horizontal cut · △/Y vertical cut · ○/B or R1 sidestep · ✕/A jump · L1 catch (+ forward: shove, + back: throw) · Start: pause
 Kill replay R or Share/Select after a kill · Training room: 1 dummy behaviour · 2 its stance · 3 its cut
 Menus       ↑↓ choose · ←→ change · Enter/K/✕ confirm · Esc/L/○ back
+Control levels (Options, per player): Beginner = move, stance, cuts, sidestep · Normal adds jump/catch/shove/throw · Expert = all
 Anytime     H hitboxes · P PS1 filter · C CRT · \\ pause · . (while paused) step one frame`;
 // Mute: a speaker in the bottom-left corner of the frame, always there (and M on the keyboard).
 const muteBtn = document.createElement('button');

@@ -1,4 +1,5 @@
 import { CRT_PRESETS, DEFAULT_PRESET, type CrtScreen } from '../render/crt';
+import { CONTROLS, CONTROL_INFO, cycleControl } from '../input/controls';
 import { JP_NAMES } from './names';
 import { LOOKS, type LookId } from '../render/ps1';
 import type { CharacterLook } from '../render/puppet';
@@ -348,6 +349,8 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'CRT settings…', act: () => screens.push('crt') },
         { label: 'Look', value: () => LOOKS[ctx.hud.look()].name, sub: 'Kurosawa film: B&W, only blood in colour · Noir · Video game · Colour film',
           change: (d: number) => { const ids = Object.keys(LOOKS) as LookId[]; ctx.hud.setLook(ids[(ids.indexOf(ctx.hud.look()) + (d < 0 ? ids.length - 1 : 1)) % ids.length]!); } },
+        { label: 'P1 controls', value: () => CONTROL_INFO[CONTROLS[0]].name, sub: CONTROL_INFO[CONTROLS[0]].sub, change: (d: number) => cycleControl(0, d) },
+        { label: 'P2 controls', value: () => CONTROL_INFO[CONTROLS[1]].name, sub: CONTROL_INFO[CONTROLS[1]].sub, change: (d: number) => cycleControl(1, d) },
         { label: 'Button prompts', value: () => ctx.hud.promptMode(), sub: 'The controller diagram beside each fighter. Learning: a label fades once you\u2019ve used that button a dozen times.', change: () => ctx.hud.togglePrompts() },
         { label: 'Enemy stance', value: () => (ctx.hud.foeStance() ? 'Shown' : 'Hidden'), sub: 'Hidden makes catches a real read.', change: () => ctx.hud.toggleFoeStance() },
         { label: 'Title logo', value: () => (titleLogo() === 'brush' ? 'Brush 剣' : 'Chunky チャンバラ'), sub: 'Which logo the title screen shows.',
@@ -450,6 +453,8 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       items: () => [
         { label: 'RESUME', act: () => ctx.resume() },
         { label: 'Controls…', act: () => screens.push('controls') },
+        { label: ctx.isOnline() ? 'Your controls' : 'P1 controls', value: () => CONTROL_INFO[CONTROLS[0]].name, sub: CONTROL_INFO[CONTROLS[0]].sub, change: (d: number) => cycleControl(0, d) },
+        ...(ctx.isOnline() ? [] : [{ label: 'P2 controls', value: () => CONTROL_INFO[CONTROLS[1]].name, sub: CONTROL_INFO[CONTROLS[1]].sub, change: (d: number) => cycleControl(1, d) }]),
         { label: 'Button prompts', value: () => ctx.hud.promptMode(), change: () => ctx.hud.togglePrompts() },
         ...(ctx.isOnline() ? [] : [{ label: 'Restart', act: () => ctx.restart() }]),
         { label: ctx.isOnline() ? 'LEAVE MATCH' : 'QUIT TO TITLE', act: () => (ctx.isOnline() ? ctx.online.leave() : ctx.quitToTitle()) },

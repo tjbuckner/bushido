@@ -54,6 +54,10 @@ export interface Fighter {
   sprint: boolean;                     // double-tapped forward: running (see SPRINT)
   lastFwd: number;                     // tick of the last forward press, for the double tap
   lastBack: number;                    // tick of the last back press (back-step double tap)
+  upHold: number;                      // frames Up has been held since a fresh press at high (hold to sheathe); 0 = not counting
+  undoTick: number;                    // tick of the last Down press that changed stance (a dirt kick soon after undoes it)
+  undoStance: Stance;                  // ...and the stance / crouch it changed from
+  undoCrouch: boolean;
   buffer: { action: Action; ttl: number } | null;
   prev: Intent;                        // last tick's intent, for edge detection
   lastBlade: Seg | null;               // live blade at the end of last tick, for swept hit tests
@@ -65,7 +69,7 @@ export function createFighter(id: number, team: number, weapon: WeaponDef, x: nu
   for (const zone of ZONES) wounds[zone] = 0;
   return {
     id, team, weapon, sword: weapon, pos: v3(x, 0, 0), vy: 0, facing, target: -1, stance: 'mid', stanceFrom: 'mid', stanceDur: 0, stanceT: 0, crouching: false,
-    state: { t: 'idle' }, wounds, hp: HP.max, disarmed: false, sidearm: !!weapon.sidearm, hitstop: 0, blind: 0, dying: 0, sheathed: false, push: 0, sprint: false, lastFwd: -999, lastBack: -999, buffer: null,
+    state: { t: 'idle' }, wounds, hp: HP.max, disarmed: false, sidearm: !!weapon.sidearm, hitstop: 0, blind: 0, dying: 0, sheathed: false, push: 0, sprint: false, lastFwd: -999, lastBack: -999, upHold: 0, undoTick: -999, undoStance: 'mid', undoCrouch: false, buffer: null,
     prev: NO_INTENT, lastBlade: null, lastClashBlade: null,
   };
 }
@@ -176,6 +180,7 @@ function tryAction(f: Fighter, a: Action, tick: number, rules?: Ruleset, behind 
       return true;
     case 'dirt':
       if (!grounded(f) || legsOut(f) > 0) return false;      // needs a good leg to kick with
+      if (tick - f.undoTick <= DIRT.undo) { f.stance = f.undoStance; f.stanceT = 0; f.undoTick = -999; }   // the Down was for the kick, not a stance change
       f.crouching = false;
       f.state = { t: 'shove', frame: 0, dirt: true };
       return true;
@@ -239,7 +244,7 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
     if (f.push < 0.002 && f.push > -0.002) f.push = 0;
   }
   const s = f.state;
-  if (s.t !== 'idle') { f.sprint = false; f.stanceT = 0; }
+  if (s.t !== 'idle') { f.sprint = false; f.stanceT = 0; f.upHold = 0; }
   if (s.t !== 'idle' && s.t !== 'dodge' && s.t !== 'attack' && s.t !== 'backstep') f.sheathed = false;   // knocked about: hand off the hilt
   if (f.disarmed) f.sheathed = false;
 
@@ -247,14 +252,20 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
     case 'idle': {
       if (f.stanceT > 0) f.stanceT--;
       if (up(intent) && !up(prev)) {
-        // Up at high (already as high as it goes): sheathe, if the rules allow (SHEATHE.time to put it away).
-        if (rules?.sheathe && f.stance === 'high' && !f.crouching && !f.sheathed && !f.disarmed && f.stanceT === 0 && grounded(f)) {
-          f.sheathed = true; f.stanceFrom = 'high'; f.stanceT = SHEATHE.time; f.stanceDur = SHEATHE.time;
-        } else changeStance(f, 1, rules?.stanceFrames ?? 0);
-      }
+        // A fresh Up press at high (already as high as it goes) starts the hold-to-sheathe count; anywhere else it raises stance.
+        if (rules?.sheathe && f.stance === 'high' && !f.crouching) f.upHold = 1;
+        else { f.upHold = 0; changeStance(f, 1, rules?.stanceFrames ?? 0); }
+      } else if (up(intent) && f.upHold > 0) {
+        // Held long enough: sheathe (SHEATHE.time to put it away). A tap, or mashing Up, never does.
+        if (++f.upHold >= SHEATHE.hold && !f.sheathed && !f.disarmed && f.stanceT === 0 && grounded(f)) {
+          f.upHold = 0; f.sheathed = true; f.stanceFrom = 'high'; f.stanceT = SHEATHE.time; f.stanceDur = SHEATHE.time;
+        }
+      } else f.upHold = 0;
       if (down(intent) && !down(prev)) {
         if (rules?.slide && f.sprint && grounded(f) && legsOut(f) === 0) { f.sprint = false; f.state = { t: 'slide', frame: 0 }; break; }
-        changeStance(f, -1, rules?.stanceFrames ?? 0);
+        // Down with Catch already held is the dirt kick, not a stance change. Otherwise remember what it changed,
+        // so a dirt kick a moment later (Down, then Catch) can put it back.
+        if (!(rules?.dirtKick && intent.catch)) { f.undoTick = tick; f.undoStance = f.stance; f.undoCrouch = f.crouching; changeStance(f, -1, rules?.stanceFrames ?? 0); }
       }
 
       const dx = foe ? foe.pos.x - f.pos.x : 0;

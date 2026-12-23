@@ -41,7 +41,8 @@ export interface PromptPlayer {
   nearDrop: boolean;     // disarmed and standing over a dropped weapon
   bareCatch?: boolean;   // rules.barehandCatch: bare hands can catch a blade
   dirt?: boolean;        // rules.dirtKick: Down + L1 kicks dirt
-  sheathe?: boolean;     // rules.sheathe: Up at high sheathes
+  sheathe?: boolean;     // rules.sheathe (and Expert controls): hold Up at high sheathes
+  jump?: boolean;        // false: this player's control level has no jump (Beginner)
   hint?: string | null;  // a one-line tip for the moment (enemy behind you, they're open...)
   learned?: Partial<Record<Btn, boolean>>;   // used often enough: the label fades (unless it says something unusual)
 }
@@ -60,7 +61,7 @@ function verbs(p: PromptPlayer): Record<Btn, Label> {
     sq: cut('normal'),
     tri: cut('reverse'),
     ci: { text: 'Sidestep' },
-    x: { text: 'Jump' },
+    x: p.jump === false ? null : { text: 'Jump' },
     l1: f.sheathed ? null : p.nearDrop ? { text: 'Pick up' } : dn && !fwd && !back && p.dirt && f.pos.y <= 0 ? { text: 'Dirt kick' } : back && p.throws && !f.disarmed && thrown ? { text: `Throw ${thrown.name.toLowerCase()}` } : !p.catches ? null : fwd ? { text: 'Shove' } : f.disarmed ? (p.bareCatch ? { text: `Blade catch ${f.stance}` } : null) : { text: `Catch ${f.stance}` },
   };
 }
@@ -88,7 +89,7 @@ export function promptsHtml(p: PromptPlayer, over = false): string {
   // The stick: stance up/down, and crouch while at low.
   const up = p.pad ? '' : `<span class="pkey">${keyName(p.keys.up)}</span>`;
   const dn = p.pad ? '' : `<span class="pkey low">${keyName(p.keys.down)}</span>`;
-  const stickLabel = f.sheathed ? 'Draw ↓' : f.stance === 'low' ? (f.crouching ? 'Rise' : 'Crouch ↓') : f.stance === 'high' && p.sheathe && !f.disarmed ? 'Sheathe ↑' : 'Stance';
+  const stickLabel = f.sheathed ? 'Draw ↓' : f.stance === 'low' ? (f.crouching ? 'Rise' : 'Crouch ↓') : f.stance === 'high' && p.sheathe && !f.disarmed ? 'Hold ↑ sheathe' : 'Stance';
   parts.push(`<div class="pstick" style="left:50px;top:100px">✚${up}${dn}</div><span class="pverb" style="left:50px;top:134px">${stickLabel}</span>`);
   if (p.hint) parts.push(`<div class="phint">${p.hint}</div>`);
   return `<div class="prompts${over ? ' over' : free ? '' : ' busy'}">${parts.join('')}</div>`;

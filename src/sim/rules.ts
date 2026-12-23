@@ -197,9 +197,9 @@ export const SHOVE = { startup: 7, active: 3, recovery: 22, reach: 0.95, push: 0
  *  frames to finish one cut (rooted, no defence) before falling. If it lands, both die (aiuchi). */
 /** Sheathe (Ruleset.sheathe): Up at high stance puts the sword away (`time` frames, can't act). Sheathed: no guard, no
  *  catch, no throw; a cut press draws with that kind's mid cut, `faster` frames quicker (min `minStartup`). */
-export const SHEATHE = { time: 22, faster: 7, minStartup: 5 } as const;
+export const SHEATHE = { time: 22, faster: 7, minStartup: 5, hold: 18 } as const;   // hold: frames Up must be held at high (a tap never sheathes)
 export const DYING = { window: 34 } as const;
-export const DIRT = { reach: 2.1, depth: 0.5, blind: 150, recovery: 32 } as const;
+export const DIRT = { reach: 2.1, depth: 0.5, blind: 150, recovery: 32, undo: 10 } as const;
 
 /** Frames an attacker is left open after being blocked by a guard. */
 export const BLOCKED_FRAMES = 22;

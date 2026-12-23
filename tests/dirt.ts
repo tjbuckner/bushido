@@ -52,4 +52,19 @@ const run = (m: Match, n: number, a: (t: number) => Intent, b: (t: number) => In
   for (let t = 0; t < 120 && !m.log.length; t++) m.step([{ ...NO_INTENT, moveX: 0.4, attackNormal: t % 25 === 0 }, NO_INTENT]);
   check(m.log[0]?.dishonour === 0 && m.log[0]?.why === 'blinded', `a kill on a blinded enemy is DISHONOURED (${m.log[0]?.why})`);
 }
+{
+  // Down + Catch together, or Catch held then Down: the kick, and the stance stays where it was.
+  const m = fight(1.8); const f = m.world.fighters[0]!;
+  run(m, 3, (t) => (t === 0 ? { ...NO_INTENT, catch: true } : { ...NO_INTENT, catch: true, moveY: t === 2 ? -1 : 0 }));
+  run(m, 3, () => NO_INTENT);
+  const v = run(m, 2, (t) => (t === 0 ? KICK : NO_INTENT));
+  check(f.stance === 'mid', `a dirt kick doesn't drop your stance (stance ${f.stance}, ${v.join(',')})`);
+}
+{
+  // Down first, Catch a few frames later: the stance drop is undone.
+  const m = fight(1.8); const f = m.world.fighters[0]!;
+  const ev = run(m, 6, (t) => (t < 4 ? { ...NO_INTENT, moveY: -1 } : { ...NO_INTENT, moveY: -1, catch: t === 4 }));
+  run(m, 40, () => NO_INTENT);
+  check(f.stance === 'mid' && ev.length >= 0 && m.world.fighters[1]!.blind > 0, `Down then Catch: dirt kick, stance put back (stance ${f.stance}, blind ${m.world.fighters[1]!.blind})`);
+}
 process.exit(failed ? 1 : 0);
