@@ -2244,6 +2244,16 @@ let frameT0 = 0, frameSteps = 0;
 const perfLog = import.meta.env.DEV && !navigator.webdriver;
 const perfSession = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const pl = { t: 0, n: 0, worst: 0, slow: 0, u: 0, r: 0, uMax: 0, rMax: 0, since: performance.now() };
+/** Once per session: what the browser is running on (a slow machine vs a starved browser look the same in fps). */
+const perfEnv = (() => {
+  try {
+    const gl = engine._gl as WebGL2RenderingContext;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    return { gpu: ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '?', ua: navigator.userAgent.slice(0, 160),
+      brave: 'brave' in navigator, cores: navigator.hardwareConcurrency };
+  } catch { return null; }
+})();
+let perfFirst = true;
 function perfSample(ms: number, u: number, r: number): void {
   pl.t += ms; pl.n++; pl.worst = Math.max(pl.worst, ms); if (ms > 34) pl.slow++;
   pl.u += u; pl.r += r; pl.uMax = Math.max(pl.uMax, u); pl.rMax = Math.max(pl.rMax, r);
@@ -2257,7 +2267,9 @@ function perfSample(ms: number, u: number, r: number): void {
     hidden: document.hidden, meshes: scene.meshes.length, active: scene.getActiveMeshes().length, mats: scene.materials.length,
     tex: scene.textures.length, geo: scene.geometries.length, nodes: scene.transformNodes.length,
     heapMB: mem ? Math.round(mem.usedJSHeapSize / 1e6) : null, res: `${engine.getRenderWidth()}x${engine.getRenderHeight()}`,
+    win: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, focus: document.hasFocus(), ...(perfFirst ? { env: perfEnv } : {}),
   };
+  perfFirst = false;
   void fetch('/__perflog', { method: 'POST', body: JSON.stringify(sample) }).catch(() => { /* not the dev server */ });
   Object.assign(pl, { t: 0, n: 0, worst: 0, slow: 0, u: 0, r: 0, uMax: 0, rMax: 0, since: performance.now() });
 }
@@ -2269,7 +2281,7 @@ engine.runRenderLoop(() => {
     const ms = engine.getDeltaTime(); fpsT += ms; fpsN++; fpsWorst = Math.max(fpsWorst, ms);
     if (fpsT > 500) {
       const n = fpsN;
-      fpsEl.textContent = `${Math.round(n * 1000 / fpsT)} fps · worst ${fpsWorst.toFixed(0)} ms · logic ${(perf.upd / n).toFixed(1)}/${perf.updMax.toFixed(1)} · render ${(perf.rnd / n).toFixed(1)}/${perf.rndMax.toFixed(1)} ms · steps 0:${perf.steps[0]} 1:${perf.steps[1]} 2+:${perf.steps[2]! + perf.steps[3]!} · ${scene.getActiveMeshes().length} meshes · ${engine.getRenderWidth()}x${engine.getRenderHeight()}`;
+      fpsEl.textContent = `${Math.round(n * 1000 / fpsT)} fps · worst ${fpsWorst.toFixed(0)} ms · logic ${(perf.upd / n).toFixed(1)}/${perf.updMax.toFixed(1)} · render ${(perf.rnd / n).toFixed(1)}/${perf.rndMax.toFixed(1)} ms · steps 0:${perf.steps[0]} 1:${perf.steps[1]} 2+:${perf.steps[2]! + perf.steps[3]!} · ${scene.getActiveMeshes().length} meshes · ${engine.getRenderWidth()}x${engine.getRenderHeight()}${document.hasFocus() ? '' : ' · NOT FOCUSED: the browser throttles inactive windows, click the game'}`;
       fpsT = 0; fpsN = 0; fpsWorst = 0; perf.upd = perf.updMax = perf.rnd = perf.rndMax = 0; perf.steps = [0, 0, 0, 0];
     }
   }
