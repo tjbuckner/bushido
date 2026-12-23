@@ -92,6 +92,9 @@ export interface Ruleset {
    *  (you're disarmed). Thrown blades fly straight at your stance's height; guards and blades deflect
    *  them, a catch at that height snatches them, a dodge lets them pass. See ThrowDef. */
   throws: boolean;
+  /** Throws have their own button (Intent.throw; R1 / O) and Catch + Back is a plain catch. Off: Catch +
+   *  Back throws, as before 2026-12-23 (older replays recorded it that way, so they keep it). */
+  throwButton?: boolean;
   /** Two blades thrown at each other at the same height meet in the air and both fall (a clash),
    *  instead of passing through and killing both throwers. Different heights still pass. */
   throwClash?: boolean;
@@ -135,7 +138,7 @@ export interface Ruleset {
   /** Sheathe mid-fight (iai): Up at high stance sheathes; the next cut is a fast draw-cut (SHEATHE). No guard meanwhile. */
   sheathe?: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false, stickyFacing: true, rollPast: true, barehandCatch: true, bladeLock: true, bushidoCode: true, dirtKick: true, dyingBlow: true, sheathe: true };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false, stickyFacing: true, rollPast: true, barehandCatch: true, bladeLock: true, bushidoCode: true, dirtKick: true, dyingBlow: true, sheathe: true, throwButton: true };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short

@@ -4,19 +4,20 @@ import type { KeyMap } from '../input/input';
 
 /**
  * Contextual button prompts, laid out like the controller (Wind Waker style): the four face buttons
- * in their diamond, L1 above, each labelled with what it does right now. Labels change with context
+ * in their diamond, L1 and R1 above, each labelled with what it does right now. Labels change with context
  * (catch -> shove while holding forward; cuts grey out when disarmed) and everything dims while the
  * fighter can't act. On keyboard, the key sits on top of each button.
  * Presentation only: reads the fighter and the player's current intent, never the sim's internals.
  */
 
-export type Btn = 'tri' | 'sq' | 'ci' | 'x' | 'l1';
+export type Btn = 'tri' | 'sq' | 'ci' | 'x' | 'l1' | 'r1';
 type Label = { text: string; kanji?: string } | null;
-const GLYPH: Record<Btn, string> = { tri: '△', sq: '□', ci: '○', x: '✕', l1: 'L1' };
-const COLOR: Record<Btn, string> = { tri: '#4fc29a', sq: '#e07ab3', ci: '#e2605a', x: '#6f9ee6', l1: '#c9c2b4' };
+const GLYPH: Record<Btn, string> = { tri: '△', sq: '□', ci: '○', x: '✕', l1: 'L1', r1: 'R1' };
+const COLOR: Record<Btn, string> = { tri: '#4fc29a', sq: '#e07ab3', ci: '#e2605a', x: '#6f9ee6', l1: '#c9c2b4', r1: '#c9c2b4' };
 /** Button centre (px) inside a 350 x 195 box; each label sits under its button. */
 const POS: Record<Btn, { x: number; y: number }> = {
   l1: { x: 50, y: 24 },
+  r1: { x: 322, y: 20 },
   tri: { x: 235, y: 28 },
   sq: { x: 165, y: 88 },
   ci: { x: 305, y: 88 },
@@ -24,7 +25,7 @@ const POS: Record<Btn, { x: number; y: number }> = {
 };
 
 const KEY_NAMES: Record<string, string> = {
-  Space: 'SPC', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', ShiftRight: 'R⇧', ShiftLeft: 'L⇧',
+  Space: 'SPC', Quote: "'", Comma: ',', Period: '.', Slash: '/', Semicolon: ';', ShiftRight: 'R⇧', ShiftLeft: 'L⇧',
   ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
 };
 export function keyName(code: string): string {
@@ -41,6 +42,7 @@ export interface PromptPlayer {
   nearDrop: boolean;     // disarmed and standing over a dropped weapon
   bareCatch?: boolean;   // rules.barehandCatch: bare hands can catch a blade
   dirt?: boolean;        // rules.dirtKick: Down + L1 kicks dirt
+  throwBtn?: boolean;    // rules.throwButton: R1 throws (else Back + L1)
   sheathe?: boolean;     // rules.sheathe (and Expert controls): hold Up at high sheathes
   jump?: boolean;        // false: this player's control level has no jump (Beginner)
   hint?: string | null;  // a one-line tip for the moment (enemy behind you, they're open...)
@@ -51,7 +53,7 @@ function verbs(p: PromptPlayer): Record<Btn, Label> {
   const f = p.fighter;
   const fwd = p.intent.moveX * f.facing > 0.5, back = p.intent.moveX * f.facing < -0.5, dn = p.intent.moveY < -0.5;
   const thrown = f.sidearm ? f.weapon.sidearm : f.weapon.throwable;
-  if (f.state.t === 'lock') return { sq: { text: 'MASH!' }, tri: { text: 'MASH!' }, ci: null, x: null, l1: null };   // blade lock
+  if (f.state.t === 'lock') return { sq: { text: 'MASH!' }, tri: { text: 'MASH!' }, ci: null, x: null, l1: null, r1: null };   // blade lock
   // The cut you'd throw from this stance, named by the weapon's data.
   const cut = (kind: 'normal' | 'reverse'): Label => {
     const m = f.weapon.moves.find((mv) => mv.stance === (f.sheathed ? 'mid' : f.stance) && mv.kind === kind);   // sheathed: the draw-cut is the mid cut
@@ -62,13 +64,14 @@ function verbs(p: PromptPlayer): Record<Btn, Label> {
     tri: cut('reverse'),
     ci: { text: 'Sidestep' },
     x: p.jump === false ? null : { text: 'Jump' },
-    l1: f.sheathed ? null : p.nearDrop ? { text: 'Pick up' } : dn && !fwd && !back && p.dirt && f.pos.y <= 0 ? { text: 'Dirt kick' } : back && p.throws && !f.disarmed && thrown ? { text: `Throw ${thrown.name.toLowerCase()}` } : !p.catches ? null : fwd ? { text: 'Shove' } : f.disarmed ? (p.bareCatch ? { text: `Blade catch ${f.stance}` } : null) : { text: `Catch ${f.stance}` },
+    r1: p.throwBtn && p.throws && !f.disarmed && !f.sheathed && thrown ? { text: 'Throw' } : null,   // short: it sits beside the △ label
+    l1: f.sheathed ? null : p.nearDrop ? { text: 'Pick up' } : dn && !fwd && !back && p.dirt && f.pos.y <= 0 ? { text: 'Dirt kick' } : back && !p.throwBtn && p.throws && !f.disarmed && thrown ? { text: `Throw ${thrown.name.toLowerCase()}` } : !p.catches ? null : fwd ? { text: 'Shove' } : f.disarmed ? (p.bareCatch ? { text: `Blade catch ${f.stance}` } : null) : { text: `Catch ${f.stance}` },
   };
 }
 
-const KEY_OF: Record<Btn, keyof KeyMap> = { sq: 'normal', tri: 'reverse', ci: 'dodge', x: 'jump', l1: 'catch' };
+const KEY_OF: Record<Btn, Exclude<keyof KeyMap, 'jumpAlt'>> = { sq: 'normal', tri: 'reverse', ci: 'dodge', x: 'jump', l1: 'catch', r1: 'throw' };
 const HELD: Record<Btn, (i: Intent) => boolean> = {
-  sq: (i) => i.attackNormal, tri: (i) => i.attackReverse, ci: (i) => i.dodge, x: (i) => i.jump, l1: (i) => i.catch,
+  sq: (i) => i.attackNormal, tri: (i) => i.attackReverse, ci: (i) => i.dodge, x: (i) => i.jump, l1: (i) => i.catch, r1: (i) => !!i.throw,
 };
 
 export function promptsHtml(p: PromptPlayer, over = false): string {
@@ -79,11 +82,11 @@ export function promptsHtml(p: PromptPlayer, over = false): string {
     const { x, y } = POS[b];
     const verb = v[b];
     const on = verb !== null;
-    const cls = `pbtn${b === 'l1' ? ' shoulder' : ''}${on ? '' : ' off'}${HELD[b](p.intent) ? ' held' : ''}`;
+    const cls = `pbtn${b === 'l1' || b === 'r1' ? ' shoulder' : ''}${on ? '' : ' off'}${HELD[b](p.intent) ? ' held' : ''}`;
     const key = p.pad ? '' : `<span class="pkey">${keyName(p.keys[KEY_OF[b]])}</span>`;
     // Learned: the usual label fades; unusual ones (Shove, Throw, Blade catch, Dirt kick, MASH!) always show.
-    const usual = b === 'l1' ? !!verb && verb.text.startsWith('Catch') : verb?.text !== 'MASH!';
-    const text = verb && !(p.learned?.[b] && usual) ? `<span class="pverb" style="left:${x}px;top:${y + (b === 'l1' ? 22 : verb?.kanji ? 37 : 30)}px">${verb.text}${verb.kanji ? `<em>${verb.kanji}</em>` : ''}</span>` : '';
+    const usual = b === 'l1' ? !!verb && verb.text.startsWith('Catch') : b === 'r1' ? false : verb?.text !== 'MASH!';
+    const text = verb && !(p.learned?.[b] && usual) ? `<span class="pverb" style="left:${x}px;top:${y + (b === 'l1' || b === 'r1' ? 22 : verb?.kanji ? 37 : 30)}px">${verb.text}${verb.kanji ? `<em>${verb.kanji}</em>` : ''}</span>` : '';
     return `<div class="${cls}" style="left:${x}px;top:${y}px;--c:${COLOR[b]}"><span class="pglyph">${GLYPH[b]}</span>${key}</div>${on ? text : ''}`;
   });
   // The stick: stance up/down, and crouch while at low.

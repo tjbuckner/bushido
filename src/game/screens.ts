@@ -139,8 +139,8 @@ export class Screens {
       case 'ArrowDown': case 'KeyS': this.vert(1); return true;
       case 'ArrowLeft': case 'KeyA': this.change(-1); return true;
       case 'ArrowRight': case 'KeyD': this.change(1); return true;
-      case 'Enter': case 'Space': case 'KeyK': if (!e.repeat) this.confirm(); return true;
-      case 'Escape': case 'Backspace': case 'KeyL': if (!e.repeat) this.back(); return true;
+      case 'Enter': case 'Space': case 'KeyM': if (!e.repeat) this.confirm(); return true;     // M = ✕ (the pad's confirm)
+      case 'Escape': case 'Backspace': case 'KeyK': if (!e.repeat) this.back(); return true;   // K = ○ (back)
     }
     return false;
   }

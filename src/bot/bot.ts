@@ -427,8 +427,11 @@ export class Bot {
         }
       }
       else if (this.queued === 'throw') {
-        // Wait until we're in the chosen stance, then Catch + Back.
-        if (me.stance === this.wantStance && me.stanceT === 0 && !this.last.catch) { out.catch = true; out.moveX = -me.facing; out.moveY = 0; this.queued = null; }
+        // Wait until we're in the chosen stance, then the throw button (or Catch + Back under the old rule).
+        if (me.stance === this.wantStance && me.stanceT === 0 && !this.last.catch && !this.last.throw) {
+          if (w.rules.throwButton) out.throw = true; else { out.catch = true; out.moveX = -me.facing; }
+          out.moveY = 0; this.queued = null;
+        }
       }
       else if (this.queued === 'dirt') {
         if (!this.last.catch) { out.catch = true; out.moveX = 0; out.moveY = -1; this.queued = null; }

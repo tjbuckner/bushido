@@ -113,8 +113,8 @@ export function chapters(): Chapter[] {
     },
     {
       title: 'THROWS', jp: '投げ', gap: 4.5, stances: ['high', 'mid'], len: 120,
-      caption: 'Back + [l1] throws at your stance\'s height: your wakizashi first, then your katana (and you fight bare-handed). A guard at that height bats it aside; a catch snatches it; a sidestep lets it pass.',
-      presses: [{ t: 10, slot: 0, i: { catch: true, moveX: back } }],
+      caption: '[r1] throws at your stance\'s height: your wakizashi first, then your katana (and you fight bare-handed). A guard at that height bats it aside; a catch snatches it; a sidestep lets it pass.',
+      presses: [{ t: 10, slot: 0, i: { throw: true } }],
       slow: (e) => e.type === 'hit' && !!e.thrown,
     },
     {

@@ -28,9 +28,10 @@ export interface Intent {
   jump: boolean;
   dodge: boolean;       // quick step into the background and back
   catch: boolean;       // catch (DOA-style hold) at your stance's height; with forward held: shove
+  throw?: boolean;      // throw your sidearm, then your sword (Ruleset.throwButton; optional so older inputs stay valid)
 }
 export const NO_INTENT: Intent = {
-  moveX: 0, moveY: 0, attackNormal: false, attackReverse: false, jump: false, dodge: false, catch: false,
+  moveX: 0, moveY: 0, attackNormal: false, attackReverse: false, jump: false, dodge: false, catch: false, throw: false,
 };
 
 /** Blade pose in the fighter's local space: x = right, y = up, z = forward (facing direction). */

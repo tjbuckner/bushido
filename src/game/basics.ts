@@ -5,7 +5,7 @@ import type { Ruleset } from '../sim/rules';
  * Built from the rules in play, so it only lists moves that are switched on (Beginner hides the rest).
  */
 const B = (glyph: string, color: string, key: string) => `<span class="cs-btn" style="--c:${color}"><b>${glyph}</b>${key}</span>`;
-const TRI = B('△', '#4fc29a', 'I'), SQ = B('□', '#e07ab3', 'J'), CI = B('○', '#e2605a', 'L'), X = B('✕', '#6f9ee6', 'K'), L1 = B('L1', '#c9c2b4', 'Space');
+const TRI = B('△', '#4fc29a', 'I'), SQ = B('□', '#e07ab3', 'J'), CI = B('○', '#e2605a', 'K'), X = B('✕', '#6f9ee6', 'M'), L1 = B('L1', '#c9c2b4', 'U'), R1 = B('R1', '#c9c2b4', 'O');
 const UPDN = '<span class="cs-btn"><b>↑↓</b>W/S</span>', FWD = '<span class="cs-btn"><b>→</b>toward</span>', BACK = '<span class="cs-btn"><b>←</b>away</span>';
 
 interface Row { jp: string; title: string; lines: string[] }
@@ -30,7 +30,7 @@ export function basicsRows(r: Ruleset): Row[] {
   const more: string[] = [];
   if (r.bladeLock) more.push(`Swings meet at the same moment: <b>blade lock</b>. Mash ${SQ}/${TRI}; the loser is left open.`);
   if (r.chargedCuts) more.push(`Hold a cut to <b>charge</b> it: wins clashes, breaks catches.`);
-  if (r.throws) more.push(`${L1}+${BACK} <b>throw</b> your short sword, then your katana.`);
+  if (r.throws) more.push(r.throwButton ? `${R1} <b>throw</b> your short sword, then your katana.` : `${L1}+${BACK} <b>throw</b> your short sword, then your katana.`);
   if (r.stanceFlick) more.push(`Blades crossed: change stance to <b>flick</b> their sword away.`);
   if (r.rollPast) more.push(`${CI}+${FWD} <b>roll past</b> the enemy in your way.`);
   if (r.stickyFacing) more.push(`${CI}+${BACK} <b>turn round</b> to an enemy behind you.`);
@@ -70,7 +70,7 @@ export function tips(r: Ruleset): string[] {
   if (r.catches) t.push('Catch a cut at your stance\u2019s height, just as it lands. A shove beats a catch.');
   if (r.bladeLock) t.push('Blade lock: mash the cut buttons. Whoever loses is left wide open.');
   if (r.chargedCuts) t.push('Hold a cut to charge it: a full charge wins a clash.');
-  if (r.throws) t.push('Catch + away throws your short sword. Then your katana, if you dare.');
+  if (r.throws) t.push((r.throwButton ? 'R1 (O) throws your short sword. Then your katana, if you dare.' : 'Catch + away throws your short sword. Then your katana, if you dare.'));
   if (r.rollPast) t.push('Sidestep + toward rolls you past the enemy.');
   return t;
 }

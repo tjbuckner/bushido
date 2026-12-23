@@ -150,10 +150,10 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
     check('pressing catch over your dropped sword picks it up', !f.disarmed && f.weapon === KATANA && w.drops.length === 0);
   }
 
-  // Throws (Catch + Back): the wakizashi first, then the katana itself.
+  // Throws (the throw button; Catch + Back under the old rule): the wakizashi first, then the katana itself.
   {
     type Def = { stance?: 'high' | 'mid' | 'low'; act?: Intent; at?: number };
-    const throwAt = (thrower: 0 | 1, stance: 'high' | 'mid' | 'low', def: Def = {}, gap = 4, setup?: (w: World) => void) => {
+    const throwAt = (thrower: 0 | 1, stance: 'high' | 'mid' | 'low', def: Def = {}, gap = 4, setup?: (w: World) => void, press?: (facing: number) => Intent) => {
       const w = createDuel(KATANA, KATANA, gap);
       setup?.(w);
       const a = w.fighters[thrower]!, d = w.fighters[1 - thrower]!;
@@ -161,7 +161,7 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
       const ev: string[] = [];
       for (let t = 0; t < 120; t++) {
         const it: Intent[] = [NO_INTENT, NO_INTENT];
-        if (t === 0) it[thrower] = { ...NO_INTENT, catch: true, moveX: -a.facing };
+        if (t === 0) it[thrower] = press ? press(a.facing) : { ...NO_INTENT, throw: true };
         if (def.act && t === (def.at ?? 0)) it[1 - thrower] = def.act;
         stepWorld(w, it);
         for (const e of w.events) ev.push(e.type === 'deflect' ? (e.caught ? 'caught' : 'deflect') : e.type);
@@ -185,12 +185,17 @@ check('blades can clash (swept blade-vs-blade works)', clashes > 0);
     const second = throwAt(0, 'mid', { stance: 'mid' }, 4, (w) => { w.fighters[0]!.sidearm = false; });
     check('without the wakizashi the katana is thrown: disarmed, and it lands as a drop', second.a.disarmed && second.a.weapon === FISTS && second.w.drops.length === 1 && second.ev.includes('deflect'));
     const off = throwAt(0, 'high', {}, 4, (w) => { w.rules = { ...w.rules, throws: false }; });
-    check('throws off: Catch + Back does nothing', !off.dead && off.a.sidearm && !off.ev.includes('throw'));
+    check('throws off: the throw button does nothing', !off.dead && off.a.sidearm && !off.ev.includes('throw'));
+    const backCatch = (f: number): Intent => ({ ...NO_INTENT, catch: true, moveX: -f });
+    const plain = throwAt(0, 'high', {}, 4, undefined, backCatch);
+    check('throw button rule: Catch + Back is a catch, not a throw', plain.a.sidearm && !plain.ev.includes('throw'));
+    const old = throwAt(0, 'high', {}, 4, (w) => { w.rules = { ...w.rules, throwButton: false }; }, backCatch);
+    check('old rule (older replays): Catch + Back still throws', !old.a.sidearm && old.ev.includes('throw'));
     const both = (sa: 'high' | 'mid' | 'low', sb: 'high' | 'mid' | 'low', clash = true) => {
       const w = createDuel(KATANA, KATANA, 4);
       w.rules = { ...w.rules, throwClash: clash };
       w.fighters[0]!.stance = sa; w.fighters[1]!.stance = sb;
-      for (let t = 0; t < 120; t++) stepWorld(w, t === 0 ? w.fighters.map((f) => ({ ...NO_INTENT, catch: true, moveX: -f.facing })) : [NO_INTENT, NO_INTENT]);
+      for (let t = 0; t < 120; t++) stepWorld(w, t === 0 ? w.fighters.map(() => ({ ...NO_INTENT, throw: true })) : [NO_INTENT, NO_INTENT]);
       return w.fighters.filter((f) => f.state.t === 'dead').length;
     };
     check('blade meets blade: same-height throws clash in the air, nobody dies', both('mid', 'mid') === 0 && both('high', 'high') === 0);

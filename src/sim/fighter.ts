@@ -228,7 +228,7 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
     cutPress && rules?.diveKick && down(intent) && !grounded(f) && f.state.t === 'idle' ? 'kick'
     : intent.attackNormal && !prev.attackNormal ? 'normal'
     : intent.attackReverse && !prev.attackReverse ? 'reverse'
-    : intent.catch && !prev.catch && rules?.throws && intent.moveX * f.facing < -0.5 ? 'throw'
+    : rules?.throws && (rules.throwButton ? !!intent.throw && !prev.throw : intent.catch && !prev.catch && intent.moveX * f.facing < -0.5) ? 'throw'
     : intent.catch && !prev.catch && rules?.dirtKick && down(intent) && Math.abs(intent.moveX) < 0.5 && grounded(f) ? 'dirt'
     : intent.catch && !prev.catch && rules?.catches ? (intent.moveX * f.facing > 0.5 ? 'shove' : 'catch')
     : intent.dodge && !prev.dodge ? (rules?.rollPast && intent.moveX * f.facing > 0.5 ? 'roll' : rules?.stickyFacing && intent.moveX * f.facing < -0.5 ? 'turn' : 'dodge')

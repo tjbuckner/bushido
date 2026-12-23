@@ -664,12 +664,12 @@ function trainingPanel(): void {
 /** How to Play (howto.ts): chapters played as scripted replays, captions on the page. */
 let howto: { list: Chapter[]; k: number; slowAt: number; endAt: number } | null = null;
 const GLYPH_HTML: Record<string, [string, string, string]> = {
-  sq: ['□', '#e07ab3', 'normal'], tri: ['△', '#4fc29a', 'reverse'], ci: ['○', '#e2605a', 'dodge'], x: ['✕', '#6f9ee6', 'jump'], l1: ['L1', '#c9c2b4', 'catch'],
+  sq: ['□', '#e07ab3', 'normal'], tri: ['△', '#4fc29a', 'reverse'], ci: ['○', '#e2605a', 'dodge'], x: ['✕', '#6f9ee6', 'jump'], l1: ['L1', '#c9c2b4', 'catch'], r1: ['R1', '#c9c2b4', 'throw'],
 };
 function glyphs(text: string): string {
-  return text.replace(/\[(sq|tri|ci|x|l1)\]/g, (_, b: string) => {
+  return text.replace(/\[(sq|tri|ci|x|l1|r1)\]/g, (_, b: string) => {
     const [g, c, k] = GLYPH_HTML[b]!;
-    return `<span class="hg" style="--c:${c}">${g}<i>${keyName(P1_KEYS[k as keyof typeof P1_KEYS])}</i></span>`;
+    return `<span class="hg" style="--c:${c}">${g}<i>${keyName(P1_KEYS[k as 'catch'])}</i></span>`;
   });
 }
 function startHowto(): void {
@@ -808,7 +808,7 @@ function merge(a: Intent, b: Intent): Intent {
   return {
     moveX: pick(a.moveX, b.moveX), moveY: pick(a.moveY, b.moveY),
     attackNormal: a.attackNormal || b.attackNormal, attackReverse: a.attackReverse || b.attackReverse,
-    jump: a.jump || b.jump, dodge: a.dodge || b.dodge, catch: a.catch || b.catch,
+    jump: a.jump || b.jump, dodge: a.dodge || b.dodge, catch: a.catch || b.catch, throw: !!(a.throw || b.throw),
   };
 }
 
@@ -818,7 +818,7 @@ const hudOpts = { prompts: true, learn: true, foeStance: true, look: 'film' as L
 const LEARNED = 12;
 const usedCounts: Partial<Record<Btn, number>> = JSON.parse(localStorage.getItem('chanbara.used') ?? '{}') as Partial<Record<Btn, number>>;
 const prevShown: Intent[] = [];
-const BTN_OF: [Btn, keyof Intent][] = [['sq', 'attackNormal'], ['tri', 'attackReverse'], ['ci', 'dodge'], ['x', 'jump'], ['l1', 'catch']];
+const BTN_OF: [Btn, keyof Intent][] = [['sq', 'attackNormal'], ['tri', 'attackReverse'], ['ci', 'dodge'], ['x', 'jump'], ['l1', 'catch'], ['r1', 'throw']];
 if (!(hudOpts.look in LOOKS)) hudOpts.look = 'film';
 { const ql = new URLSearchParams(location.search).get('look'); if (ql && ql in LOOKS) hudOpts.look = ql as LookId; }   // dev: ?look=game
 const grain = new FilmGrain(document.body);
@@ -2079,7 +2079,7 @@ function hudView(m: Match): HudView {
       if (changed) try { localStorage.setItem('chanbara.used', JSON.stringify(usedCounts)); } catch { /* private mode */ }
     }
     const learned = hudOpts.learn ? Object.fromEntries(BTN_OF.map(([b]) => [b, (usedCounts[b] ?? 0) >= LEARNED])) as Partial<Record<Btn, boolean>> : undefined;
-    players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: it, catches: m.world.rules.catches && controlLevels[slot] !== 'beginner', throws: m.world.rules.throws && controlLevels[slot] !== 'beginner', bareCatch: !!m.world.rules.barehandCatch, dirt: !!m.world.rules.dirtKick && controlLevels[slot] === 'expert', sheathe: !!m.world.rules.sheathe && controlLevels[slot] === 'expert', jump: controlLevels[slot] !== 'beginner',
+    players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: it, catches: m.world.rules.catches && controlLevels[slot] !== 'beginner', throws: m.world.rules.throws && controlLevels[slot] !== 'beginner', throwBtn: !!m.world.rules.throwButton, bareCatch: !!m.world.rules.barehandCatch, dirt: !!m.world.rules.dirtKick && controlLevels[slot] === 'expert', sheathe: !!m.world.rules.sheathe && controlLevels[slot] === 'expert', jump: controlLevels[slot] !== 'beginner',
       nearDrop: fighter.disarmed && m.world.drops.some((d) => Math.abs(d.x - fighter.pos.x) <= PICKUP.reach), hint: promptHint(m, fighter), learned });
   };
   if (mode === 'local') { add(0, 0, 'left', P1_KEYS); add(1, 1, 'right', P2_KEYS); }
@@ -2626,24 +2626,24 @@ engine.runRenderLoop(() => {
 // Menus: the screens get the game through this context (see menus.ts for the flow).
 
 const CONTROLS = `Keyboard P1  A/D move (double-tap forward: sprint · double-tap back: back-step) · W/S stance (S at low = crouch)
-             IJKL = the pad's buttons:  I vertical cut (△) · J horizontal cut (□) · L sidestep (○) · K jump (✕)
-             Space catch (L1) · Space + forward: shove · Space + back: throw (wakizashi first, then the katana)
+             I J K M = the pad's diamond:  I vertical cut (△) · J horizontal cut (□) · K sidestep (○) · M or Space jump (✕)
+             U catch (L1) · U + forward: shove · O throw (R1: wakizashi first, then the katana)
              Hold a cut: charge it (the blade glints when full; wins clashes, breaks catches)
              Blades crossed (same stance, close): change stance to flick their sword away
              In a jump, S + a cut: dive kick (knocks down; a catch or a live cut beats it) · Sprinting, S: slide under high cuts
-             Expert controls only: S + Space dirt kick · hold W at high stance: sheathe (next cut is a fast draw) · hold a cut: charge
-Keyboard P2  ←/→ move · ↑/↓ stance · , horizontal cut · ; vertical cut · . sidestep · / jump · RShift catch
-Gamepad     stick/d-pad move+stance · □/X horizontal cut · △/Y vertical cut · ○/B or R1 sidestep · ✕/A jump · L1 catch (+ forward: shove, + back: throw) · Start: pause
+             Expert controls only: S + U dirt kick · hold W at high stance: sheathe (next cut is a fast draw) · hold a cut: charge
+Keyboard P2  ←/→ move · ↑/↓ stance · , horizontal cut · ; vertical cut · . sidestep · / jump · RShift catch · ' throw
+Gamepad     stick/d-pad move+stance · □/X horizontal cut · △/Y vertical cut · ○/B sidestep · ✕/A jump · L1 catch (+ forward: shove) · R1 throw · Start: pause
 Kill replay R or Share/Select after a kill · Training room: 1 dummy behaviour · 2 its stance · 3 its cut
-Menus       ↑↓ choose · ←→ change · Enter/K/✕ confirm · Esc/L/○ back
+Menus       ↑↓ choose · ←→ change · Enter/M/✕ confirm · Esc/K/○ back
 Control levels (Options, per player): Beginner = move, stance, cuts, sidestep · Normal adds jump/catch/shove/throw · Expert = all
-Anytime     H hitboxes · P PS1 filter · C CRT · \\ pause · . (while paused) step one frame`;
-// Mute: a speaker in the bottom-left corner of the frame, always there (and M on the keyboard).
+Anytime     H hitboxes · P PS1 filter · C CRT · 0 mute · \\ pause · . (while paused) step one frame`;
+// Mute: a speaker in the bottom-left corner of the frame, always there (and 0 on the keyboard: M is jump).
 const muteBtn = document.createElement('button');
 muteBtn.className = 'mute-btn';
 const drawMute = () => {
   const off = SOUND.muted || SOUND.volume === 0;
-  muteBtn.title = off ? 'Sound off (M)' : 'Sound on (M)';
+  muteBtn.title = off ? 'Sound off (0)' : 'Sound on (0)';
   muteBtn.setAttribute('aria-label', muteBtn.title);
   muteBtn.innerHTML = `<svg viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges"><path fill="currentColor" d="M2 6h3l4-3h1v10H9l-4-3H2z"/>${off
     ? '<path fill="#d0101a" d="M11 6h1v1h1V6h1v1h-1v1h1v1h-1v1h-1V9h-1v1h-1V9h1V8h-1V7h1z"/>'
@@ -2652,7 +2652,7 @@ const drawMute = () => {
 const toggleMute = () => { unlockAudio(); if (SOUND.volume === 0) setVolume(0.7); else setMuted(!SOUND.muted); drawMute(); };
 muteBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleMute(); muteBtn.blur(); });
 muteBtn.addEventListener('keydown', (e) => e.preventDefault());   // Enter/Space belong to the game
-window.addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && !(e.target instanceof HTMLInputElement)) toggleMute(); });
+window.addEventListener('keydown', (e) => { if (e.code === 'Digit0' && !e.repeat && !(e.target instanceof HTMLInputElement)) toggleMute(); });
 drawMute();
 document.body.appendChild(muteBtn);
 // Fullscreen, next to mute (and F).

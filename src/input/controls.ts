@@ -10,7 +10,7 @@ import { NO_INTENT, type Intent } from '../sim/types';
  * - beginner: walk, stance up/down, the two cuts, sidestep. No catch / shove / throw / dirt kick, no
  *   jump, no charged cuts (a cut is one press), no hold-to-sheathe, no roll or turn off the sidestep.
  *   Catch still works while disarmed, to pick your sword back up.
- * - normal: adds jump, catch, shove, throw. Still no dirt kick, sheathe or charged cuts.
+ * - normal: adds jump, catch, shove, throw (its own button). Still no dirt kick, sheathe or charged cuts.
  * - expert: everything (the raw input).
  */
 export type ControlLevel = 'beginner' | 'normal' | 'expert';
@@ -56,6 +56,7 @@ export class ControlFilter {
     if (this.muteDown) out.moveY = 0;
     if (level === 'beginner') {
       out.jump = false;
+      out.throw = false;
       if (!f?.disarmed) out.catch = false;                  // still picks up a dropped sword
       if (raw.dodge && !prev.dodge) out.moveX = 0;          // a plain sidestep, never a roll or a turn
     }
