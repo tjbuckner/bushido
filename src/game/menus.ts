@@ -71,7 +71,7 @@ export interface MenuCtx {
   video: { ps1(): boolean; crt(): boolean; togglePs1(): void; toggleCrt(): void; screen: CrtScreen };
   sound: { volume(): number; setVolume(v: number): void };
   downloadLogs(): void;
-  hud: { prompts(): boolean; foeStance(): boolean; togglePrompts(): void; toggleFoeStance(): void; look(): LookId; setLook(id: LookId): void };
+  hud: { promptMode(): string; prompts(): boolean; foeStance(): boolean; togglePrompts(): void; toggleFoeStance(): void; look(): LookId; setLook(id: LookId): void };
   controlsText: string;
 }
 
@@ -307,7 +307,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'CRT settings…', act: () => screens.push('crt') },
         { label: 'Look', value: () => LOOKS[ctx.hud.look()].name, sub: 'Kurosawa film: B&W, only blood in colour · Noir · Video game · Colour film',
           change: (d: number) => { const ids = Object.keys(LOOKS) as LookId[]; ctx.hud.setLook(ids[(ids.indexOf(ctx.hud.look()) + (d < 0 ? ids.length - 1 : 1)) % ids.length]!); } },
-        { label: 'Button prompts', value: () => (ctx.hud.prompts() ? 'On' : 'Off'), sub: 'The controller diagram beside each fighter. Hide it once you know the controls.', change: () => ctx.hud.togglePrompts() },
+        { label: 'Button prompts', value: () => ctx.hud.promptMode(), sub: 'The controller diagram beside each fighter. Learning: a label fades once you\u2019ve used that button a dozen times.', change: () => ctx.hud.togglePrompts() },
         { label: 'Enemy stance', value: () => (ctx.hud.foeStance() ? 'Shown' : 'Hidden'), sub: 'Hidden makes catches a real read.', change: () => ctx.hud.toggleFoeStance() },
         { label: 'Title logo', value: () => (titleLogo() === 'brush' ? 'Brush 剣' : 'Chunky チャンバラ'), sub: 'Which logo the title screen shows.',
           change: () => setTitleLogo(titleLogo() === 'brush' ? 'chunky' : 'brush') },
@@ -403,7 +403,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       items: () => [
         { label: 'RESUME', act: () => ctx.resume() },
         { label: 'Controls…', act: () => screens.push('controls') },
-        { label: 'Button prompts', value: () => (ctx.hud.prompts() ? 'On' : 'Off'), change: () => ctx.hud.togglePrompts() },
+        { label: 'Button prompts', value: () => ctx.hud.promptMode(), change: () => ctx.hud.togglePrompts() },
         ...(ctx.isOnline() ? [] : [{ label: 'Restart', act: () => ctx.restart() }]),
         { label: ctx.isOnline() ? 'LEAVE MATCH' : 'QUIT TO TITLE', act: () => (ctx.isOnline() ? ctx.online.leave() : ctx.quitToTitle()) },
       ],

@@ -10,7 +10,7 @@ import type { KeyMap } from '../input/input';
  * Presentation only: reads the fighter and the player's current intent, never the sim's internals.
  */
 
-type Btn = 'tri' | 'sq' | 'ci' | 'x' | 'l1';
+export type Btn = 'tri' | 'sq' | 'ci' | 'x' | 'l1';
 type Label = { text: string; kanji?: string } | null;
 const GLYPH: Record<Btn, string> = { tri: '△', sq: '□', ci: '○', x: '✕', l1: 'L1' };
 const COLOR: Record<Btn, string> = { tri: '#4fc29a', sq: '#e07ab3', ci: '#e2605a', x: '#6f9ee6', l1: '#c9c2b4' };
@@ -40,12 +40,15 @@ export interface PromptPlayer {
   throws?: boolean;      // rules.throws
   nearDrop: boolean;     // disarmed and standing over a dropped weapon
   bareCatch?: boolean;   // rules.barehandCatch: bare hands can catch a blade
+  hint?: string | null;  // a one-line tip for the moment (enemy behind you, they're open...)
+  learned?: Partial<Record<Btn, boolean>>;   // used often enough: the label fades (unless it says something unusual)
 }
 
 function verbs(p: PromptPlayer): Record<Btn, Label> {
   const f = p.fighter;
   const fwd = p.intent.moveX * f.facing > 0.5, back = p.intent.moveX * f.facing < -0.5;
   const thrown = f.sidearm ? f.weapon.sidearm : f.weapon.throwable;
+  if (f.state.t === 'lock') return { sq: { text: 'MASH!' }, tri: { text: 'MASH!' }, ci: null, x: null, l1: null };   // blade lock
   // The cut you'd throw from this stance, named by the weapon's data.
   const cut = (kind: 'normal' | 'reverse'): Label => {
     const m = f.weapon.moves.find((mv) => mv.stance === f.stance && mv.kind === kind);
@@ -67,7 +70,7 @@ const HELD: Record<Btn, (i: Intent) => boolean> = {
 
 export function promptsHtml(p: PromptPlayer, over = false): string {
   const f = p.fighter;
-  const free = (f.state.t === 'idle' || f.state.t === 'dodge') && f.hitstop === 0;
+  const free = (f.state.t === 'idle' || f.state.t === 'dodge' || f.state.t === 'lock') && f.hitstop === 0;
   const v = verbs(p);
   const parts = (Object.keys(POS) as Btn[]).map((b) => {
     const { x, y } = POS[b];
@@ -75,7 +78,9 @@ export function promptsHtml(p: PromptPlayer, over = false): string {
     const on = verb !== null;
     const cls = `pbtn${b === 'l1' ? ' shoulder' : ''}${on ? '' : ' off'}${HELD[b](p.intent) ? ' held' : ''}`;
     const key = p.pad ? '' : `<span class="pkey">${keyName(p.keys[KEY_OF[b]])}</span>`;
-    const text = verb ? `<span class="pverb" style="left:${x}px;top:${y + (b === 'l1' ? 22 : verb?.kanji ? 37 : 30)}px">${verb.text}${verb.kanji ? `<em>${verb.kanji}</em>` : ''}</span>` : '';
+    // Learned: the usual label fades; unusual ones (Shove, Throw, Blade catch, MASH!) always show.
+    const usual = b === 'l1' ? !!verb && verb.text.startsWith('Catch') : verb?.text !== 'MASH!';
+    const text = verb && !(p.learned?.[b] && usual) ? `<span class="pverb" style="left:${x}px;top:${y + (b === 'l1' ? 22 : verb?.kanji ? 37 : 30)}px">${verb.text}${verb.kanji ? `<em>${verb.kanji}</em>` : ''}</span>` : '';
     return `<div class="${cls}" style="left:${x}px;top:${y}px;--c:${COLOR[b]}"><span class="pglyph">${GLYPH[b]}</span>${key}</div>${on ? text : ''}`;
   });
   // The stick: stance up/down, and crouch while at low.
@@ -83,6 +88,7 @@ export function promptsHtml(p: PromptPlayer, over = false): string {
   const dn = p.pad ? '' : `<span class="pkey low">${keyName(p.keys.down)}</span>`;
   const stickLabel = f.stance === 'low' ? (f.crouching ? 'Rise' : 'Crouch ↓') : 'Stance';
   parts.push(`<div class="pstick" style="left:50px;top:100px">✚${up}${dn}</div><span class="pverb" style="left:50px;top:134px">${stickLabel}</span>`);
+  if (p.hint) parts.push(`<div class="phint">${p.hint}</div>`);
   return `<div class="prompts${over ? ' over' : free ? '' : ' busy'}">${parts.join('')}</div>`;
 }
 
@@ -98,6 +104,9 @@ export const PROMPTS_CSS = `
 .hud .prompt-wrap { transform: scale(0.8); }
 .hud .prompt-wrap.right { right: 6px; transform-origin: bottom right; } .hud .prompt-wrap.left { left: 40px; transform-origin: bottom left; }   /* the catch label hangs left of its button */
 .hud .prompts { position: relative; width: 100%; height: 100%; transition: opacity 120ms; font-family: 'Trebuchet MS', sans-serif; }
+.hud .prompts .phint { position: absolute; left: 0; right: 0; top: -34px; text-align: center; font: bold 15px 'Trebuchet MS', sans-serif; color: #fff8e4; text-shadow: 2px 2px 0 #000, -1px -1px 0 #000; animation: phint 0.5s ease-out; }
+.hud .prompts .phint b { color: #e8383f; }
+@keyframes phint { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .hud .prompts.busy { opacity: 0.6; }
 .hud .prompts.over { opacity: 0.45; }
 .hud .pbtn { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%;

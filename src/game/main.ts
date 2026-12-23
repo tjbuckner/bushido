@@ -22,7 +22,7 @@ import { callParts, clipIndex, loadVoice, say } from '../render/voice';
 import { FilmGrain } from '../render/film';
 import { LOOK, LOOKS, playerColors, type LookId } from '../render/ps1';
 import { downloadLogs, logNote, logTick, startLog } from './playlog';
-import { keyName } from './prompts';
+import { keyName, type Btn } from './prompts';
 import { Ragdoll } from '../render/ragdoll';
 import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
 import { lockFeet, newFootLock, type FootLock } from '../render/footlock';
@@ -737,7 +737,12 @@ function merge(a: Intent, b: Intent): Intent {
 }
 
 /** HUD preferences (saved): button prompts and showing the opponent's stance. */
-const hudOpts = { prompts: true, foeStance: true, look: 'film' as LookId, ...JSON.parse(localStorage.getItem('chanbara.hud') ?? '{}') as object } as { prompts: boolean; foeStance: boolean; look: LookId };
+const hudOpts = { prompts: true, learn: true, foeStance: true, look: 'film' as LookId, ...JSON.parse(localStorage.getItem('chanbara.hud') ?? '{}') as object } as { prompts: boolean; learn: boolean; foeStance: boolean; look: LookId };
+/** Button presses per prompt button (all local players), saved: a label fades once it's been used LEARNED times. */
+const LEARNED = 12;
+const usedCounts: Partial<Record<Btn, number>> = JSON.parse(localStorage.getItem('chanbara.used') ?? '{}') as Partial<Record<Btn, number>>;
+const prevShown: Intent[] = [];
+const BTN_OF: [Btn, keyof Intent][] = [['sq', 'attackNormal'], ['tri', 'attackReverse'], ['ci', 'dodge'], ['x', 'jump'], ['l1', 'catch']];
 if (!(hudOpts.look in LOOKS)) hudOpts.look = 'film';
 { const ql = new URLSearchParams(location.search).get('look'); if (ql && ql in LOOKS) hudOpts.look = ql as LookId; }   // dev: ?look=game
 const grain = new FilmGrain(document.body);
@@ -1812,6 +1817,19 @@ function hideOccluders(): void {
   occluders = want;
 }
 
+/** A one-line tip for the moment, above the button prompts (only for moves the rules allow). */
+function promptHint(m: Match, f: Fighter): string | null {
+  if (m.phase !== 'fight' || f.state.t === 'dead') return null;
+  const r = m.world.rules, foes = m.world.fighters.filter((o) => o.team !== f.team && o.state.t !== 'dead');
+  const ahead = foes.find((o) => (o.pos.x - f.pos.x) * f.facing > 0);
+  // They're wide open: lost a blade lock, staggered by a Perfect Defense, frozen by a perfect dodge.
+  const open = foes.find((o) => o.state.t === 'stagger' && !o.state.down && o.state.duration - o.state.frame > 14 && (o.state.duration === LOCK.open || o.state.duration === o.weapon.staggerFrames));
+  if (open && f.state.t === 'idle') return 'They\u2019re open: <b>cut now!</b>';
+  if (r.stickyFacing && foes.some((o) => (o.pos.x - f.pos.x) * f.facing < 0 && Math.abs(o.pos.x - f.pos.x) < 2.5)) return 'Enemy behind you: <b>○ + away</b> turns round';
+  if (f.disarmed && r.barehandCatch && ahead && !m.world.drops.length) return 'No sword: <b>L1</b> at their cut\u2019s height takes the blade';
+  return null;
+}
+
 /** Who plays on this screen: local humans get prompts (P1 bottom-right, or left/right in local 2P). */
 function hudView(m: Match): HudView {
   const players: HudView['players'] = [];
@@ -1820,8 +1838,18 @@ function hudView(m: Match): HudView {
     // On the side of the screen your fighter is on (which flips only when you cross the opponent).
     const foe = m.world.fighters.find((o) => o.team !== fighter?.team);
     const side = fighter && foe && fighter.pos.x > foe.pos.x ? 'right' : 'left';
-    if (fighter) players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: shownIntents[slot] ?? NO_INTENT, catches: m.world.rules.catches, throws: m.world.rules.throws, bareCatch: !!m.world.rules.barehandCatch,
-      nearDrop: fighter.disarmed && m.world.drops.some((d) => Math.abs(d.x - fighter.pos.x) <= PICKUP.reach) });
+    if (!fighter) return;
+    // Count fresh presses (live fights only) toward each button's label fading.
+    const it = shownIntents[slot] ?? NO_INTENT, was = prevShown[slot] ?? NO_INTENT;
+    prevShown[slot] = it;
+    if (m.phase === 'fight' && !killReplay && mode !== 'demo') {
+      let changed = false;
+      for (const [b, k] of BTN_OF) if (it[k] && !was[k] && (usedCounts[b] ?? 0) < LEARNED) { usedCounts[b] = (usedCounts[b] ?? 0) + 1; changed = true; }
+      if (changed) try { localStorage.setItem('chanbara.used', JSON.stringify(usedCounts)); } catch { /* private mode */ }
+    }
+    const learned = hudOpts.learn ? Object.fromEntries(BTN_OF.map(([b]) => [b, (usedCounts[b] ?? 0) >= LEARNED])) as Partial<Record<Btn, boolean>> : undefined;
+    players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: it, catches: m.world.rules.catches, throws: m.world.rules.throws, bareCatch: !!m.world.rules.barehandCatch,
+      nearDrop: fighter.disarmed && m.world.drops.some((d) => Math.abs(d.x - fighter.pos.x) <= PICKUP.reach), hint: promptHint(m, fighter), learned });
   };
   if (mode === 'local') { add(0, 0, 'left', P1_KEYS); add(1, 1, 'right', P2_KEYS); }
   else if (mode === 'bot' || mode === 'training') add(0, 0, 'right', P1_KEYS);
@@ -2413,7 +2441,8 @@ const menuCtx: MenuCtx = {
   downloadLogs,
   hud: {
     prompts: () => hudOpts.prompts, foeStance: () => hudOpts.foeStance,
-    togglePrompts: () => { hudOpts.prompts = !hudOpts.prompts; saveHud(); },
+    togglePrompts: () => { if (hudOpts.prompts && hudOpts.learn) hudOpts.learn = false; else if (hudOpts.prompts) hudOpts.prompts = false; else { hudOpts.prompts = true; hudOpts.learn = true; } saveHud(); },
+    promptMode: () => (!hudOpts.prompts ? 'Off' : hudOpts.learn ? 'Learning' : 'Always'),
     toggleFoeStance: () => { hudOpts.foeStance = !hudOpts.foeStance; saveHud(); },
     look: () => hudOpts.look,
     setLook: (id: LookId) => { hudOpts.look = id; saveHud(); applyMono(); },
