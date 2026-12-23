@@ -32,11 +32,20 @@ function sliders(): void {
   $<HTMLSelectElement>('fx').value = s.fx;
   $<HTMLInputElement>('barks').checked = s.barks;
 }
+const syncDup = (): void => {
+  $<HTMLInputElement>('enabled2').checked = s.enabled; $<HTMLInputElement>('enabled').checked = s.enabled;
+  $<HTMLInputElement>('volume2').value = String(s.volume); $<HTMLOutputElement>('volume2-o').textContent = s.volume.toFixed(2);
+  $<HTMLInputElement>('volume').value = String(s.volume); $<HTMLOutputElement>('volume-o').textContent = s.volume.toFixed(2);
+  $<HTMLSelectElement>('chatter').value = s.chatter;
+};
+$<HTMLInputElement>('enabled2').onchange = (e) => { s.enabled = (e.target as HTMLInputElement).checked; saveVoice(s); syncDup(); };
+$<HTMLInputElement>('volume2').oninput = (e) => { s.volume = Number((e.target as HTMLInputElement).value); saveVoice(s); syncDup(); };
+$<HTMLSelectElement>('chatter').onchange = (e) => { s.chatter = (e.target as HTMLSelectElement).value as VoiceSettings['chatter']; saveVoice(s); };
 $<HTMLSelectElement>('fx').onchange = (e) => { s.fx = (e.target as HTMLSelectElement).value as Fx; saveVoice(s); };
 $<HTMLInputElement>('barks').onchange = (e) => { s.barks = (e.target as HTMLInputElement).checked; saveVoice(s); };
 $<HTMLSelectElement>('style').onchange = (e) => { s.style = (e.target as HTMLSelectElement).value as CallStyle; saveVoice(s); };
-$<HTMLInputElement>('enabled').onchange = (e) => { s.enabled = (e.target as HTMLInputElement).checked; saveVoice(s); };
-$('reset').onclick = () => { s = { ...VOICE_DEFAULTS, enabled: s.enabled }; saveVoice(s); sliders(); fillVoices(); };
+$<HTMLInputElement>('enabled').onchange = (e) => { s.enabled = (e.target as HTMLInputElement).checked; saveVoice(s); syncDup(); };
+$('reset').onclick = () => { s = { ...VOICE_DEFAULTS, enabled: s.enabled }; saveVoice(s); sliders(); syncDup(); fillVoices(); };
 $('copy').onclick = () => { void navigator.clipboard.writeText(JSON.stringify(s)); $('copy').textContent = 'Copied'; setTimeout(() => { $('copy').textContent = 'Copy settings'; }, 1200); };
 
 function fillVoices(): void {
@@ -72,6 +81,7 @@ $('phrases').innerHTML = PHRASES.map((p) => `<button>${p}</button>`).join('');
 $('phrases').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) say([b.textContent ?? ''], s); };
 
 sliders();
+syncDup();
 fillVoices();
 
 // Recorded clips: voice pickers and the bark board (public/voice/index.json from scripts/voicevox.ts).

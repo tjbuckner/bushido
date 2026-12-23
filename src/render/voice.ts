@@ -22,16 +22,26 @@ export interface VoiceSettings {
   tape: number;           // clip playback rate (tape-style: faster = higher)
   fx: Fx;
   barks: boolean;         // match barks (start, end, events, Kurosawa), not just the kill call
+  chatter: Chatter;       // how often the barks speak
 }
+
+/** quiet: the kill call, round start and match end only. normal: plus events now and then.
+ *  chatty: every event, plus the extras (見事 on clean kills, 武士の情け, 速い…). */
+export type Chatter = 'quiet' | 'normal' | 'chatty';
 
 export type Fx = 'none' | 'hall' | 'echo' | 'distant' | 'film';
 
-export const VOICE_DEFAULTS: VoiceSettings = { enabled: false, voice: '', rate: 0.9, pitch: 0.8, volume: 1, style: 'referee', gap: 220, delay: 450,
-  clipVoice: 'kenzaki', kuroVoice: 'jii', tape: 1, fx: 'hall', barks: true };
+export const VOICE_DEFAULTS: VoiceSettings = { enabled: true, voice: '', rate: 0.9, pitch: 0.8, volume: 0.85, style: 'referee', gap: 220, delay: 450,
+  clipVoice: 'kenzaki', kuroVoice: 'jii', tape: 1, fx: 'hall', barks: true, chatter: 'normal' };
+/** Settings saved before a field existed get its default (see loadVoice); bump to reset a field for everyone. */
 const KEY = 'chanbara.voice';
 
 export function loadVoice(): VoiceSettings {
-  try { return { ...VOICE_DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<VoiceSettings>) }; } catch { return { ...VOICE_DEFAULTS }; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<VoiceSettings>;
+    if (saved.chatter === undefined) { delete saved.enabled; delete saved.volume; }   // saved before the voice was on by default
+    return { ...VOICE_DEFAULTS, ...saved };
+  } catch { return { ...VOICE_DEFAULTS }; }
 }
 export function saveVoice(s: VoiceSettings): void { localStorage.setItem(KEY, JSON.stringify(s)); }
 
@@ -135,11 +145,11 @@ function chain(c: AudioContext, fx: Fx, volume: number): AudioNode {
 }
 let sources: AudioBufferSourceNode[] = [];
 /** Play clips in order with `gap` ms between; false if any part has no clip (caller falls back). */
-async function playClips(parts: string[], voice: string, s: VoiceSettings, startDelay: number, token: number): Promise<boolean> {
+async function playClips(parts: string[], voice: string, s: VoiceSettings, startDelay: number, token: number, gain: number): Promise<boolean> {
   if (!index || !voice || parts.some((p) => !index!.files[p])) return false;
   const bufs = await Promise.all(parts.map((p) => clip(voice, p)));
   if (bufs.some((b) => !b) || token !== playToken) return !bufs.some((b) => !b);
-  const c = audio(), input = chain(c, s.fx, s.volume);
+  const c = audio(), input = chain(c, s.fx, s.volume * gain);
   let t = c.currentTime + startDelay / 1000;
   for (const b of bufs as AudioBuffer[]) {
     const src = c.createBufferSource(); src.buffer = b; src.playbackRate.value = s.tape; src.connect(input); src.start(t);
@@ -151,10 +161,13 @@ async function playClips(parts: string[], voice: string, s: VoiceSettings, start
 let playToken = 0;
 
 /** Say these parts: clips in `voice` if they all exist, else the browser voice. */
-export function say(parts: string[], s: VoiceSettings, startDelay = 0, voice = s.clipVoice): void {
+export function say(parts: string[], s: VoiceSettings, startDelay = 0, voice = s.clipVoice, opts: { clipsOnly?: boolean; gain?: number } = {}): void {
   stopVoice();
-  const token = ++playToken;
-  void clipIndex().then(() => playClips(parts, voice, s, startDelay, token)).then((ok) => { if (!ok && token === playToken) speakParts(parts, s, startDelay, true); });
+  const token = ++playToken, gain = opts.gain ?? 1;
+  void clipIndex().then(() => playClips(parts, voice, s, startDelay, token, gain)).then((ok) => {
+    // In game, no clip = silence (the browser voice varies too much between machines), unless it was picked on purpose.
+    if (!ok && token === playToken && (!opts.clipsOnly || !voice)) speakParts(parts, { ...s, volume: s.volume * gain }, startDelay, true);
+  });
 }
 
 let timers: number[] = [];

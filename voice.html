@@ -35,7 +35,13 @@
     <div class="row"><label>Effect</label><select id="fx">
       <option value="none">None (dry)</option><option value="hall">Hall: a dojo's reverb</option><option value="echo">Echo: across a valley</option>
       <option value="distant">Distant: called from far off</option><option value="film">Film: old optical soundtrack</option></select></div>
-    <div class="row"><label></label><label style="min-width:0"><input type="checkbox" id="barks"> Match barks in game (start, end, events, Kurosawa), not just the kill call</label></div>
+    <div class="row"><label>Voice level</label><input type="range" id="volume2" min="0" max="1" step="0.05"><output id="volume2-o"></output> <span class="note">(times the game's volume)</span></div>
+    <div class="row"><label>How often</label><select id="chatter">
+      <option value="quiet">Quiet: kill call, round start, match end</option>
+      <option value="normal">Normal: plus events now and then (half the time, 6 s apart)</option>
+      <option value="chatty">Chatty: every event, plus 見事 / 武士の情け / 投げ (2.5 s apart)</option></select></div>
+    <div class="row"><label></label><label style="min-width:0"><input type="checkbox" id="enabled2"> <b>Voice in game</b></label>
+      <label style="min-width:0"><input type="checkbox" id="barks"> barks too (start, end, events, Kurosawa), not just the kill call</label></div>
 
     <h2>BARKS</h2>
     <div id="barkboard"></div>
