@@ -415,8 +415,8 @@ MUSASHI_COSTUMES = {
     # Samurai II duelist: cream kimono with brown round crests on the sleeves, a brown sleeveless vest with a
     # white yoke dotted in brown and ochre lapels, ochre sash, striped hakama waistband over a blue hakama
     # tucked into gaiters, white headband, neat topknot.
-    0: dict(name='Duelist', style='hakama', kimono='#dccdae', crest='#5a3a26', hakama='#2f4472', obi='#b08a4a',
-            collar='#f0e8d4', hair='#15110e', band='#ece7da', wraps='#354b7d', tabi='#2a2a33', vest='#6b3f22', yoke='#efe8d8',
+    0: dict(name='Duelist', style='hakama', kimono='#dccdae', crest='#5a3a26', hakama='#38455f', obi='#b08a4a',
+            collar='#f0e8d4', hair='#15110e', band='#ece7da', wraps='#3b4a6b', tabi='#2a2a33', vest='#6b3f22', yoke='#efe8d8',
             lapel='#b4893e', cord='#3a2a24', neat=True, skin='#b07e42', head_scale=0.86, head_lift=0.018, painted=True),
     # Wild youth (Samurai I: Takezo before he becomes Musashi): a dark brown robe with a pale leaf print,
     # black obi, bare shins, untidy hair, no headband. Same head as the duelist (the face projection fits).
@@ -469,9 +469,9 @@ def musashi(atlas, c):
         atlas.fill(64, 64, 64, 64, vest)
         # Shoulder patches: cream squares dotted brown, two at the front beside the lapels, two on the back.
         def patch(x0, x1, cols):
-            atlas.fill(x0, Y(0.5), x1 - x0, Y(0.27) - Y(0.5), yoke)
+            atlas.fill(x0, Y(0.6), x1 - x0, Y(0.37) - Y(0.6), yoke)    # from the shoulder shelf down (target: high on the vest)
             w = (x1 - x0) / cols
-            for row, yy in enumerate((Y(0.44), Y(0.34))):
+            for row, yy in enumerate((Y(0.495), Y(0.415))):   # both rows below the shelf (0.525 up faces the sky)
                 for k in range(cols - row % 2):
                     atlas.ellipse(x0 + w * (k + 0.5 + 0.5 * (row % 2)), yy, 0.85, 0.85 * ASPECT, crest)
         patch(66.5, 74.6, 3)
