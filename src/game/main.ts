@@ -230,7 +230,7 @@ function startKillReplay(): void {
   copy.world = cloneWorld(history[from]!.world);
   copy.phase = 'fight';
   copy.phaseTick = 1e6;   // long past the round start (no BEGIN banner)
-  for (const v of views) { v.puppet.root.setEnabled(false); v.ghost.root.setEnabled(false); v.hitboxes.enabled = false; }
+  for (const v of views) { v.puppet.root.setEnabled(false); v.ghost.root.setEnabled(false); v.hitboxes.enabled = false; for (const t of v.trail) t.root.setEnabled(false); }
   const liveViews = views;
   views = [];
   buildViews(copy);
@@ -389,6 +389,7 @@ interface View {
   key: string;                            // pool key (character + costume), see viewPool
   puppet: Puppet; hitboxes: HitboxOverlay;
   ghost: Puppet; ghostFlash: number;      // dodge afterimage
+  trail: Puppet[]; trailBuf: { x: number; y: number; z: number; ry: number; j: Joints }[]; trailA: number;   // BB2-style afterimage trail on dodges and dashes
   lastFrame: number;                      // attack frame last tick (for telegraph sounds), -1 = not attacking
   prev: Vector3; deathT: number; winT: number; dripT: number;
   // blind prototype bookkeeping
@@ -434,23 +435,25 @@ function walkJoints(v: View, f: Fighter, dt: number) {
  * Puppet pool: building a fighter (cloning ~15 parts, its face texture, ghost, glint) cost 25-35 ms
  * at every round start. Retired views go back here by character + costume and are reset on reuse.
  */
-type ViewKit = Pick<View, 'puppet' | 'ghost' | 'hitboxes' | 'glint'>;
+type ViewKit = Pick<View, 'puppet' | 'ghost' | 'hitboxes' | 'glint' | 'trail'>;
 const viewPool = new Map<string, ViewKit[]>();
 const kitKey = (s: Side) => `${s.look.id}|${s.costume > 0 ? 1 : 0}`;
 function retireViews(list: View[]): void {
   for (const v of list) {
     v.heldSide?.dispose(); v.heldSide = null;          // parented to the puppet's arm
     v.puppet.root.setEnabled(false); v.ghost.root.setEnabled(false); v.hitboxes.enabled = false;
+    for (const t of v.trail) t.root.setEnabled(false);
     const k = v.key; if (!viewPool.has(k)) viewPool.set(k, []);
-    viewPool.get(k)!.push({ puppet: v.puppet, ghost: v.ghost, hitboxes: v.hitboxes, glint: v.glint });
+    viewPool.get(k)!.push({ puppet: v.puppet, ghost: v.ghost, hitboxes: v.hitboxes, glint: v.glint, trail: v.trail });
   }
 }
 function takeKit(s: Side, f: Fighter): ViewKit {
   const kit = viewPool.get(kitKey(s))?.pop();
-  if (kit) { kit.puppet.reset(); kit.ghost.reset(); return kit; }
+  if (kit) { kit.puppet.reset(); kit.ghost.reset(); for (const t of kit.trail) { t.reset(); t.root.setEnabled(true); t.setVisibility(0); } return kit; }
   const puppet = new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0);
   return { puppet, hitboxes: new HitboxOverlay(scene), glint: new Glint(scene, puppet.bones.weapon, f.weapon.bladeStart, f.weapon.bladeLength),
-    ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0) };
+    ghost: new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0),
+    trail: [0, 1].map(() => { const t = new Puppet(scene, s.look, s.look.costumes[0], s.costume > 0); t.setVisibility(0); return t; }) };
 }
 
 function buildViews(m: Match): void {
@@ -461,7 +464,7 @@ function buildViews(m: Match): void {
     const f = m.world.fighters[i]!;
     const kit = takeKit(s, f);
     return {
-      ...kit, key: kitKey(s), ghostFlash: 0, lastFrame: -1,
+      ...kit, key: kitKey(s), ghostFlash: 0, trailBuf: [], trailA: 0, lastFrame: -1,
       prev: new Vector3(f.pos.x, f.pos.y, f.pos.z), deathT: 0, winT: 0, dripT: 0,
       vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, severZone: null, sever: null, heldSide: null, deathKind: 'ragdoll', wound: null, notoBy: -1, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null, face: new FaceDriver(),
     };
@@ -556,11 +559,13 @@ function warmEffects(on: boolean): void {
       v.glint.update(1, 0, false);
       for (const gm of v.ghost.root.getChildMeshes()) if (gm.material !== ghostMat() && !gm.metadata?.bladeLine) gm.material = ghostMat();
       v.ghost.setVisibility(0.05);
+      const t0 = v.trail[0]; if (t0) { for (const gm of t0.root.getChildMeshes()) if (!gm.metadata?.bladeLine) gm.material = trailMat(); t0.setVisibility(0.05); }
       const pm = v.puppet.root.getChildMeshes()[0];
       if (pm) { pm.renderOverlay = true; pm.overlayAlpha = 0.002; }
     } else {
       v.glint.update(0, 0, false);
       v.ghost.setVisibility(0);
+      for (const t of v.trail) t.setVisibility(0);
       const pm = v.puppet.root.getChildMeshes()[0];
       if (pm) { pm.renderOverlay = false; pm.overlayAlpha = 0; }
       if (match?.structure === 'iai') silhouette(v.puppet, true);   // the warm-up borrowed the overlay
@@ -1032,6 +1037,15 @@ function ping(i: number, strength: number): void {
   rings.push({ mesh: ring, t: 0 });
 }
 
+let trailMatCache: StandardMaterial | null = null;
+/** The afterimage trail's colour: BB2's cyan (the mono look keeps only red, so it greys out there). */
+function trailMat(): StandardMaterial {
+  if (trailMatCache && trailMatCache.getScene() === scene) return trailMatCache;
+  const g = new StandardMaterial('trail', scene);
+  g.disableLighting = true; g.emissiveColor = Color3.FromHexString('#38e0ff');
+  g.diffuseColor = Color3.Black(); g.specularColor = Color3.Black(); g.needDepthPrePass = true;
+  return (trailMatCache = g);
+}
 let ghostMatCache: StandardMaterial | null = null;
 function ghostMat(): StandardMaterial {
   if (ghostMatCache && ghostMatCache.getScene() === scene) return ghostMatCache;
@@ -2085,6 +2099,18 @@ engine.runRenderLoop(() => {
         for (const gm of v.ghost.root.getChildMeshes()) if (gm.material !== ghostMat() && !gm.metadata?.bladeLine) gm.material = ghostMat();
         v.ghost.setVisibility(Math.max(dodging ? 0.22 : 0, v.ghostFlash * 0.7));
       } else v.ghost.setVisibility(0);
+      // Afterimage trail (BB2 leaves cyan copies behind fast moves): copies of where the fighter was
+      // 4 and 8 frames ago while dodging, rolling or dashing, fading out once they slow down.
+      const fast = f.state.t === 'dodge' || (v.runAmt > 0.6 && f.state.t === 'idle');
+      v.trailA = fast ? Math.min(1, v.trailA + dt * 10) : Math.max(0, v.trailA - dt * 4);
+      if (ts > 0) { v.trailBuf.unshift({ x: p.root.position.x, y: p.root.position.y, z: p.root.position.z, ry: p.root.rotation.y, j: jointsOf(f) }); if (v.trailBuf.length > 9) v.trailBuf.pop(); }
+      v.trail.forEach((t, k) => {
+        const s = v.trailBuf[(k + 1) * 4];
+        if (!s || v.trailA <= 0) { t.setVisibility(0); return; }
+        t.root.position.set(s.x, s.y, s.z); t.root.rotation.y = s.ry; t.setJoints(s.j);
+        for (const gm of t.root.getChildMeshes()) if (gm === t.shadow) gm.isVisible = false; else if (gm.material !== trailMat() && !gm.metadata?.bladeLine) gm.material = trailMat();
+        t.setVisibility(v.trailA * (k === 0 ? 0.32 : 0.16));
+      });
       // Wounds bleed: drips from cut limbs while alive, a slow pool once dead.
       const wounded = (Object.keys(f.wounds) as (keyof typeof f.wounds)[]).filter((z) => f.wounds[z] > 0);
       if (wounded.length && m.phase !== 'intro') {
