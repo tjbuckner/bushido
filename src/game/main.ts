@@ -157,6 +157,8 @@ const settings = {
 let mode: Mode = 'bot';
 /** Gauntlet run (gauntlet.ts): which fight we're on; null outside a gauntlet. `next` guards the hand-over. */
 let gauntlet: { k: number; next: boolean } | null = null;
+/** roundSeq of the last DISHONOURED callout (once per round). */
+let shameCalled = -1;
 /** Dev: &first=N plays first to N; &results=1 lets bot-vs-bot end on the results screen too. */
 const devQ = new URLSearchParams(location.search);
 const devFirst = Number(devQ.get('first') ?? 0);
@@ -1447,6 +1449,14 @@ function afterTick(m: Match): void {
   // What each fighter was doing on the tick before (for COUNTER / PUNISH: what the victim was caught in).
   const before = lastStates.get(m);
   lastStates.set(m, w.fighters.map((f) => { const s = f.state; return s.t === 'attack' ? (s.frame < s.move.startup ? 'windup' : s.frame >= s.move.startup + s.move.active ? 'recovery' : 'active') : s.t; }));
+  // Bushido code: a dishonourable kill is called out once (the round still counts).
+  const sh = m.shame;
+  if (sh && shameCalled !== m.roundSeq && mode !== 'demo' && !killReplay) {
+    shameCalled = m.roundSeq;
+    const killer = w.fighters.findIndex((f) => f.team === sh.by);
+    hud.callout(Math.max(0, killer), 'DISHONOURED', sh.why === 'downed' ? '卑怯 · cut down an enemy on the ground' : '卑怯 · attacked during the bow', '#3a3a3a', 2.2);
+    bark('卑怯者！', { level: 'core', delay: 500, over: true });
+  }
   // The referee as teacher (teach.ts): a technique done to a local player is named and explained in their hint line.
   if (hudOpts.learn && !killReplay && mode !== 'demo') for (const e of w.events) for (const v of localHumans()) {
     const k = taught(e, v, before?.[v]);
@@ -2070,7 +2080,7 @@ engine.runRenderLoop(() => {
     if (paused) acc = 0;
     // Match over (offline): the results screen.
     // Gauntlet: a win moves on to the next fight (stage card, then a wipe into it); a loss or the last win ends the run.
-    if (gauntlet && !gauntlet.next && mode === 'bot' && match === m && m.phase === 'over' && m.phaseTick > 90 && m.matchWinner === 0 && gauntlet.k + 1 < GAUNTLET.length) {
+    if (gauntlet && !gauntlet.next && mode === 'bot' && match === m && m.phase === 'over' && m.phaseTick > 90 && m.matchWinner === 0 && !m.dishonoured(0) && gauntlet.k + 1 < GAUNTLET.length) {
       const g = gauntlet; g.next = true; g.k++;
       const st = STAGES.find((s) => s.id === GAUNTLET[g.k]?.stage);
       stageCard(g.k, st?.name ?? '', 2600, () => { if (gauntlet === g) { g.next = false; wipe.start(() => start('bot')); } });
@@ -2146,7 +2156,7 @@ engine.runRenderLoop(() => {
         p.setJoints(solvePose(victoryPose(p.look.weapon, v.winT), p.look.weapon.offHand));
       } else {
         v.winT = 0;
-        const intro = m.phase === 'intro' && (m.structure === 'duel' || m.round <= 1);
+        const intro = m.phase === 'intro' && !m.broke[i] && (m.structure === 'duel' || m.round <= 1);
         // Delayed death: the killer holds the end of the swing, frozen, until the loser falls.
         if (v.holdT > 0 && !v.holdPose && !(f.state.t === 'attack' && f.state.frame < f.state.move.startup + f.state.move.active + 4)) v.holdPose = jointsOf(f);
         if (v.holdPose) { v.holdT -= dt * ts; if (v.holdT <= 0) v.holdPose = null; }
@@ -2539,7 +2549,7 @@ const menuCtx: MenuCtx = {
     const sum = (k: 'perfects' | 'evades' | 'blocks') => m.log.reduce((a, r) => a + r[k], 0);
     return {
       winner: w ? `${w.name} WINS` : 'DRAW',
-      rank: gauntlet ? (m.matchWinner === 0 ? { kanji: '踏破', name: 'GAUNTLET CLEARED', why: `All ${GAUNTLET.length} opponents cut down.` } : { kanji: '無念', name: `FELL AT FIGHT ${gauntlet.k + 1} OF ${GAUNTLET.length}`, why: `Cut down by the ${GAUNTLET[gauntlet.k]?.name.toLowerCase()}.` })
+      rank: gauntlet ? (m.matchWinner === 0 && m.dishonoured(0) ? { kanji: '卑怯', name: 'DISHONOURED', why: `A dishonourable kill on the ${GAUNTLET[gauntlet.k]?.name.toLowerCase()}: the gauntlet ends here.` } : m.matchWinner === 0 ? { kanji: '踏破', name: 'GAUNTLET CLEARED', why: `All ${GAUNTLET.length} opponents cut down.` } : { kanji: '無念', name: `FELL AT FIGHT ${gauntlet.k + 1} OF ${GAUNTLET.length}`, why: `Cut down by the ${GAUNTLET[gauntlet.k]?.name.toLowerCase()}.` })
         : w ? rankOf(m.log, m.matchWinner, m.structure) : null,
       lines: [`${m.sides.map((s) => `${s.name} ${s.wins}`).join(' – ')}`,
         `${m.log.length} ${m.structure === 'tug' ? 'kills' : 'rounds'} · perfect defenses ${sum('perfects')} · perfect dodges ${sum('evades')} · blocks ${sum('blocks')}`],

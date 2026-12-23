@@ -73,6 +73,8 @@ export interface RoundLog {
   deflects: number;              // thrown blades guarded, knocked aside or caught
   flicks: number;                // swords knocked away by a stance flick (Ruleset.stanceFlick)
   disarms: number;
+  dishonour?: number;            // team that won by a dishonourable kill (Ruleset.bushidoCode), -1 none
+  why?: string;                  // 'downed' | 'fleeing'
 }
 
 export interface MatchSnapshot {
@@ -82,7 +84,8 @@ export interface MatchSnapshot {
   up: number[];
   king: { seat: number[]; line: number[]; wins: number[] } | null;
   iai: IaiState | null;
-  tally: { hits: Partial<Record<Zone, number>>; clashes: number; perfects: number; blocks: number; evades: number; catches: number; shoves: number; throws: number; throwKills: number; deflects: number; flicks: number; disarms: number };
+  broke: boolean[];
+  tally: { hits: Partial<Record<Zone, number>>; clashes: number; perfects: number; blocks: number; evades: number; catches: number; shoves: number; throws: number; throwKills: number; deflects: number; flicks: number; disarms: number; dishonour: number; why: string };
 }
 
 export class Match {
@@ -95,11 +98,13 @@ export class Match {
   roundTicks = 0;
   lastResult = '';
   readonly log: RoundLog[] = [];
+  /** Bushido code: sides that broke the bow (attacked during the intro) this round; they can move and cut while the other still bows. */
+  broke: boolean[] = [];
   private bots: (Bot | null)[] = [];
   /** The intents the world was stepped with last tick (bots included). Output only, for kill replays. */
   lastIntents: Intent[] = [];
   private fatalZone = '';
-  private tally = { hits: {} as Partial<Record<Zone, number>>, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, throws: 0, throwKills: 0, deflects: 0, flicks: 0, disarms: 0 };
+  private tally = { hits: {} as Partial<Record<Zone, number>>, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, throws: 0, throwKills: 0, deflects: 0, flicks: 0, disarms: 0, dishonour: -1, why: '' };
   /** Tug of war state. screen: 0 = middle, + toward side 0's end. seq counts screen changes (the
    *  renderer wipes on change). respawnIn: ticks until a downed fighter returns, -1 = up. */
   tug = { screen: 0, seq: 0, respawnIn: [-1, -1], slow: 0, hold: 0, winner: -1 };
@@ -140,6 +145,10 @@ export class Match {
   /** Side index that has right of way in tug of war, -1 if nobody. */
   get runner(): number { return this.world.tug?.runner ?? -1; }
   /** Which side won the match (once phase is 'over'). */
+  /** This round's dishonourable kill (Ruleset.bushidoCode), until the round is logged. */
+  get shame(): { by: number; why: string } | null { return this.tally.dishonour >= 0 ? { by: this.tally.dishonour, why: this.tally.why } : null; }
+  /** Did this team win any round of the match dishonourably? */
+  dishonoured(team: number): boolean { return this.log.some((r) => r.dishonour === team && r.winner === team) || this.shame?.by === team; }
   get matchWinner(): number {
     if (this.structure === 'tug') return this.tug.winner;
     const best = Math.max(...this.sides.map((s) => s.wins));
@@ -148,6 +157,7 @@ export class Match {
   }
 
   nextRound(): void {
+    this.broke = this.sides.map(() => false);
     this.round++;
     this.roundSeq++;
     // Brawl (3-4 sides, everyone for themselves): spread evenly across the floor, facing the middle.
@@ -160,7 +170,7 @@ export class Match {
       this.world.tug = { runner: -1 };
       this.tug = { screen: 0, seq: this.tug.seq, respawnIn: [-1, -1], slow: 0, hold: 0, winner: -1 };
     }
-    this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, throws: 0, throwKills: 0, deflects: 0, flicks: 0, disarms: 0 };
+    this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, throws: 0, throwKills: 0, deflects: 0, flicks: 0, disarms: 0, dishonour: -1, why: '' };
     this.bots = this.sides.map((s, i) => (s.control.kind === 'bot' ? new Bot(i, s.control.level, this.seed * 1000 + this.round * 2 + i) : null));
     if (this.structure === 'iai') {
       for (const f of this.world.fighters) f.stance = 'low';             // hand on the hilt, ready to draw
@@ -186,8 +196,15 @@ export class Match {
       return;
     }
     const w = this.world;
+    // Bushido code: a human who presses a cut during the bow breaks it (BB2's sneak attack). Humans only.
+    const bowing = this.phase === 'intro' && !!this.rules.bushidoCode && this.structure !== 'tug' && !this.iai;
+    if (bowing) this.sides.forEach((s, i) => {
+      const h = s.control.kind === 'human' ? human[s.control.slot] : undefined;
+      if (h && (h.attackNormal || h.attackReverse)) this.broke[i] = true;
+    });
     let intents = this.sides.map((s, i) => {
       const bot = this.bots[i];
+      if (bowing && this.broke[i] && s.control.kind === 'human') return human[s.control.slot] ?? NO_INTENT;
       // Bots only think once the fight is on: thinking through the intro, they queued a throw that
       // fired on the first tick (both at once: 13% of level-8 rounds were throw-for-throw draws).
       if (this.phase !== 'fight') return NO_INTENT;
@@ -198,8 +215,16 @@ export class Match {
       const raw = this.sides.map((s) => (s.control.kind === 'human' ? human[s.control.slot] ?? NO_INTENT : NO_INTENT));
       intents = iaiIntents(this.iai, this.phaseTick, raw, w.fighters.map((f) => f.state.t === 'idle'));
     }
+    // Bushido code: how each fighter stood before this tick (down, or running away with their back turned).
+    // (A real fleeing back can't happen in 1v1: fighters always turn to face their opponent.)
+    const code = this.rules.bushidoCode && (this.phase === 'fight' || bowing) && this.structure !== 'tug';
+    const pre = code ? w.fighters.map((f) => (f.state.t === 'stagger' && f.state.down ? 'downed' : '')) : null;
     stepWorld(w, intents);
     this.lastIntents = intents;
+    if (pre) for (const e of w.events) {
+      const why = e.type === 'hit' && e.fatal ? pre[e.defender] || (bowing && this.broke[e.attacker] ? 'bow' : '') : '';
+      if (why && e.type === 'hit') { this.tally.dishonour = w.fighters[e.attacker]!.team; this.tally.why = why; }
+    }
     for (const e of w.events) {
       if (e.type === 'hit') {
         this.tally.hits[e.zone] = (this.tally.hits[e.zone] ?? 0) + 1;
@@ -219,7 +244,9 @@ export class Match {
     }
     this.phaseTick++;
 
-    if (this.phase === 'intro' && this.phaseTick >= INTRO_TICKS) { this.phase = 'fight'; this.phaseTick = 0; }
+    // A sneak attack during the bow killed someone: the round is on (and decided like any other).
+    if (this.phase === 'intro' && w.fighters.some((f) => f.state.t === 'dead')) { this.phase = 'fight'; this.phaseTick = 1; }
+    else if (this.phase === 'intro' && this.phaseTick >= INTRO_TICKS) { this.phase = 'fight'; this.phaseTick = 0; }
     else if (this.phase === 'fight' && this.structure === 'tug') this.stepTug();
     else if (this.phase === 'fight') {
       this.roundTicks++;
@@ -252,7 +279,7 @@ export class Match {
       this.lastResult = killer < 0 ? 'DOUBLE KILL' : `${this.memberName(killer)} cuts down ${this.memberName(1 - killer, (this.up[1 - killer]! + this.teamSize - 1) % this.teamSize)}`;
       this.tally.disarms = w.fighters.filter((f) => f.disarmed).length;
       this.log.push({ round: this.log.length + 1, winner: killer, ticks: this.roundTicks, how: killer < 0 ? 'trade' : this.fatalZone || '?', ...this.tally });
-      this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, throws: 0, throwKills: 0, deflects: 0, flicks: 0, disarms: 0 };
+      this.tally = { hits: {}, clashes: 0, perfects: 0, blocks: 0, evades: 0, catches: 0, shoves: 0, throws: 0, throwKills: 0, deflects: 0, flicks: 0, disarms: 0, dishonour: -1, why: '' };
       this.fatalZone = '';
       this.roundTicks = 0;
       t.slow = TUG.slowmo;
@@ -351,6 +378,7 @@ export class Match {
       up: [...this.up],
       king: this.king ? { seat: [...this.king.seat], line: [...this.king.line], wins: [...this.king.wins] } : null,
       iai: this.iai ? cloneIai(this.iai) : null,
+      broke: [...this.broke],
     };
   }
 
@@ -366,6 +394,7 @@ export class Match {
     this.up = [...s.up];
     this.king = s.king ? { seat: [...s.king.seat], line: [...s.king.line], wins: [...s.king.wins] } : null;
     this.iai = s.iai ? cloneIai(s.iai) : null;
+    this.broke = [...s.broke];
   }
 
   rematch(): void {

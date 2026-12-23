@@ -122,8 +122,11 @@ export interface Ruleset {
   /** Blade lock (tsubazeriai): two swings that meet at nearly the same moment lock; both mash attack,
    *  the pair slides toward whoever is losing, and the loser is shoved back wide open (LOCK). */
   bladeLock?: boolean;
+  /** Bushido code (match rule, the sim ignores it): a kill on a knocked-down enemy, or a sneak attack during
+   *  the bow (a human pressing a cut in the intro may move and cut), is DISHONOURED (round log `dishonour`). It still wins the round; Gauntlet ends. */
+  bushidoCode?: boolean;
 }
-export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false, stickyFacing: true, rollPast: true, barehandCatch: true, bladeLock: true };
+export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false, stickyFacing: true, rollPast: true, barehandCatch: true, bladeLock: true, bushidoCode: true };
 
 /**
  * Catch (a DOA-style hold) and shove frame data. A catch is live CATCH.active frames after a short
