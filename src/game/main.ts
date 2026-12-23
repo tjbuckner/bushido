@@ -731,24 +731,28 @@ function start(m: Mode, keepMenu = false): void {
   if (killReplay) endKillReplay();                  // e.g. pressing start during the attract demo's replay
   mode = m;
   // Character select picks. A mirror match in the same colours tints player 2.
-  const l1 = PLAYABLE[settings.picks.p1] ?? MUSASHI, l2 = PLAYABLE[settings.picks.p2] ?? MUSASHI;
+  // Dev: &p1=<id>&p2=<id> override the character select (e.g. &p2=yojimbo).
+  const devLook = (k: string) => PLAYABLE.find((l) => l.id === devQ.get(k));
+  const l1 = devLook('p1') ?? PLAYABLE[settings.picks.p1] ?? MUSASHI, l2 = devLook('p2') ?? PLAYABLE[settings.picks.p2] ?? MUSASHI;
   const c1 = settings.picks.alt1 ? 1 : 0;
   let c2 = settings.picks.alt2 ? 1 : 0;
   if (l1 === l2 && c1 === c2) c2 = 1 - c1;
   const human = (slot: number, name: string): Side => ({ name, look: slot === 0 ? l1 : l2, costume: slot === 0 ? c1 : c2, control: { kind: 'human', slot }, wins: 0 });
-  const bot = (level: number, costume: number, name = `CPU Lv${level}`): Side => ({ name, look: costume === c1 ? l1 : l2, costume, control: { kind: 'bot', level }, wins: 0 });
+  // A bot plays player `slot`'s pick (look and costume). It used to choose its look by comparing costume
+  // numbers, so with two different characters in the same costume the bot got player 1's character.
+  const bot = (level: number, slot: number, name = `CPU Lv${level}`): Side => ({ name, look: slot === 0 ? l1 : l2, costume: slot === 0 ? c1 : c2, control: { kind: 'bot', level }, wins: 0 });
   if (m !== 'bot') gauntlet = null;
   const gf = gauntlet ? GAUNTLET[gauntlet.k] : undefined;
   const sides: Side[] =
-    m === 'bot' && gf ? [human(0, 'P1'), bot(gf.level, c2, gf.name)]
-    : m === 'bot' ? [human(0, 'P1'), bot(settings.botLevel, c2)]
+    m === 'bot' && gf ? [human(0, 'P1'), bot(gf.level, 1, gf.name)]
+    : m === 'bot' ? [human(0, 'P1'), bot(settings.botLevel, 1)]
     : m === 'local' ? [human(0, 'P1'), human(1, 'P2')]
     : m === 'training' ? [human(0, 'P1'), human(1, 'DUMMY')]
     : m === 'demo' ? demoSides(bot)
-    : [bot(settings.levelA, c1, `A · Lv${settings.levelA}`), bot(settings.levelB, c2, `B · Lv${settings.levelB}`)];
+    : [bot(settings.levelA, 0, `A · Lv${settings.levelA}`), bot(settings.levelB, 1, `B · Lv${settings.levelB}`)];
   // Brawl: fill up to settings.fighters with bots at the chosen level, everyone for themselves.
   if (!gf && (m === 'bot' || m === 'local' || m === 'botbot') && settings.fighters > 2 && settings.structure === 'duel' && !settings.queue)
-    for (let i = 2; i < settings.fighters; i++) sides.push(bot(m === 'botbot' ? settings.levelB : settings.botLevel, i % 2 ? c2 : c1, `CPU ${i + 1}`));
+    for (let i = 2; i < settings.fighters; i++) sides.push(bot(m === 'botbot' ? settings.levelB : settings.botLevel, i % 2, `CPU ${i + 1}`));
   saveReplay();
   const seed = settings.seed ?? (Date.now() % 100000) + 1;
   // Demo: every bout is a fresh random pairing on a random stage (the first honours ?stage=).
@@ -772,11 +776,11 @@ function start(m: Mode, keepMenu = false): void {
   if (!keepMenu) showMenu(false);
 }
 
-function demoSides(bot: (level: number, costume: number, name?: string) => Side): [Side, Side] {
+function demoSides(bot: (level: number, slot: number, name?: string) => Side): [Side, Side] {
   const a = pick(DEMO_POOL), b = pick(DEMO_POOL);
   const level = () => 6 + Math.floor(Math.random() * 4);
-  const sa = bot(level(), 0), sb = bot(level(), a === b ? 1 : 0);   // a mirror match tints player 2
-  return [{ ...sa, look: a }, { ...sb, look: b }];
+  const sa = bot(level(), 0), sb = bot(level(), 1);
+  return [{ ...sa, look: a, costume: 0 }, { ...sb, look: b, costume: a === b ? 1 : 0 }];   // a mirror match tints player 2
 }
 
 // ------------------------------------------------------------------------------------------
@@ -2524,7 +2528,10 @@ engine.runRenderLoop(() => {
 
   // Kill replay hint: offered once a kill has happened (offline).
   // Every round-ending kill replays by itself, shortly after the blow (offline duels and the attract demo).
-  if (m && !killReplay && m.phase === 'outcome' && m.phaseTick >= KILL_REPLAY.delay && (autoReplayed.m !== m || autoReplayed.seq !== m.roundSeq) && (mode === 'bot' || mode === 'local' || mode === 'demo')) {
+  // m === match: on the frame a replay ends, m is still the replay's copy (in its outcome, never marked as
+  // replayed); without this check it started a fresh replay of the live match, which after the last round
+  // is 'over' (still replayable), so the match-winning kill replayed forever.
+  if (m && m === match && !killReplay && m.phase === 'outcome' && m.phaseTick >= KILL_REPLAY.delay && (autoReplayed.m !== m || autoReplayed.seq !== m.roundSeq) && (mode === 'bot' || mode === 'local' || mode === 'demo')) {
     autoReplayed = { m, seq: m.roundSeq };
     const why = net ? 'online' : m.structure !== 'duel' ? `structure ${m.structure}` : menuOpen && mode !== 'demo' ? 'menu open' : !history.some((h) => h.kill) ? 'no death recorded (timeout?)' : !canKillReplay(m) ? 'no killer (double kill?)' : '';
     if (why) noteReplay(m, 'replay-skipped', why); else startKillReplay();
