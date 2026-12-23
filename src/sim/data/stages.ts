@@ -25,4 +25,5 @@ export const STAGE_HAZARDS: Record<string, StageHazards> = {
   snow: { id: 'snow', ringOut: true },
   grass: { id: 'grass', gust: { every: 420, warn: 60, blow: 54, speed: 1.4 } },
   rain: { id: 'rain', slick: 1.5 },
+  beach: { id: 'beach', slick: 1.3 },   // wet sand at the waterline
 };

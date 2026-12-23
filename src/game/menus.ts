@@ -101,6 +101,9 @@ const LOGO_KEY = 'chanbara.titleLogo';
 const TUCK_AFTER_MS = Number(new URLSearchParams(location.search).get('tuck')) || 12000;
 const titleLogo = (): 'chunky' | 'brush' => (localStorage.getItem(LOGO_KEY) === 'brush' ? 'brush' : 'chunky');
 const setTitleLogo = (v: 'chunky' | 'brush'): void => localStorage.setItem(LOGO_KEY, v);
+/** On silhouette stages: fighters as flat shapes too (the poster look), or lit in full colour over the shapes. */
+export const SIL_FIGHTERS_KEY = 'chanbara.silFighters';
+const silFighters = (): 'shape' | 'lit' => (localStorage.getItem(SIL_FIGHTERS_KEY) === 'lit' ? 'lit' : 'shape');
 
 export function registerMenus(screens: Screens, ctx: MenuCtx): void {
   const S = ctx.settings;
@@ -421,6 +424,9 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'Enemy stance', value: () => (ctx.hud.foeStance() ? 'Shown' : 'Hidden'), sub: 'Hidden makes catches a real read.', change: () => ctx.hud.toggleFoeStance() },
         { label: 'Title logo', value: () => (titleLogo() === 'brush' ? 'Brush 剣' : 'Chunky チャンバラ'), sub: 'Which logo the title screen shows.',
           change: () => setTitleLogo(titleLogo() === 'brush' ? 'chunky' : 'brush') },
+        { label: 'Silhouette fighters', value: () => (silFighters() === 'lit' ? 'Lit, in colour' : 'Shapes'),
+          sub: 'On silhouette stages: fighters drawn as flat shapes too, or lit in full colour over the silhouettes. The draw always uses shapes.',
+          change: () => { localStorage.setItem(SIL_FIGHTERS_KEY, silFighters() === 'lit' ? 'shape' : 'lit'); dispatchEvent(new Event('chanbara:silfighters')); } },
         { label: 'Rules…', act: () => screens.push('rules') },
         { label: 'The basics…', act: () => screens.push('basics') },
         { label: 'Controls…', act: () => screens.push('controls') },

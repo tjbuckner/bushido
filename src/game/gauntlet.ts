@@ -5,13 +5,13 @@
  */
 export const GAUNTLET = [
   { name: 'BANDIT', jp: '野盗', level: 2, stage: 'bamboo' },
-  { name: 'RONIN', jp: '浪人', level: 4, stage: 'grass' },
+  { name: 'RONIN', jp: '浪人', level: 4, stage: 'rain' },
   { name: 'NINJA', jp: '忍', level: 6, stage: 'snow' },
-  { name: 'YOJIMBO', jp: '用心棒', level: 8, stage: 'dusk' },
-  { name: 'KENSEI', jp: '剣聖', level: 9, stage: 'dojo' },   // sword saint
+  { name: 'YOJIMBO', jp: '用心棒', level: 8, stage: 'grass' },
+  { name: 'KENSEI', jp: '剣聖', level: 9, stage: 'beach' },   // sword saint: the last duel on Ganryū's beach
 ] as const;
 
-const STAGE_JP: Record<string, string> = { dojo: '道場', bamboo: '竹林', snow: '雪の橋', grass: '風の丘', dusk: '夕暮れの野', rain: '雨の村' };
+const STAGE_JP: Record<string, string> = { dojo: '道場', bamboo: '竹林', snow: '雪の橋', grass: '夕暮れの野', dusk: '夕暮れの野', rain: '雨の村', beach: '巌流島' };
 const COUNT_JP = ['第一戦', '第二戦', '第三戦', '第四戦', '最終戦'];
 
 let card: HTMLDivElement | null = null;

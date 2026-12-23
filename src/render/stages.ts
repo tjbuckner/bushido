@@ -51,9 +51,10 @@ export const STAGES = [
   { id: 'dojo', name: 'Dojo' },
   { id: 'bamboo', name: 'Bamboo Grove' },
   { id: 'snow', name: 'Snow Bridge' },
-  { id: 'grass', name: 'Windswept Hill' },
-  { id: 'dusk', name: 'Sunset Field' },
+  { id: 'grass', name: 'Sunset Field' },
+  { id: 'dusk', name: 'Sunset Field', hidden: true },   // the draw's alias of the field (no hazards); not in menus
   { id: 'rain', name: 'Rain Village' },
+  { id: 'beach', name: 'Ganryū Island' },
 ] as const;
 export type StageId = typeof STAGES[number]['id'];
 
@@ -73,9 +74,10 @@ export function buildStage(scene: Scene, id: StageId, half: number, opts: { haza
   switch (id) {
     case 'bamboo': stage = bamboo(scene, half); break;
     case 'snow': stage = snowBridge(scene, half, !!opts.hazards); break;
-    case 'grass': stage = grassHill(scene, half); break;
+    case 'grass': stage = { ...duskField(scene, half), id: 'grass' }; break;   // Windswept Hill merged into Sunset Field (gusts: sim data 'grass')
     case 'dusk': stage = duskField(scene, half); break;
     case 'rain': stage = rainVillage(scene, half); break;
+    case 'beach': stage = ganryu(scene, half); break;
     default:
       buildDojo(scene, half);
       dojoProps(scene, half);
@@ -373,17 +375,12 @@ function snowBridge(scene: Scene, half: number, broken = false): Omit<Stage, 'ro
 // ------------------------------------------------------------------------------------------
 // Windswept hill at dusk: tall grass that sways in gusts and hides a low stance.
 
-function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
-  ground(scene, half, '#5d5a37', 30);
-  const sun = MeshBuilder.CreateDisc('sun', { radius: 3.2, tessellation: 24 }, scene);
-  sun.position.set(-4, 5, 28);
-  const sm = new StandardMaterial('sunmat', scene);
-  sm.emissiveColor = Color3.FromHexString('#f6ead0');   // pale: Sunset Field has the red sun; here the red is the lilies
-  sm.disableLighting = true;
-  sm.fogEnabled = false;
-  sun.material = sm;
-  // The great sakura behind the fighters: a gnarled trunk that forks into heavy limbs, a broad canopy of
-  // blossom clouds arching over the field, a carpet of fallen petals round its roots; a smaller one far off.
+
+/**
+ * Windswept blossom (from the old Windswept Hill, merged into Sunset Field 2026-12-23): cherry trees, and petals
+ * that ride the gusts; the ones on the fighting line can be cut in two by a passing blade.
+ */
+function blossomWind(scene: Scene, half: number) {
   const barkMat = flat(scene, '#2a1d18');
   // Blossoms glow a little so they stay pink in any light (lit, their tops washed out to white and undersides grey).
   const pinks = ['#e7a9bd', '#f2c6d3', '#d98aa5', '#f7d9e2'].map((c) => { const m = flat(scene, c); m.emissiveColor = Color3.FromHexString(c).scale(0.55); m.specularColor = Color3.Black(); return m; });
@@ -415,10 +412,9 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
       d.position.set(bx + rnd(-3.8, 3.8) * k, 0.012 + i * 0.0004, bz + rnd(-1.6, 1.6) * k); d.material = pinks[(i + 1) % pinks.length]!;
     }
   };
-  sakura(5.5, 9, 1.2, 40);
-  sakura(-12, 17, 1.0, 22);
   const petalProto = MeshBuilder.CreateBox('petal', { width: 0.045, height: 0.008, depth: 0.03 }, scene);
-  petalProto.material = flat(scene, '#f4c8d6');
+  petalProto.material = flatOwn(scene, '#f4d6e4', 'petal');   // a cool pale pink (warm pinks turn red in the film look)
+  (petalProto.material as StandardMaterial).emissiveColor = Color3.FromHexString('#b89aa8');   // glows a little: grey specks against the dusk otherwise
   const petals: { s: number; line: boolean }[] = [];
   const petalSw = new Swarm(petalProto, 340);     // thin instances (swarm.ts)
   for (let i = 0; i < petalSw.count; i++) {
@@ -442,70 +438,11 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
       h.vel.set(sx * rnd(0.8, 1.6) + side * 0.25, side * rnd(0.6, 1.1), rnd(-0.3, 0.3)); h.life = 2.5;
     }
   };
-  const colors = ['#a79a5c', '#b8aa66', '#8f8550', '#c2b574'].map((c) => flat(scene, c));
-  const protos = colors.map((m) => {
-    const p = MeshBuilder.CreateBox('blade', { width: 0.035, height: 1, depth: 0.012 }, scene);
-    p.position.y = 0.5;
-    p.bakeCurrentTransformIntoVertices();             // origin at the base, so blades bend from the root
-    p.material = m; p.isVisible = false; return p;
-  });
-  const blades: { proto: number; i: number; x: number; z: number; h: number; ry: number; phase: number }[] = [];
-  const band = (z0: number, z1: number, count: number, hMin: number, hMax: number) => {
-    for (let i = 0; i < count; i++) {
-      const h = rnd(hMin, hMax), x = rnd(-half - 6, half + 6), z = rnd(z0, z1), ry = rnd(-0.6, 0.6);
-      blades.push({ proto: i % protos.length, i: 0, x, z, h, ry, phase: Math.random() * 6 });
-    }
-  };
-  band(0.45, 4, 1500, 0.5, 1.1);          // behind the fighters
-  band(4, 12, 1300, 0.8, 1.6);            // the far slope: taller, into the haze
-  band(-0.45, 0.45, 260, 0.08, 0.22);     // short tufts on the fighting line (never hide feet)
-  band(-1.3, -0.45, 380, 0.45, 0.75);     // in front: tall enough to hide a crouch or a low stance
-  // One thin-instance set per colour (swarm.ts): 4 draw calls instead of 3,440 scene nodes.
-  const grass = protos.map((pr, j) => new Swarm(pr, blades.filter((b) => b.proto === j).length));
-  // Red spider lilies (higanbana) in drifts through the grass: a stem and a head of curled petals with long
-  // stamens, baked with the origin at the root so they sway with the grass. The hill's red accent.
-  const lilyStem = MeshBuilder.CreateBox('lily-stem', { width: 0.018, height: 0.62, depth: 0.018 }, scene);
-  lilyStem.position.y = 0.31; lilyStem.bakeCurrentTransformIntoVertices(); lilyStem.material = flat(scene, '#5f6e2e'); lilyStem.isVisible = false;
-  const parts: Mesh[] = [];
-  for (let k = 0; k < 7; k++) {
-    const a = (k / 7) * Math.PI * 2;
-    const petal = MeshBuilder.CreateBox('lily-head', { width: 0.11, height: 0.022, depth: 0.03 }, scene);
-    petal.position.set(Math.cos(a) * 0.05, 0.64, Math.sin(a) * 0.05); petal.rotation.y = -a; petal.rotation.z = 0.5;
-    const stamen = MeshBuilder.CreateBox('lily-head', { width: 0.15, height: 0.006, depth: 0.006 }, scene);
-    stamen.position.set(Math.cos(a) * 0.08, 0.7, Math.sin(a) * 0.08); stamen.rotation.y = -a; stamen.rotation.z = -0.7;
-    parts.push(petal, stamen);
-  }
-  const lilyHead = Mesh.MergeMeshes(parts, true)!; lilyHead.name = 'lily-head';
-  const lilyMat = flat(scene, '#d0181c').clone('lily');
-  lilyMat.emissiveColor = Color3.FromHexString('#d0181c').scale(0.45);   // reads red in the shade of the grass too
-  lilyHead.material = lilyMat; lilyHead.isVisible = false;
-  const lilies: { x: number; z: number; s: number; phase: number }[] = [];
-  for (const [cx, cz, n] of [[-6.5, 1.4, 22], [-2.8, 2.6, 16], [1.2, 1.1, 20], [4.6, 2.2, 18], [7.8, 1.5, 16], [-4.4, -0.9, 9], [3.4, -1.0, 8], [-10, 2.5, 14], [11, 2.8, 14]] as const)
-    for (let i = 0; i < n; i++) lilies.push({ x: cx + rnd(-1.1, 1.1), z: cz + rnd(-0.45, 0.45), s: rnd(0.8, 1.2), phase: Math.random() * 6 });
-  const stems = new Swarm(lilyStem, lilies.length), heads = new Swarm(lilyHead, lilies.length);
-  lilies.forEach((l, i) => { const ry = rnd(0, 6); for (const sw of [stems, heads]) sw.set(i, l.x, 0, l.z, 0, ry, 0, l.s, l.s, l.s); });
-  stems.flush(); heads.flush();
-  const used = protos.map(() => 0);
-  for (const b of blades) { b.i = used[b.proto]!++; grass[b.proto]!.set(b.i, b.x, 0, b.z, 0, b.ry, 0, 1, b.h, 1); }
-  for (const g of grass) g.flush();
-  let t = 0, windNow = 0;
+  let t = 0;
   return {
-    id: 'grass', name: 'Windswept Hill',
-    env: { clear: '#cbb98f', fogStart: 9, fogEnd: 32, hemi: 0.8, sun: 0.6, ground: '#5d5a37' },
-    update(dt, _blades, hz) {
+    sakura,
+    update(dt: number, blades: Seg[], wdir: number, gust: number): void {
       t += dt;
-      // The sim's gusts (sim/hazards.ts) drive the wind: it builds through the warning, then howls.
-      const g = hz?.gust ?? null;
-      const target = g ? (g.phase === 'warn' ? 0.4 + 0.5 * g.u : 1.3) * g.dir : 0.15 + 0.25 * Math.max(0, Math.sin(t * 0.6));
-      windNow += (target - windNow) * Math.min(1, dt * 4);
-      const gust = Math.abs(windNow), wdir = windNow >= 0 ? 1 : -1;
-      for (const b of blades) grass[b.proto]!.rot[b.i * 3 + 2] = Math.sin(t * 2.1 + b.x * 0.7 + b.phase * 0.3) * Math.min(gust, 0.5) * 0.6 - wdir * gust * 0.6;
-      for (const g of grass) g.flushYawRoll();
-      for (let i = 0; i < lilies.length; i++) {
-        const l = lilies[i]!, roll = Math.sin(t * 2.1 + l.x * 0.7 + l.phase * 0.3) * Math.min(gust, 0.5) * 0.45 - wdir * gust * 0.45;
-        stems.rot[i * 3 + 2] = roll; heads.rot[i * 3 + 2] = roll;
-      }
-      stems.flushYawRoll(); heads.flushYawRoll();
       for (const h of halves) {
         if (h.life <= 0) continue;
         h.life -= dt; h.vel.y -= dt * 1.6; h.vel.scaleInPlace(1 - dt * 1.5);
@@ -519,9 +456,9 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
       for (let i = 0; i < petals.length; i++) {
         const p = petals[i]!, k = i * 3;
         if (p.line && Math.abs(pp[k]! - camX) > 6.5) pp[k] = camX + rnd(-5, 5);   // the line petals stay round the fight (the camera follows it)
-        if (p.line && _blades.length) {
+        if (p.line && blades.length) {
           const pt = { x: pp[k]!, y: pp[k + 1]!, z: pp[k + 2]! };
-          const hit = _blades.find((sg) => closestSegSeg(sg.a, sg.b, pt, pt).dist2 < 0.11 * 0.11);
+          const hit = blades.find((sg) => closestSegSeg(sg.a, sg.b, pt, pt).dist2 < 0.11 * 0.11);
           if (hit) { cutPetal(petalAt.set(pt.x, pt.y, pt.z), hit.b.x > hit.a.x ? 1 : -1); put(k, camX + rnd(-5, 5), rnd(3.5, 4.5), rnd(-0.08, 0.08)); continue; }
         }
         pp[k + 1] = pp[k + 1]! - dt * 0.35 * p.s;
@@ -534,6 +471,7 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
     },
   };
 }
+
 
 /**
  * Sunset Field (the iaijutsu draw's stage): a huge setting sun on the horizon, the sky burning from
@@ -655,6 +593,9 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
   blades.forEach((b, i) => { bladeSw.set(i, b.x, 0, b.z, 0, b.ry, 0, 1, b.h, 1); if (b.plume >= 0) plumeSw.set(b.plume, b.x, 0, b.z); });
   if (!plumeCount) plumeSw.set(0, 0, -50, 0);   // (no plumes this time: park the one copy underground)
   bladeSw.flush(); plumeSw.flush();
+  // A cherry tree on the slope behind the line, and gust-blown petals (some cuttable on the fighting line).
+  const blossom = blossomWind(scene, half);
+  blossom.sakura(-9.5, 10, 1.1, 30);
   // Seed fluff drifting on the evening wind, lit gold.
   const fluffMat = unlit('dusk-fluff', null, '#f6c47a');
   const fluff: Mesh[] = [];
@@ -662,7 +603,7 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
     const m = MeshBuilder.CreateBox('dusk-fluff', { size: 0.035 }, scene);
     m.position.set(rnd(-half - 6, half + 6), rnd(0.3, 3.5), rnd(-1.5, 8)); m.material = fluffMat; fluff.push(m);
   }
-  let t = 0;
+  let t = 0, windNow = 0;
   return {
     id: 'dusk', name: 'Sunset Field',
     cue(what) {
@@ -672,12 +613,17 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
       }
     },
     env: { clear: '#120c26', fogStart: 30, fogEnd: 90, hemi: 0.35, sun: 0.25, ground: '#140806' },
-    update(dt) {
+    update(dt, cuts, hz) {
       t += dt;
-      const wind = 0.18 + 0.12 * Math.sin(t * 0.7);
+      // Wind gusts (the stage hazard, sim/hazards.ts): a warning stir, then the grass flattens downwind.
+      const gv = hz?.gust ?? null;
+      const target = gv ? (gv.phase === 'warn' ? 0.4 + 0.5 * gv.u : 1.3) * gv.dir : 0.18 + 0.12 * Math.sin(t * 0.7);
+      windNow += (target - windNow) * Math.min(1, dt * 4);
+      const gust = Math.abs(windNow), wdir = windNow >= 0 ? 1 : -1, wind = windNow;
+      blossom.update(dt, cuts, wdir, gust);
       for (let i = 0; i < blades.length; i++) {
         const b = blades[i]!;
-        const r = Math.sin(t * 1.8 + b.x * 0.6 + b.phase) * 0.12 - wind;
+        const r = Math.sin(t * 1.8 + b.x * 0.6 + b.phase) * (0.12 + Math.min(gust, 0.5) * 0.3) - wind * 0.8;
         bladeSw.rot[i * 3 + 2] = r;
         // The plume rides the blade's tip (the blade leans by r about its foot).
         if (b.plume >= 0) { const k = b.plume * 3; plumeSw.pos[k] = b.x - Math.sin(r) * b.h; plumeSw.pos[k + 1] = Math.cos(r) * b.h; plumeSw.rot[k + 2] = r * 1.6; }
@@ -685,8 +631,8 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
       bladeSw.flushYawRoll(); plumeSw.flushYawRoll();
       for (let i = 0; i < fluff.length; i++) {
         const m = fluff[i]!;
-        m.position.x += dt * (0.5 + wind * 2.5); m.position.y += Math.sin(t * 1.1 + i) * dt * 0.15;
-        if (m.position.x > half + 7) m.position.set(-half - 7, rnd(0.3, 3.5), rnd(-1.5, 8));
+        m.position.x += dt * wdir * (0.5 + gust * 2.5); m.position.y += Math.sin(t * 1.1 + i) * dt * 0.15;
+        if (m.position.x > half + 7 || m.position.x < -half - 7) m.position.set(wdir > 0 ? -half - 7 : half + 7, rnd(0.3, 3.5), rnd(-1.5, 8));
       }
       for (let i = 0; i < clouds.length; i++) clouds[i]!.position.x += dt * 0.05 * (1 + i * 0.2);
       for (const c of crows) {
@@ -1020,4 +966,121 @@ function bambooProps(scene: Scene, half: number): void {
     c.scaling.y = 0.45; c.position.set(rnd(-half - 6, half + 6), rnd(5.2, 6.6), rnd(0.5, 8)); c.rotation.y = rnd(0, 3);
     c.material = flat(scene, i % 3 ? '#3e5a2c' : '#4f6e36'); c.convertToFlatShadedMesh();
   }
+}
+
+// ------------------------------------------------------------------------------------------
+/**
+ * Ganryū Island (2026-12-23): the beach where Musashi met Kojirō in 1612 (the finale of the 1950s Samurai
+ * Trilogy). Dawn over the sea: a violet sky warming to peach and cream, a pale sun just up, waves rolling in
+ * as foam lines and washing up the wet sand behind the fighters. Red accent: a vermilion torii standing in
+ * the water (after Itsukushima's). Musashi's boat beached on the sand, the oar he carved his bokken from
+ * planted beside it, wind-bent pines on the rocks. Hazard (sim data): wet sand is slick.
+ */
+function ganryu(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> {
+  const unlit = (name: string, color: string) => {
+    const m = new StandardMaterial(name, scene);
+    m.disableLighting = true; m.fogEnabled = false; m.specularColor = Color3.Black(); m.diffuseColor = Color3.Black();
+    m.emissiveColor = Color3.FromHexString(color);
+    return m;
+  };
+  // Sky. Pinks kept bluish (mauve) or yellowish (peach): a pink with green = blue reads as red to the film look.
+  const sky = new DynamicTexture('beach-sky', { width: 4, height: 48 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
+  {
+    const g = sky.getContext() as unknown as CanvasRenderingContext2D;
+    const grad = g.createLinearGradient(0, 48, 0, 0);
+    grad.addColorStop(0, '#3a4478'); grad.addColorStop(0.45, '#6a6aa6'); grad.addColorStop(0.58, '#b090c0');
+    grad.addColorStop(0.66, '#e0a4c0'); grad.addColorStop(0.73, '#f8c8a0'); grad.addColorStop(0.8, '#fde6c8'); grad.addColorStop(1, '#fdf0dc');
+    g.fillStyle = grad; g.fillRect(0, 0, 4, 48); sky.update(false);
+  }
+  const card = MeshBuilder.CreatePlane('beach-sky', { width: 220, height: 50 }, scene);
+  card.position.set(0, 18, 60);
+  const cm = unlit('beach-sky', '#000000'); cm.emissiveTexture = sky; card.material = cm;
+  const sun = MeshBuilder.CreateDisc('sun', { radius: 4.2, tessellation: 32 }, scene);
+  sun.position.set(-8, 2.2, 59); sun.material = unlit('beach-sun', '#fff2c8');
+  // Far islands on the horizon, hazy.
+  for (const [x, w, h, z] of [[-40, 34, 2.4, 52], [18, 26, 3.2, 54], [46, 40, 1.8, 50], [-10, 14, 1.2, 48]] as const) {
+    const isl = MeshBuilder.CreateSphere('beach-isle', { diameter: 1, segments: 5 }, scene);
+    isl.scaling.set(w, h * 2, 5); isl.position.set(x, -0.2, z); isl.material = unlit('beach-isle', '#9a8fb4');
+  }
+  // Sand, the wet band at the waterline, the sea.
+  ground(scene, half, '#c9b38a', 24);
+  // The beach in front: dark pebbles, shells, strands of washed-up kelp and a driftwood log, so the sand isn't bare.
+  const pebMats = ['#6a5c4c', '#8a7a64', '#4e4438'].map((c) => flat(scene, c)), shellMat = flat(scene, '#f2ece0'), kelpMat = flat(scene, '#3c4228');
+  for (let i = 0; i < 70; i++) {
+    const front = i < 40, x = rnd(-half - 6, half + 6), z = front ? rnd(-2.2, -0.6) : rnd(0.7, 1.6);
+    const peb = MeshBuilder.CreateSphere('pebble', { diameter: rnd(0.05, 0.14), segments: 2 }, scene);
+    peb.scaling.y = 0.5; peb.position.set(x, 0.01, z); peb.material = i % 6 === 0 ? shellMat : pebMats[i % 3]!;
+  }
+  for (let i = 0; i < 10; i++) {
+    const k = MeshBuilder.CreateGround('kelp', { width: rnd(0.6, 1.6), height: 0.07 }, scene);
+    k.position.set(rnd(-half - 6, half + 6), 0.008, rnd(1.0, 1.5)); k.rotation.y = rnd(-0.3, 0.3); k.material = kelpMat;
+  }
+  const log = MeshBuilder.CreateCylinder('driftwood', { height: 2.2, diameter: 0.18, tessellation: 6 }, scene);
+  log.rotation.set(0, 0.25, Math.PI / 2); log.position.set(5.8, 0.09, -1.6); log.material = flat(scene, '#9a8a74');
+  const wet = MeshBuilder.CreateGround('beach-wet', { width: half * 2 + 60, height: 2.4, subdivisionsX: Math.ceil(half + 30), subdivisionsY: 2 }, scene);
+  wet.position.set(0, 0.006, 2.5); wet.material = flat(scene, '#a89670');
+  const SW = half * 2 + 160;
+  const sea = MeshBuilder.CreateGround('beach-sea', { width: SW, height: 70, subdivisionsX: Math.ceil(SW / 3), subdivisionsY: 24 }, scene);
+  sea.position.set(0, 0.02, 3.6 + 35); sea.material = flat(scene, '#46788e');
+  // The swash: a thin sheet of water running up the wet sand and back, and foam lines rolling in.
+  const swashMat = flat(scene, '#8fb8c4').clone('beach-swash'); swashMat.alpha = 0.55;
+  const swash = MeshBuilder.CreateGround('beach-swash', { width: half * 2 + 60, height: 2.0, subdivisionsX: Math.ceil(half + 30), subdivisionsY: 2 }, scene);
+  swash.position.set(0, 0.012, 3); swash.material = swashMat;
+  const foamMat = flat(scene, '#f4f6f2');
+  const foams: { m: Mesh; z: number; speed: number }[] = [];
+  for (let i = 0; i < 9; i++) {
+    const m = MeshBuilder.CreateGround('beach-foam', { width: rnd(6, 16), height: 0.12, subdivisionsX: 4, subdivisionsY: 1 }, scene);
+    m.material = foamMat; m.position.set(rnd(-half - 10, half + 10), 0.03, rnd(3, 14));
+    foams.push({ m, z: m.position.z, speed: rnd(0.7, 1.2) });
+  }
+  // The red accent: a great torii standing out in the water.
+  torii(scene, 9, 22, 2.6, SHU, false);
+  // Musashi's boat, run up on the sand at an angle, and the oar planted beside it.
+  const hull = MeshBuilder.CreateBox('beach-boat', { width: 3.4, height: 0.45, depth: 1.1 }, scene);
+  hull.position.set(-6.4, 0.2, 2.6); hull.rotation.set(0.08, 0.35, 0.06); hull.material = flat(scene, '#5a4430');
+  const bow = MeshBuilder.CreateCylinder('beach-boat', { height: 1.1, diameterTop: 0, diameterBottom: 0.9, tessellation: 3 }, scene);
+  bow.rotation.set(Math.PI / 2, 0.35, -Math.PI / 2); bow.position.set(-4.7, 0.25, 3.2); bow.scaling.set(1, 0.6, 1); bow.material = flat(scene, '#4e3a28');
+  const inner = MeshBuilder.CreateBox('beach-boat', { width: 3.0, height: 0.05, depth: 0.8 }, scene);
+  inner.position.set(-6.4, 0.42, 2.6); inner.rotation.copyFrom(hull.rotation); inner.material = flat(scene, '#2e2218');
+  const oar = MeshBuilder.CreateBox('beach-oar', { width: 0.06, height: 2.1, depth: 0.05 }, scene);
+  oar.position.set(-3.9, 0.85, 2.1); oar.rotation.z = 0.32; oar.material = flat(scene, '#8a6a44');
+  const blade = MeshBuilder.CreateBox('beach-oar', { width: 0.16, height: 0.5, depth: 0.03 }, scene);
+  blade.position.set(-4.3, 1.95, 2.1); blade.rotation.z = 0.32;   // blade up, at the shaft's top end blade.material = flat(scene, '#8a6a44');
+  // Rocks and wind-bent pines on the point to the left; a few rocks on the right.
+  const rockMats = ['#5e5c64', '#6c6a72', '#55535a'].map((c) => flat(scene, c));
+  const rock = (x: number, z: number, d: number, sy = 0.6) => {
+    const r = MeshBuilder.CreateSphere('rock', { diameter: d, segments: 3 }, scene);
+    r.scaling.y = sy; r.position.set(x, d * sy * 0.25, z); r.rotation.y = rnd(0, 3); r.material = rockMats[Math.floor(rnd(0, 3))]!; r.convertToFlatShadedMesh();
+  };
+  for (const [x, z, d] of [[-14, 5, 3.4], [-11.5, 6.5, 2.6], [-16, 7.5, 4], [-12.8, 3.6, 1.4], [12.5, 4.5, 1.8], [14, 6, 2.6], [10.8, 7.5, 1.2]] as const) rock(x, z, d);
+  const pineMat = flat(scene, '#24301f'), barkMat = flat(scene, '#2e241c');
+  const pine = (x: number, z: number, h: number, lean: number) => {
+    const trunk = MeshBuilder.CreateCylinder('beach-pine', { height: h, diameterTop: 0.12, diameterBottom: 0.26, tessellation: 5 }, scene);
+    trunk.position.set(x + Math.sin(lean) * h / 2, 0.2 + Math.cos(lean) * h / 2, z); trunk.rotation.z = -lean; trunk.material = barkMat;
+    const tx = x + Math.sin(lean) * h, ty = 0.2 + Math.cos(lean) * h;
+    for (let k = 0; k < 4; k++) {
+      const pad = MeshBuilder.CreateCylinder('beach-pine', { height: 0.28, diameter: 1, tessellation: 6 }, scene);
+      pad.scaling.set(rnd(1.8, 2.8) * (1 - k * 0.15), 1, 1.3);
+      pad.position.set(tx + k * 0.45 * Math.sign(lean) + rnd(-0.3, 0.3), ty - k * 0.55, z); pad.material = pineMat;
+    }
+  };
+  pine(-13.5, 5.5, 4.2, 0.55); pine(-11.8, 6.8, 3.4, 0.75); pine(-15.8, 7.6, 5, 0.4);
+  let t = 0;
+  return {
+    id: 'beach', name: 'Ganryū Island',
+    env: { clear: '#fde6c8', fogStart: 14, fogEnd: 70, hemi: 0.8, sun: 0.7, ground: '#d8c69c' },
+    update(dt) {
+      t += dt;
+      // The swash runs up and drains back on a slow cycle (a wave every ~6 s).
+      const ph = (t % 6) / 6, up = ph < 0.35 ? ph / 0.35 : 1 - (ph - 0.35) / 0.65;
+      swash.position.z = 3.6 - up * 1.9; swashMat.alpha = 0.25 + 0.35 * up;
+      for (const f of foams) {
+        f.m.position.z -= dt * f.speed * 0.9;
+        const k = Math.max(0, Math.min(1, (f.m.position.z - 2.0) / 2));   // thins out as it reaches the sand
+        f.m.scaling.z = 0.3 + k;
+        f.m.visibility = Math.min(1, k * 1.5);
+        if (f.m.position.z < 2.0) { f.m.position.set(rnd(-half - 10, half + 10), 0.03, rnd(11, 15)); f.m.visibility = 0; }
+      }
+    },
+  };
 }

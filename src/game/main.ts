@@ -43,6 +43,8 @@ import { InputManager, P1_KEYS, P2_KEYS } from '../input/input';
 import { bowPose, idlePose, limpPose, runPose, victoryPose, walkPose, RUN_STRIDE, STRIDE } from '../render/anim';
 import type { Stage, StageId, StageVariant } from '../render/stages';
 import { STAGES, applyEnv, buildStage } from '../render/stages';
+/** The stages players pick from (and the attract loop cycles): not the draw's hidden alias of Sunset Field. */
+const PICKABLE = STAGES.filter((s) => !('hidden' in s && s.hidden));
 import { DEFAULT_RULES } from '../sim/rules';
 import { RULE_PRESETS, savedPreset } from './presets';
 import type { Ruleset } from '../sim/rules';
@@ -76,7 +78,7 @@ import { NO_INTENT } from '../sim/types';
 import { Bot } from '../bot/bot';
 import { Hud, type HudView } from './hud';
 import { Screens } from './screens';
-import { registerMenus } from './menus';
+import { registerMenus, SIL_FIGHTERS_KEY } from './menus';
 import type { MenuCtx } from './menus';
 import { PS1 } from '../render/ps1';
 import { SOUND, play, setMuted, setVolume, unlockAudio } from '../render/audio';
@@ -112,7 +114,7 @@ let stageHazards = false;
 const curStageId = (): StageId | null => shownStage;
 function nextDemoStage(): StageId {
   if (!demoBag.length) {
-    demoBag = STAGES.map((st) => st.id).sort(() => Math.random() - 0.5);
+    demoBag = PICKABLE.map((st) => st.id).sort(() => Math.random() - 0.5);
     if (demoBag[demoBag.length - 1] === lastDemoStage && demoBag.length > 1) demoBag.unshift(demoBag.pop()!);
   }
   return demoBag.pop()!;
@@ -129,7 +131,11 @@ function setStage(id: StageId, variant: StageVariant = 'normal'): void {
   stage.dispose();
   stageHazards = hz; shownVariant = variant;
   stage = buildStage(scene, id, ARENA_HALF, { hazards: hz, variant });
-  applyEnv(scene, stage.env, S);
+  applyEnv(scene, stageEnv(), S);
+}
+/** The stage's lighting; lit fighters on a silhouette stage get full light (the stage itself is unlit either way). */
+function stageEnv(): typeof stage.env {
+  return stage.silhouette && litFighters() && match?.structure !== 'iai' ? { ...stage.env, hemi: 0.95, sun: 0.85 } : stage.env;
 }
 const effects = new Effects(scene);
 effects.onLand = (x, z, size) => stage.bloodLand?.(x, z, size) ?? false;   // rain: blood blooms in the puddles
@@ -505,7 +511,7 @@ function buildViews(m: Match): void {
       vis: 0, lastX: f.pos.x, moved: 0, lastStance: f.stance, lastState: f.state.t, lastAirborne: false, walkPhase: 0, walkAmt: 0, walkX: f.pos.x, runPhase: 0, runAmt: 0, rag: null, killZone: null, killBack: -1, swordFlung: false, severZone: null, sever: null, heldSide: null, deathKind: 'ragdoll', wound: null, notoBy: -1, holdT: 0, holdPose: null, feet: newFootLock(), look: null, flinch: null, bounce: null, face: new FaceDriver(),
     };
   });
-  for (const v of views) silhouetteView(v, m.structure === 'iai' || !!stage.silhouette);
+  for (const v of views) silhouetteView(v, shapeFighters(m));
   applyMono();
 }
 
@@ -577,6 +583,14 @@ function iaiTick(st: IaiState, t: number): void {
 // An overlay pass in flat near-black over each mesh (no material swap: the puppets are pooled and
 // their own materials stay untouched for the other modes).
 function silhouette(p: Puppet, on: boolean): void { p.setSilhouette(on, stage.silhouette ?? '#000000'); }
+/**
+ * Fighters as flat shapes: always in the draw; on silhouette stages unless Options > Silhouette fighters is
+ * "Lit" (then they're drawn normally over the silhouetted stage). Dev: &lit=1 / &lit=0.
+ */
+const litParam = new URLSearchParams(location.search).get('lit');
+const litFighters = (): boolean => (litParam ? litParam === '1' : localStorage.getItem(SIL_FIGHTERS_KEY) === 'lit');
+function shapeFighters(m: Match): boolean { return m.structure === 'iai' || (!!stage.silhouette && !litFighters()); }
+addEventListener('chanbara:silfighters', () => { applyEnv(scene, stageEnv(), S); if (match) for (const v of views) silhouetteView(v, shapeFighters(match)); });
 /** The fighter on a silhouette stage (its dodge afterimages are tinted separately: afterTint). */
 function silhouetteView(v: Pick<View, 'puppet' | 'ghost' | 'trail'>, on: boolean): void {
   silhouette(v.puppet, on);   // the ghost and trail use their own materials, tinted by afterTint()
@@ -602,7 +616,7 @@ function warmEffects(on: boolean): void {
       for (const t of v.trail) t.setVisibility(0);
       const pm = v.puppet.root.getChildMeshes()[0];
       if (pm) { pm.renderOverlay = false; pm.overlayAlpha = 0; }
-      if (match?.structure === 'iai' || stage.silhouette) silhouetteView(v, true);   // the warm-up borrowed the overlay
+      if (match && shapeFighters(match)) silhouetteView(v, true);   // the warm-up borrowed the overlay
     }
   }
 }
@@ -1276,7 +1290,7 @@ function dirtBlind(): Fighter | null {
 }
 
 function applyBlindLighting(on: boolean): void {
-  applyEnv(scene, stage.env, S);
+  applyEnv(scene, stageEnv(), S);
   if (!on) return;
   S.hemi.intensity *= 0.3;
   S.sun.intensity *= 0.2;
@@ -1362,7 +1376,7 @@ function trailMat(): StandardMaterial {
 let ghostMatCache: StandardMaterial | null = null;
 /** Afterimages on a silhouette stage are shadows in its dark tone, not a lit cyan copy. */
 function afterTint(m: StandardMaterial, normal: string): StandardMaterial {
-  const want = stage.silhouette ?? normal;
+  const want = stage.silhouette && match && shapeFighters(match) ? stage.silhouette : normal;
   if (m.metadata !== want) { m.emissiveColor = Color3.FromHexString(want); m.metadata = want; }
   return m;
 }
@@ -2872,7 +2886,7 @@ if (document.fullscreenEnabled) document.body.appendChild(fsBtn);
 
 const menuCtx: MenuCtx = {
   settings,
-  stages: STAGES,
+  stages: PICKABLE,
   roster: PLAYABLE,          // character select shows only the playable fighters (locked ? tiles hidden for now)
   playable: PLAYABLE,
   showroom: (on) => showroom.setActive(on),

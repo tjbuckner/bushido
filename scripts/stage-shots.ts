@@ -14,7 +14,7 @@ import puppeteer from 'puppeteer-core';
 
 const base = process.argv[2] ?? 'http://localhost:5173/';
 const only = process.argv.slice(3);
-const STAGES = [['dojo', 'Dojo'], ['bamboo', 'Bamboo Grove'], ['snow', 'Snow Bridge'], ['grass', 'Windswept Hill'], ['dusk', 'Sunset Field'], ['rain', 'Rain Village']]
+const STAGES = [['dojo', 'Dojo'], ['bamboo', 'Bamboo Grove'], ['snow', 'Snow Bridge'], ['grass', 'Sunset Field'], ['beach', 'Ganryū Island'], ['rain', 'Rain Village']]
   .filter(([id]) => !only.length || only.includes(id!));
 const LOOKS = ['film', 'game'];
 const out = resolve('logs/stages'); mkdirSync(out, { recursive: true });

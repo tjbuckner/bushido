@@ -43,15 +43,15 @@ export interface SilPalette {
 }
 
 /** The sky's own meshes, replaced by the silhouette sky. */
-const SKY = new Set(['sun', 'dusk-sky', 'dusk-sun', 'dusk-cloud']);
+const SKY = new Set(['sun', 'dusk-sky', 'dusk-sun', 'dusk-cloud', 'beach-sky']);
 /** Light sources: painted `light`. The dojo's shoji wall is backlit paper. */
 const LIGHTS = new Set(['toro-light', 'lantern', 'wall', 'chochin']);
 /** Things that keep their own look (blood in the puddles, decal shadows). */
 const KEEP = new Set(['rain-bloom', 'faller-shadow']);
 /** Reflect the sky: puddles, the river. */
-const MIRRORS = new Set(['rain-puddle', 'river']);
+const MIRRORS = new Set(['rain-puddle', 'river', 'beach-sea', 'beach-swash']);
 /** Falling weather reads as light specks against the dark (snow) rather than dark ones. */
-const PALE = new Set(['flake']);
+const PALE = new Set(['flake', 'beach-foam']);
 
 export const SIL_PALETTES: Record<string, SilPalette> = {
   // Busted Bayou teal: mint haze, deep green-black near.
@@ -63,9 +63,10 @@ export const SIL_PALETTES: Record<string, SilPalette> = {
   // Night snow: blue-violet, a white moon; the snow falls pale.
   snow: { sky: ['#1c2547', '#4c5d92', '#a9b8e0'], glow: { color: '#f3f6ff', r: 3.4, x: 5, y: 9, halo: '#c9d4f2' },
     near: '#060914', far: '#6b7cae', z0: 1.0, z1: 22, steps: 5 },
-  // Gold afternoon (the yellow sunburst poster): ochre into cream.
-  grass: { sky: ['#e3a72c', '#f7d35a', '#fff6c4'], glow: { color: '#fffbe6', r: 4, x: -6, y: 7, halo: '#fde79a' },
-    near: '#1a1004', far: '#d29a3a', z0: 1.0, z1: 26, steps: 5 },
+
+  // Ganryū Island: dawn teal and pink, a pale sun on the sea.
+  beach: { sky: ['#2f6a78', '#d89ab8', '#fff0d6'], glow: { color: '#fff6dc', r: 4.5, x: -8, y: 2.6, halo: '#f8d8c0' },
+    near: '#08141a', far: '#7aa0a4', z0: 1.0, z1: 30, steps: 5 },
   // Rain: grey-violet, no sun; the lanterns are the only warm light.
   rain: { sky: ['#3d3a54', '#706b8c', '#aba6c2'], near: '#0a0911', far: '#77718f', z0: 1.0, z1: 30, steps: 5, light: '#ffb45a' },
   // Dojo: dark hall against the backlit shoji, warm amber paper.
@@ -285,3 +286,5 @@ function paperMat(scene: Scene, wall: AbstractMesh, p: SilPalette): StandardMate
   new Ps1VertexSnap(m);
   return m;
 }
+// Sunset Field is built for two ids: 'grass' (the playable one, with gusts) and 'dusk' (the draw's alias).
+SIL_PALETTES.grass = SIL_PALETTES.dusk!;

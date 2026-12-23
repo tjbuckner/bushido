@@ -36,9 +36,9 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - `src/render`: Babylon.js. `puppet.ts` rigid-segment fighters posed by IK, `characters.ts` /
   `weapons.ts` looks, `ps1.ts` the PS1 effect. Import Babylon by deep path
   (`@babylonjs/core/Meshes/meshBuilder`), never the package root: the root pulls in all of it (5x bigger).
-- `src/render/stages.ts`: stages (dojo, bamboo, snow, grass, dusk, rain) with their own env; scenery may react to blades.
+- `src/render/stages.ts`: stages (dojo, bamboo, snow, grass = Sunset Field, rain, beach = Ganryū Island; dusk = the hazard-free alias of the field the draw uses) with their own env; scenery may react to blades.
 - `src/render/silhouette.ts`: every stage's silhouette version (`&sil=1`, menu: Stage ... · Silhouette; the draw always uses it): repaints the
-  stage by depth in one colour family (`SIL_PALETTES`), new sky + sun/moon, fighters and afterimages in the nearest tone. Presentation only.
+  stage by depth in one colour family (`SIL_PALETTES`), new sky + sun/moon, fighters and afterimages in the nearest tone (Options > Silhouette fighters = Lit, or &lit=1, keeps them lit in colour). Presentation only.
 - `npx tsx scripts/stage-shots.ts [url] [ids]`: every stage (normal + silhouette, film + colour look) at the opening of a bout, HUD hidden,
   plus contact sheets `logs/stages/sheet-film|game.png` (real GPU). Film look rule: only red stays in colour, and the renderer saturates,
   so crimson/plum scenery comes out red: check new colours in the film sheet.
