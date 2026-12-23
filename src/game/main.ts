@@ -172,7 +172,7 @@ const KILL_REPLAY = {
   first: 1, takes: 3,          // takes 1 (over the shoulder) and 2 (low, behind the victim): the live blow counts as the first view
   delay: 22,                   // ticks of the live outcome (slow motion: ~1.2 s, long enough to read the wound label) before the replay cuts in
   slowFor: 40,                 // the last take's slow motion: this many ticks past the blow, then normal speed
-  victory: 3.6, fall: 200,     // the last take ends once the winner's pose is done (or `fall` ticks after a double kill)
+  victory: 4.8, fall: 200,     // the last take ends 1.2 s after the winner's pose is done (a quiet hold over the body, as BB2 does), or `fall` ticks after a double kill
   maxTail: 900, skipLead: 4,
 };
 /** Debug log of every round-ending kill and what the replay did with it (window.__replayLog; also in the play log). */
