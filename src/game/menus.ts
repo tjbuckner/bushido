@@ -150,31 +150,27 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         // Just watching: after a while the logo shrinks into the top-left corner so the demo bout shows,
         // while PRESS START stays where it was (a copy pinned at its spot). Moving the mouse brings it back.
         let timer = 0;
-        const px = (v: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(v)) || 0;
         const tuck = () => {
           const scr = document.querySelector<HTMLElement>('#menu .screen-title');
+          const press = scr?.querySelector<HTMLElement>('.press');
           if (!scr || !scr.offsetWidth) return;
-          const fx = px('--fx'), fy = px('--fy'), fw = px('--fw') || innerWidth, fh = px('--fh') || innerHeight;
-          const s = Math.min(0.42, (fw * 0.24) / scr.offsetWidth);
-          const press = scr.querySelector<HTMLElement>('.press')?.getBoundingClientRect();   // measured untransformed
-          scr.style.transform = `translate(${fx + fw * 0.03 - scr.offsetLeft}px, ${fy + fh * 0.04 - scr.offsetTop}px) scale(${s})`;
+          // The menu layer is a 1280 x 720 page (zoomed to the frame), so these are fixed numbers.
+          const s = Math.min(0.42, (1280 * 0.24) / scr.offsetWidth);
+          const dx = 1280 * 0.03 - scr.offsetLeft, dy = 720 * 0.04 - scr.offsetTop;
+          scr.style.transform = `translate(${dx}px, ${dy}px) scale(${s})`;
+          // PRESS START undoes the logo's move and shrink, so it stays where it was at full size.
+          if (press) press.style.transform = `translate(${(press.offsetLeft - dx) / s - press.offsetLeft}px, ${(press.offsetTop - dy) / s - press.offsetTop}px) scale(${1 / s})`;
           scr.classList.add('tucked'); document.querySelector('#menu')?.classList.add('title-tucked');
-          if (press && !document.querySelector('#menu .press-stay')) {
-            const p = h('div', 'press-stay', 'PRESS START');
-            p.style.left = `${press.left}px`; p.style.top = `${press.top}px`;
-            document.querySelector('#menu')?.append(p);
-          }
         };
         const untuck = () => {
           const scr = document.querySelector<HTMLElement>('#menu .screen-title');
-          if (scr) { scr.style.transform = ''; scr.classList.remove('tucked'); }
+          if (scr) { scr.style.transform = ''; scr.classList.remove('tucked'); const pr = scr.querySelector<HTMLElement>('.press'); if (pr) pr.style.transform = ''; }
           document.querySelector('#menu')?.classList.remove('title-tucked');
-          document.querySelector('#menu .press-stay')?.remove();
           clearTimeout(timer); timer = window.setTimeout(tuck, TUCK_AFTER_MS);
         };
         untuck();
         addEventListener('mousemove', untuck);
-        return () => { document.querySelector('#menu')?.classList.remove('title-tucked'); clearTimeout(timer); removeEventListener('mousemove', untuck); document.querySelector('#menu .press-stay')?.remove(); };
+        return () => { document.querySelector('#menu')?.classList.remove('title-tucked'); clearTimeout(timer); removeEventListener('mousemove', untuck); };
       },
       anyKey: () => screens.push('main'),
     },

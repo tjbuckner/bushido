@@ -4,7 +4,7 @@
  */
 
 #menu { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; font-family: system-ui, sans-serif; }
-#menu .screen { width: min(720px, 94vw); max-height: 94%; overflow-y: auto; padding: 22px 26px; box-sizing: border-box;
+#menu .screen { width: 720px; max-height: 94%; overflow-y: auto; padding: 22px 26px; box-sizing: border-box;
   background: rgba(14, 12, 11, 0.9); border: 2px solid #3a342c; color: #e8e2d0; }
 #menu .screen.overlay { background: rgba(14, 12, 11, 0.78); }
 #menu .header { position: relative; margin-bottom: 14px; min-height: 96px; display: flex; flex-direction: column; justify-content: center; }
@@ -32,12 +32,12 @@
 
 /* Title: transparent over the attract demo */
 #menu .screen-title, #menu .screen-title.overlay { background: none; border: none; text-align: center; width: auto; }
-#menu .screen-title .logo-jp { font-family: 'Dela Gothic One', 'Yu Gothic', sans-serif; font-size: clamp(64px, 13vw, 156px); font-weight: 400; line-height: 1; letter-spacing: -0.02em; color: #d0101a; text-shadow: none; -webkit-text-stroke: 0; }
-#menu .screen-title .logo { font-family: 'Dela Gothic One', Anton, Impact, sans-serif; font-size: clamp(22px, 4vw, 44px); font-weight: 400; letter-spacing: 0.22em; color: #d0101a; text-shadow: none; }
+#menu .screen-title .logo-jp { font-family: 'Dela Gothic One', 'Yu Gothic', sans-serif; font-size: 156px; font-weight: 400; line-height: 1; letter-spacing: -0.02em; color: #d0101a; text-shadow: none; -webkit-text-stroke: 0; }
+#menu .screen-title .logo { font-family: 'Dela Gothic One', Anton, Impact, sans-serif; font-size: 44px; font-weight: 400; letter-spacing: 0.22em; color: #d0101a; text-shadow: none; }
 /* The logo is a 292 px sprite (PS1 resolution, 1-bit alpha) blown up with hard pixels; it never
    scrolls: sized from the 16:9 frame so it and PRESS START always fit. */
 #menu .screen-title, #menu .screen-title.overlay { overflow: hidden; max-height: none; }
-#menu .screen-title .logo-img { display: block; margin: 0 auto; width: min(calc(var(--fw) * 0.6), calc(var(--fh) * 0.62 * 292 / 179)); height: auto;
+#menu .screen-title .logo-img { display: block; margin: 0 auto; width: 728px; height: auto;
   image-rendering: pixelated; filter: drop-shadow(0 0 12px rgba(0, 0, 0, 0.85)); }
 #menu .screen-title .press { display: inline-block; margin-top: 40px; padding: 6px 22px; letter-spacing: 0.4em; font-family: 'Dela Gothic One', Anton, sans-serif;
   font-size: 18px; color: #fbf7ee; background: rgba(8, 6, 6, 0.78); animation: blink 1s steps(2) infinite; }
@@ -45,12 +45,11 @@
 @keyframes blink { 50% { opacity: 0; } }
 /* Idle on the title: the logo shrinks into the top-left corner (transform set in menus.ts). */
 #menu .screen-title { transform-origin: 0 0; transition: transform 1.1s cubic-bezier(0.6, 0, 0.2, 1); }
-#menu .screen-title.tucked .press { visibility: hidden; }
+#menu .screen-title { position: relative; }
+#menu .screen-title .press { transform-origin: 0 0; transition: transform 1.1s cubic-bezier(0.6, 0, 0.2, 1); }
 /* The PS1 block filter's grid scales with the element and vanishes at corner size, so while tucked the
    filter goes on the unscaled menu layer instead (main.ts: html.ps1 #menu.title-tucked) and the logo is drawn plain inside it. */
-html #menu .screen-title.tucked .logo-jp, html #menu .screen-title.tucked .logo, html #menu .screen-title.tucked .logo-img { filter: drop-shadow(0 0 6px rgba(0, 0, 0, 0.8)); }
-#menu .press-stay { position: absolute; padding: 6px 22px; letter-spacing: 0.4em; font-family: 'Dela Gothic One', Anton, sans-serif;
-  font-size: 18px; color: #fbf7ee; background: rgba(8, 6, 6, 0.78); animation: blink 1s steps(2) infinite; }
+html #menu .screen-title.tucked .logo-jp, html #menu .screen-title.tucked .logo, html #menu .screen-title.tucked .logo-img, html #menu .screen-title.tucked .press { filter: none; }
 
 /* Character select */
 #menu .roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
@@ -92,32 +91,32 @@ html #menu .screen-title.tucked .logo-jp, html #menu .screen-title.tucked .logo,
 
 /* Character select over the 3D showroom: full screen, see-through; name plates in the logo style. */
 #menu .screen-select, #menu .screen-select.overlay { width: 100%; max-width: none; height: 100%; max-height: 100%; overflow: hidden;
-  background: none; border: none; position: relative; display: flex; flex-direction: column; padding: 18px 3vw; }
+  background: none; border: none; position: relative; display: flex; flex-direction: column; padding: 18px 38px; }
 #menu .screen-select .header { align-items: center; text-align: center; }
 #menu .screen-select .title-jp { left: 50%; transform: translate(-50%, -50%); }
 #menu .screen-select .body { flex: 1; position: relative; }
 #menu .screen-select .roster, #menu .screen-select .items { display: none; }
 #menu .screen-select .tiles { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; justify-content: center; }
-#menu .screen-select .tile { position: relative; width: clamp(52px, 7vw, 88px); aspect-ratio: 1; border: 3px solid #2a2626; background: #111 center/cover;
+#menu .screen-select .tile { position: relative; width: 88px; aspect-ratio: 1; border: 3px solid #2a2626; background: #111 center/cover;
   image-rendering: pixelated; box-shadow: 0 3px 0 #000; cursor: pointer; filter: grayscale(1); }
 #menu .screen-select .tile.locked { opacity: .35; }
 #menu .screen-select .tile .lock { position: absolute; inset: 0; display: grid; place-items: center; font: 30px 'Dela Gothic One', sans-serif; color: #fbf7ee; background: rgba(0,0,0,.6); }
 #menu .screen-select .tile.cursor { border-color: #d0101a; transform: translateY(-6px); filter: none; }
 #menu .screen-select .tile-tag { position: absolute; left: -3px; top: -20px; background: #d0101a; color: #fbf7ee; padding: 0 6px; font: 12px 'Dela Gothic One', sans-serif; }
-#menu .screen-select .plate { bottom: calc(clamp(52px, 7vw, 88px) + 26px); }
+#menu .screen-select .plate { bottom: 114px; }
 #menu .screen-select .plate:not(.live) { opacity: .85; }
-#menu .screen-select .ready-bar { position: absolute; left: -3vw; right: -3vw; top: 22%; display: flex; gap: 24px; align-items: center; justify-content: center;
+#menu .screen-select .ready-bar { position: absolute; left: -38px; right: -38px; top: 22%; display: flex; gap: 24px; align-items: center; justify-content: center;
   padding: 10px 0; background: #d0101a; color: #fbf7ee; cursor: pointer; box-shadow: 0 6px 0 rgba(0,0,0,.6); animation: readyIn .25s ease-out; }
-#menu .screen-select .ready-jp { font: clamp(28px, 4vw, 52px) 'Dela Gothic One', sans-serif; color: #111; }
-#menu .screen-select .ready-en { font: clamp(22px, 3.4vw, 44px) 'Dela Gothic One', sans-serif; letter-spacing: .12em; }
+#menu .screen-select .ready-jp { font: 51px 'Dela Gothic One', sans-serif; color: #111; }
+#menu .screen-select .ready-en { font: 43px 'Dela Gothic One', sans-serif; letter-spacing: .12em; }
 #menu .screen-select .ready-key { font: 14px 'Dela Gothic One', sans-serif; letter-spacing: .2em; animation: blink 1s steps(2) infinite; }
 @keyframes readyIn { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 #menu .screen-select .plate { position: absolute; max-width: 46%; }
 #menu .screen-select .plate-left { left: 0; text-align: left; }
 #menu .screen-select .plate-right { right: 0; text-align: right; }
 #menu .screen-select .plate-tag { display: inline-block; padding: 1px 8px; background: #d0101a; color: #fbf7ee; font: 13px 'Dela Gothic One', sans-serif; letter-spacing: .15em; }
-#menu .screen-select .plate-jp { font-family: 'Dela Gothic One', 'Yu Gothic', sans-serif; color: #d0101a; font-size: clamp(34px, 5.5vw, 76px); line-height: 1; margin-top: 4px; white-space: nowrap; }
-#menu .screen-select .plate-en { font-family: 'Dela Gothic One', Anton, sans-serif; color: #fbf7ee; font-size: clamp(16px, 2.2vw, 28px); letter-spacing: .06em;
+#menu .screen-select .plate-jp { font-family: 'Dela Gothic One', 'Yu Gothic', sans-serif; color: #d0101a; font-size: 70px; line-height: 1; margin-top: 4px; white-space: nowrap; }
+#menu .screen-select .plate-en { font-family: 'Dela Gothic One', Anton, sans-serif; color: #fbf7ee; font-size: 28px; letter-spacing: .06em;
   margin-top: -0.9em; position: relative; text-shadow: 0 3px 0 #000, 0 0 14px rgba(0,0,0,.85); white-space: nowrap; }
 #menu .screen-select .plate-sub { color: #cfc6ad; font-size: 12px; letter-spacing: .2em; margin-top: 4px; text-shadow: 0 1px 0 #000; text-transform: uppercase; }
 #menu .screen-select .items { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 6px; align-self: center; background: rgba(8,6,6,.78); padding: 6px; }
@@ -126,13 +125,13 @@ html #menu .screen-title.tucked .logo-jp, html #menu .screen-title.tucked .logo,
 
 /* PS1 filter on: big lettering and pictures are pixelated on the 3D's 240-line grid (main.ts); all the
    reading text is set in a pixel font on the 480-line text grid (--px), crisp at any window size. */
-html.ps1 #menu .screen { font-family: 'Press Start 2P', 'DotGothic16', monospace; font-size: calc(var(--px, 1.5px) * 8); line-height: 1.6; }
-html.ps1 #menu .item { letter-spacing: 0; padding: calc(var(--px, 1.5px) * 5) calc(var(--px, 1.5px) * 7); }
+html.ps1 #menu .screen { font-family: 'Press Start 2P', 'DotGothic16', monospace; font-size: calc(var(--pxm, 1.5px) * 8); line-height: 1.6; }
+html.ps1 #menu .item { letter-spacing: 0; padding: calc(var(--pxm, 1.5px) * 5) calc(var(--pxm, 1.5px) * 7); }
 html.ps1 #menu .subtitle, html.ps1 #menu .help, html.ps1 #menu .footer, html.ps1 #menu .keys, html.ps1 #menu .plate-sub,
 html.ps1 #menu .status, html.ps1 #menu .note, html.ps1 #menu .error, html.ps1 #menu .chat-log, html.ps1 #menu .chat-in,
 html.ps1 #menu .fighter, html.ps1 #menu .ctitle, html.ps1 #menu .vs-info, html.ps1 #menu .stat, html.ps1 #menu .legal,
 html.ps1 #menu .plate-tag, html.ps1 #menu .tile-tag, html.ps1 #menu .ready-key, html.ps1 #menu .foot-btn, html.ps1 #menu .code-in {
-  font-family: 'Press Start 2P', 'DotGothic16', monospace; font-size: calc(var(--px, 1.5px) * 8); letter-spacing: 0; line-height: 1.6; }
+  font-family: 'Press Start 2P', 'DotGothic16', monospace; font-size: calc(var(--pxm, 1.5px) * 8); letter-spacing: 0; line-height: 1.6; }
 html.ps1 #menu .subtitle, html.ps1 #menu .help, html.ps1 #menu .footer { color: #cfc6ad; }
 html.ps1 #menu .keys { line-height: 1.9; }
-html.ps1 #menu .code-in { font-size: calc(var(--px, 1.5px) * 16); }
+html.ps1 #menu .code-in { font-size: calc(var(--pxm, 1.5px) * 16); }

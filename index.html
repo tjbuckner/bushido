@@ -14,12 +14,17 @@
       :root { --fx: 0px; --fy: 0px; --fw: 100vw; --fh: 100vh; }
       canvas, .hud, #menu, .killsub, .crt { left: var(--fx) !important; top: var(--fy) !important; width: var(--fw) !important;
         height: var(--fh) !important; right: auto !important; bottom: auto !important; }
+      /* Menus and the kill subtitle: a 1280 x 720 page zoomed to the frame (--mz = frame height / 720), so every
+         size inside is in reference pixels and the layout is identical at any window size. */
+      :root { --mz: 1; }
+      #menu, .killsub { zoom: var(--mz); left: calc(var(--fx) / var(--mz)) !important; top: calc(var(--fy) / var(--mz)) !important;
+        width: 1280px !important; height: 720px !important; }
       .ui-float { margin: var(--fy) 0 0 var(--fx); }
       /* Mute: bottom-left corner of the 16:9 frame, under the CRT glass (z 20+) but over menus and HUD. */
-      .mute-btn { position: fixed; z-index: 19; left: calc(var(--fx) + 8px); top: calc(var(--fy) + var(--fh) - 34px); width: 26px; height: 26px; padding: 4px;
+      .mute-btn { position: fixed; z-index: 19; left: calc(var(--fx) + 8px * var(--uiz, 1)); top: calc(var(--fy) + var(--fh) - 34px); transform: scale(var(--uiz, 1)); transform-origin: 0 100%; width: 26px; height: 26px; padding: 4px;
         display: grid; place-items: center; color: #e8e2d0; background: rgba(10, 8, 8, .55); border: 1px solid #3a342c; opacity: .55; }
       .mute-btn:hover, .mute-btn:focus-visible { opacity: 1; border-color: #d0101a; }
-      .fs-btn { left: calc(var(--fx) + 38px); }
+      .fs-btn { left: calc(var(--fx) + 38px * var(--uiz, 1)); }
       /* Wind warning on the hill (stage hazard): top centre of the frame, blinking while it builds. */
       .gust-sign { position: fixed; z-index: 7; display: none; pointer-events: none; left: calc(var(--fx) + var(--fw) / 2); top: calc(var(--fy) + var(--fh) * 0.16); transform: translateX(-50%);
         padding: 2px 12px; color: #fbf7ee; background: rgba(10, 8, 8, .7); border-left: 3px solid #d0101a; font: calc(14px * var(--uiz, 1)) "DotGothic16", serif; animation: replayblink .5s steps(2) infinite; }
@@ -55,7 +60,7 @@
          left out of the block filter: like a real PS1 HUD, it is drawn for the 240-line grid, so it stays
          crisp and readable instead of being averaged into grey. Divided by --uiz because the card is zoomed. */
       .pxfont { font-family: 'Press Start 2P', monospace !important; font-weight: normal !important; font-style: normal !important;
-        font-size: calc(var(--px, 3px) * var(--pxs, 8) / var(--uiz, 1)) !important; line-height: 1.25 !important; letter-spacing: 0 !important; }
+        font-size: calc(var(--pxh, 1.333px) * var(--pxs, 8)) !important; line-height: 1.25 !important; letter-spacing: 0 !important; }
       /* Player cards: black lacquer plates cut on a slant (like the logo banners), a framed portrait
          with the player's red seal, the name in brush kanji, and 勝 stamps for rounds won. */
       .card { position: absolute; top: 12px; display: flex; gap: 12px; align-items: center; padding: 8px 34px 8px 10px;

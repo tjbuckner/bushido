@@ -788,7 +788,7 @@ document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="
 </filter></svg>
 <style>
   /* Pictures and big lettering go through the block filter; small text uses the pixel font instead (.pxfont). */
-  html.ps1 #menu .title-jp, html.ps1 #menu .title, html.ps1 #menu .logo-jp, html.ps1 #menu .logo, html.ps1 #menu .press, html.ps1 #menu .press-stay,
+  html.ps1 #menu .title-jp, html.ps1 #menu .title, html.ps1 #menu .logo-jp, html.ps1 #menu .logo, html.ps1 #menu .press,
   html.ps1 #menu .tile, html.ps1 #menu .ready-bar, html.ps1 #menu .vs-mark,
   html.ps1 #menu .vs-left, html.ps1 #menu .vs-right, html.ps1 #menu .room-code, html.ps1 #menu .winner,
   html.ps1 .hud .portrait, html.ps1 .hud .pips, html.ps1 .hud .doll,
@@ -798,7 +798,6 @@ document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="
   /* Tucked title logo: filter the unscaled menu layer (a filter on the scaled logo shrinks its grid to nothing). */
   html.ps1 #menu.title-tucked { filter: url(#pixelate); }
   html.ps1.mono #menu.title-tucked { filter: url(#keep-red) url(#pixelate); }
-  html.ps1 #menu.title-tucked .press-stay { filter: none; }
   /* The kill subtitle's lettering goes through the same filter as the rest of the screen's text. */
   html.ps1 .killsub .ks-text { filter: url(#pixelate-hi); }
 </style>`);
@@ -810,6 +809,9 @@ function fitFrame(): void {
   const st = document.documentElement.style;
   st.setProperty('--fx', Math.floor((W - w) / 2) + 'px'); st.setProperty('--fy', Math.floor((H - h) / 2) + 'px');
   st.setProperty('--fw', w + 'px'); st.setProperty('--fh', h + 'px');
+  // Menus and the kill subtitle are laid out on a 1280 x 720 page and zoomed to the frame (index.html),
+  // so they look the same at any window size.
+  st.setProperty('--mz', String(h / 720));
 }
 fitFrame();
 // After the PS1 setup's own resize handler (which ran with the old size): re-fit, then re-apply it.
@@ -831,7 +833,9 @@ function syncUiPixels(): void {
   const key = `${cvSize.h}|${PS1.enabled}|${PS1.lines}`;
   if (key === uiSyncKey) return;
   uiSyncKey = key;
-  const z = Math.min(2.2, Math.max(0.8, Math.round(((cvSize.h ?? 640) / 640) * 20) / 20));
+  // The HUD is designed for a 640-line frame and scales exactly with it (no clamp or rounding, so it
+  // looks the same at any window size).
+  const z = (cvSize.h || 640) / 640;
   if (z !== uiZoom) { uiZoom = z; document.documentElement.style.setProperty('--uiz', String(z)); }
   const on = PS1.enabled;
   document.documentElement.classList.toggle('ps1', on);
@@ -839,6 +843,9 @@ function syncUiPixels(): void {
   const n = Math.max(2, Math.round((cvSize.h ?? 720) / PS1.lines));
   // Text grid: the PS1's 480-line hi-res mode (what many games used for text and menus), half the 3D's block.
   const h = cvSize.h ?? 720;
+  // The zoomed menu layer (a 1280 x 720 page) uses the same text grid in reference pixels: one size at any window size.
+  document.documentElement.style.setProperty('--pxm', 720 / (PS1.lines * 2) + 'px');
+  document.documentElement.style.setProperty('--pxh', 640 / (PS1.lines * 2) + 'px');   // same, inside the HUD's --uiz zoom
   document.documentElement.style.setProperty('--px', Math.max(1, Math.round((h / (PS1.lines * 2)) * 4) / 4) + 'px');
   if (n === uiPixel) return;
   uiPixel = n;
@@ -1144,8 +1151,8 @@ function drawStanceMarkers(m: Match | null): void {
     const b = Vector3.Project(head.add(new Vector3(-f.facing * 0.42, -0.02, 0)), Matrix.Identity(), scene.getTransformMatrix(), vp);
     if (!Number.isFinite(s.x) || !Number.isFinite(b.x)) return;
     // Moved with transform, not left/top: no page layout every frame.
-    el.style.display = 'flex'; el.style.left = '0'; el.style.top = '0'; el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, -100%)`;
-    lad.style.display = ladHtml ? 'flex' : 'none'; lad.style.left = '0'; lad.style.top = '0'; lad.style.transform = `translate(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px) translate(-50%, -50%)`;
+    el.style.display = 'flex'; el.style.left = '0'; el.style.top = '0'; el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) scale(${uiZoom || 1}) translate(-50%, -100%)`; el.style.transformOrigin = '0 0';
+    lad.style.display = ladHtml ? 'flex' : 'none'; lad.style.left = '0'; lad.style.top = '0'; lad.style.transform = `translate(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px) scale(${uiZoom || 1}) translate(-50%, -50%)`; lad.style.transformOrigin = '0 0';
   });
   for (let k = m?.world.fighters.length ?? 0; k < stanceEls.length; k++) { stanceEls[k]!.style.display = 'none'; if (ladderEls[k]) ladderEls[k]!.style.display = 'none'; }
 }
@@ -1160,7 +1167,7 @@ function drawPickLabels(m: Match | null): void {
     let el = pickLabels[k];
     if (!el) {
       el = document.createElement('div');
-      Object.assign(el.style, { position: 'fixed', zIndex: '5', pointerEvents: 'none', transform: 'translate(-50%, -100%)', whiteSpace: 'nowrap',
+      Object.assign(el.style, { position: 'fixed', zIndex: '5', pointerEvents: 'none', transform: 'scale(var(--uiz, 1)) translate(-50%, -100%)', transformOrigin: '0 0', whiteSpace: 'nowrap',
         font: "bold 14px/1 'Trebuchet MS', sans-serif", letterSpacing: '2px', color: '#fff4d8', textShadow: '2px 2px 0 #000' });
       el.className = 'ui-float';
       document.body.appendChild(el); pickLabels[k] = el;
@@ -1294,7 +1301,7 @@ const lockEl = document.createElement('div');
 lockEl.className = 'ui-float lockmeter';
 lockEl.innerHTML = `<div class="lm-title"><b>連打</b> MASH ATTACK</div><div class="lm-bar"><i></i></div>
 <style>
-  .lockmeter { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); z-index: 6; display: none; pointer-events: none; text-align: center; }
+  .lockmeter { position: fixed; left: 50%; top: 22%; transform: scale(var(--uiz, 1)) translateX(-50%); transform-origin: 0 0; z-index: 6; display: none; pointer-events: none; text-align: center; }
   .lockmeter .lm-title { font: bold 20px 'Trebuchet MS', sans-serif; color: #fff8e4; letter-spacing: 3px; text-shadow: 2px 2px 0 #000;
     animation: lm-pulse 0.25s infinite alternate; }
   .lockmeter .lm-title b { color: #e8383f; font: 900 26px 'Yu Mincho', serif; margin-right: 8px; }
@@ -1366,7 +1373,7 @@ const ZONE_HIT: Record<Zone, string> = { head: 'HEAD CUT', torso: 'BODY CUT', ar
 /** Victory line subtitle (barks.ts), film style at the bottom of the frame. */
 const barkEl = document.createElement('div');
 barkEl.className = 'bark ui-float';
-Object.assign(barkEl.style, { position: 'fixed', left: '50%', bottom: '13%', transform: 'translateX(-50%)', zIndex: '6', display: 'none', pointerEvents: 'none',
+Object.assign(barkEl.style, { position: 'fixed', left: '50%', bottom: '13%', transform: 'scale(var(--uiz, 1)) translateX(-50%)', transformOrigin: '0 100%', zIndex: '6', display: 'none', pointerEvents: 'none',
   maxWidth: '80vw', textAlign: 'center', font: "bold 22px/1.3 'Trebuchet MS', sans-serif", color: '#fff8e4', letterSpacing: '1px',
   textShadow: '2px 2px 0 #000, -2px 2px 0 #000, 2px -2px 0 #000, -2px -2px 0 #000' });
 document.body.appendChild(barkEl);

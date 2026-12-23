@@ -132,8 +132,8 @@ export const PROMPTS_CSS = `
 .hud .stance i.on { color: #111; background: var(--c); }
 .hud .stance b { font-size: 10px; color: var(--c); text-align: center; }
 /* PS1 filter on: labels in the pixel font at whole PS1 pixels (the wrap is zoomed by --uiz and scaled 0.8). */
-html.ps1 .hud .pverb { font: calc(var(--px, 1.5px) * 8 / var(--uiz, 1) / 0.8)/1.3 'Press Start 2P', monospace; letter-spacing: 0; padding: 2px 5px; }
-html.ps1 .hud .pverb em { font: calc(var(--px, 1.5px) * 12 / var(--uiz, 1) / 0.8)/1.1 'DotGothic16', sans-serif; margin-top: 2px; }
-html.ps1 .hud .pkey { font: calc(var(--px, 1.5px) * 7 / var(--uiz, 1) / 0.8)/1.4 'Press Start 2P', monospace; }
-html.ps1 .hud .pbtn.shoulder .pglyph { font: calc(var(--px, 1.5px) * 7 / var(--uiz, 1) / 0.8)/1 'Press Start 2P', monospace; }
+html.ps1 .hud .pverb { font: calc(var(--pxh, 1.333px) * 8 / 0.8)/1.3 'Press Start 2P', monospace; letter-spacing: 0; padding: 2px 5px; }
+html.ps1 .hud .pverb em { font: calc(var(--pxh, 1.333px) * 12 / 0.8)/1.1 'DotGothic16', sans-serif; margin-top: 2px; }
+html.ps1 .hud .pkey { font: calc(var(--pxh, 1.333px) * 7 / 0.8)/1.4 'Press Start 2P', monospace; }
+html.ps1 .hud .pbtn.shoulder .pglyph { font: calc(var(--pxh, 1.333px) * 7 / 0.8)/1 'Press Start 2P', monospace; }
 `;
