@@ -2667,7 +2667,7 @@ if (document.fullscreenEnabled) document.body.appendChild(fsBtn);
 const menuCtx: MenuCtx = {
   settings,
   stages: STAGES,
-  roster: ROSTER,
+  roster: PLAYABLE,          // character select shows only the playable fighters (locked ? tiles hidden for now)
   playable: PLAYABLE,
   showroom: (on) => showroom.setActive(on),
   startMatch: (kind) => { gauntlet = kind === 'gauntlet' ? { k: 0, next: false } : null; start(kind === 'local' ? 'local' : 'bot'); },

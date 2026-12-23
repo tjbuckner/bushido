@@ -93,7 +93,10 @@ export class Showroom {
   private build(look: CharacterLook, costume: number, side: -1 | 1, key: string): Slot {
     const scene = this.scene;
     const puppet = new Puppet(scene, look, look.costumes[costume] ?? look.costumes[0]!, costume > 0);
-    const yaw = side < 0 ? Math.PI / 2 - 0.7 : -Math.PI / 2 + 0.7;   // three-quarter, facing each other
+    // In profile toward each other, turned ~26 deg toward the camera (Tekken 3 / SF EX select screens).
+    // (+z is the puppet's forward and the camera looks down +z, so the turn toward it adds to pi/2; it used to
+    // subtract, which turned both fighters toward the back wall.)
+    const yaw = side < 0 ? Math.PI / 2 + 0.45 : -Math.PI / 2 - 0.45;
     puppet.root.parent = this.root;
     puppet.root.position.set(side * 1.45, 0.06, 0);
     puppet.root.rotation.y = yaw;
