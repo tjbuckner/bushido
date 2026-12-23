@@ -61,7 +61,7 @@ import { WIND } from '../render/ribbons';
 import { HitboxOverlay, MODELS, Puppet, preloadLooks } from '../render/puppet';
 import { flat } from '../render/ps1';
 import { createScene } from '../render/setup';
-import { bladeSegment, bodyParts, jointsOf, toWorld } from '../sim/combat';
+import { bladeSegment, bodyParts, closestSegSeg, jointsOf, toWorld } from '../sim/combat';
 import type { Fighter } from '../sim/fighter';
 import { legsOut, zoneDisabled } from '../sim/fighter';
 import { TICK_RATE } from '../sim/rules';
@@ -1145,6 +1145,37 @@ function standoffWind(m: Match, dt: number): void {
   const w = play('wind', { volume: 0.55, rate: 1.1 });
   if (w) window.setTimeout(() => { try { w.stop(); } catch { /* already done */ } }, 3800);
 }
+/** Fighters who lost their topknot this round (reset with the round). */
+const topknotCut = new Set<number>();
+(window as unknown as { __topknot: Set<number> }).__topknot = topknotCut;
+/**
+ * Topknot cut: a live blade that passes just over the head (within TOPKNOT_R of the topknot, but
+ * clear of the head itself) shears the topknot off. A hair from death: the fight goes on.
+ * Render-only (the sim never knows), so it can't change a result.
+ */
+const TOPKNOT_R = 0.12;
+const TOPKNOT_FORCE = new URLSearchParams(location.search).get('topknot') === '1';   // dev: the first live blade near anyone cuts their topknot
+function topknotCheck(m: Match, f: Fighter, i: number): void {
+  if (topknotCut.has(i) || m.phase !== 'fight' || f.state.t === 'dead' || killReplay) return;
+  const j = jointsOf(f);
+  const knot = { x: j.head.x - f.facing * 0.04, y: j.head.y + 0.17, z: j.head.z };
+  for (const a of m.world.fighters) {
+    if (a === f || a.team === f.team) continue;
+    const s = bladeSegment(a);
+    if (!s) continue;
+    // The blade moves several cm a frame: test this frame's blade and the paths its tip and middle swept.
+    const mid = (q: { a: typeof s.a; b: typeof s.a }) => ({ x: (q.a.x + q.b.x) / 2, y: (q.a.y + q.b.y) / 2, z: (q.a.z + q.b.z) / 2 });
+    const segs = [s, ...(a.lastBlade ? [{ a: a.lastBlade.b, b: s.b }, { a: mid(a.lastBlade), b: mid(s) }] : [])];
+    const near = segs.some((q) => closestSegSeg(q.a, q.b, knot, knot).dist2 < TOPKNOT_R * TOPKNOT_R);
+    const head = closestSegSeg(s.a, s.b, j.head, j.head).dist2 < 0.16 * 0.16;
+    if (!(near && !head) && !(TOPKNOT_FORCE && Math.abs(a.pos.x - f.pos.x) < 2.2)) continue;
+    topknotCut.add(i);
+    effects.tuft(new Vector3(knot.x, knot.y, knot.z), new Vector3(a.facing * 1.6, 0.9, 0), '#16100e');
+    play('swing', { volume: 0.5, rate: 1.6 });
+    hud.callout(m.world.fighters.indexOf(a), 'TOPKNOT', '髷 · a hair\u2019s breadth from death', '#6a6a6a', 1.6);
+    return;
+  }
+}
 const PUFF_COLOR: Record<string, string> = { snow: '#eef2f6', dojo: '#9c8466', bamboo: '#7d7050', grass: '#8f9a64', dusk: '#a08a62', rain: '#5a4a38', cherry: '#f2b8c8', hill: '#f2b8c8' };
 let trailMatCache: StandardMaterial | null = null;
 /** The afterimage trail's colour: BB2's cyan (the mono look keeps only red, so it greys out there). */
@@ -2125,7 +2156,7 @@ engine.runRenderLoop(() => {
       if (match !== m) break;                          // left the match mid-loop
       if (!killReplay && m.roundSeq !== lastRound) {   // new round or rematch: clean the floor, reset views (not the replay's copy)
         lastRound = m.roundSeq;
-        stage.cue?.('reset');
+        stage.cue?.('reset'); topknotCut.clear();
         if (mode === 'demo') {                        // demo: new fighters and stage after every kill
           wipe.start(() => { if (match === m) start('demo', menuOpen); });   // ...unless a real match started meanwhile; menus stay open
           break;
@@ -2163,6 +2194,7 @@ engine.runRenderLoop(() => {
       const v = views[i];
       if (!v) return;
       const p = v.puppet;
+      topknotCheck(m, f, i);
       p.root.position.set(v.prev.x + (f.pos.x - v.prev.x) * alpha, v.prev.y + (f.pos.y - v.prev.y) * alpha, v.prev.z + (f.pos.z - v.prev.z) * alpha);
       if (f.hitstop > 0 && (f.state.t === 'stagger' || f.state.t === 'dead')) p.root.position.x += renderFrame % 2 ? 0.025 : -0.025;
       p.root.rotation.y = (f.facing * Math.PI) / 2;

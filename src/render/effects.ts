@@ -10,7 +10,7 @@ import { flat, makeDecal } from './ps1';
  * Render code may use Math.random; none of this feeds back into the sim.
  */
 
-interface Particle { mesh: Mesh; vel: Vector3; life: number; kind: 'blood' | 'spark' | 'steel'; landed: boolean; len?: number; max?: number; size: number }
+interface Particle { mesh: Mesh; vel: Vector3; life: number; kind: 'blood' | 'spark' | 'steel' | 'tuft'; spin?: Vector3; landed: boolean; len?: number; max?: number; size: number }
 type PoolKind = 'blood' | 'spark' | 'dust';
 interface Jet { follow: () => Vector3; dir: () => Vector3; t: number; dur: number; rate: number; acc: number }
 
@@ -209,6 +209,22 @@ export class Effects {
     }
   }
 
+  /** A cut topknot: a tuft of hair that tumbles to the floor and stays there for the round, plus loose strands. */
+  tuft(at: Vector3, vel: Vector3, color: string): void {
+    let mat = this.puffMats.get(color);
+    if (!mat) { mat = flat(this.scene, color); this.puffMats.set(color, mat); }
+    const m = this.take('dust');
+    m.material = mat; m.scaling.set(0.05, 0.11, 0.05); m.position.copyFrom(at);
+    this.live.push({ mesh: m, vel: vel.clone(), life: 30, kind: 'tuft', landed: false, size: 0.05, spin: new Vector3(Math.random() * 8 - 4, Math.random() * 6 - 3, 6 + Math.random() * 6) });
+    for (let i = 0; i < 12; i++) {
+      const s = this.take('dust');
+      s.material = mat; s.scaling.set(0.008, 0.05, 0.008); s.position.copyFrom(at);
+      s.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      const v = vel.add(new Vector3((Math.random() - 0.5) * 1.4, Math.random() * 1.2, (Math.random() - 0.5) * 1.2));
+      this.live.push({ mesh: s, vel: v, life: 1.2 + Math.random() * 0.8, kind: 'tuft', landed: false, size: 0.008, spin: new Vector3(Math.random() * 10, 0, Math.random() * 10) });
+    }
+  }
+
   /** A puff of dust at the feet (knockdowns): grey sparks that drift up and fade. */
   dust(at: Vector3): void {
     for (let i = 0; i < 16; i++) {
@@ -256,6 +272,14 @@ export class Effects {
     this.live = this.live.filter((p) => {
       p.life -= dt;
       if (p.kind === 'blood') p.vel.y -= 9.8 * dt;
+      if (p.kind === 'tuft') {
+        // Hair falls slowly (air drag) and tumbles, then lies still on the floor.
+        if (!p.landed) {
+          p.vel.y -= 5 * dt; p.vel.scaleInPlace(1 - 1.8 * dt);
+          if (p.spin) p.mesh.rotation.addInPlace(p.spin.scale(dt));
+          if (p.mesh.position.y <= 0.03 && p.vel.y < 0) { p.landed = true; p.vel.setAll(0); p.mesh.position.y = 0.025; p.mesh.rotation.set(Math.PI / 2, p.mesh.rotation.y, 0); }
+        }
+      }
       p.mesh.position.addInPlace(p.vel.scale(dt));
       if (p.kind === 'steel') {
         p.vel.y -= 7 * dt;
