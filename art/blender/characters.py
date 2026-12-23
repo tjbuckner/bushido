@@ -484,6 +484,8 @@ def scabbard(p, start, end, r, color, handle=None, handle_len=0.2, hilt_part=Non
     ex, ey, ez = end
     pts = [(sx + (ex - sx) * t, sy + (ey - sy) * t - 0.03 * math.sin(math.pi * t), sz + (ez - sz) * t) for t in (0, 0.33, 0.66, 1)]
     p.tube(pts, r, color, sides=6, flat=0.7)
+    if not handle:   # an empty scabbard (its sword is the one in the hand; it slides in here when sheathed): horn mouth collar
+        p.tube([(sx, sy, sz), (sx + (pts[1][0] - sx) * 0.08, sy + (pts[1][1] - sy) * 0.08, sz + (pts[1][2] - sz) * 0.08)], r * 1.12, hexrgb('#3b3328'), sides=6)
     p = hilt_part or p
     if handle:
         dx, dy, dz = sx - ex, sy - ey, sz - ez
@@ -757,7 +759,9 @@ def musashi(atlas, c):
             x, z = 0.19 * math.cos(a), 0.15 * math.sin(a)
             pv.cone((x, -0.25, z), (x * 1.05, -0.25 - rnd_t.uniform(0.04, 0.11), z * 1.05), 0.035, shade(kimono, 0.8), sides=3)
     # Worn through the sash at the left hip: handles forward and a little up, tips dropping toward the back.
-    scabbard(pv, (-0.17, 0.05, 0.15), (-0.21, -0.4, -0.44), 0.024, hexrgb('#141414'), handle=hexrgb('#1f2433'), handle_len=0.22)
+    # No hilt on the katana's scabbard: the katana itself is the one in the hand (and slides in here when
+    # sheathed); a baked hilt read as a second sword at the hip.
+    scabbard(pv, (-0.17, 0.05, 0.15), (-0.21, -0.4, -0.44), 0.024, hexrgb('#141414'))
     # The wakizashi's hilt is its own part (authored in pelvis space, the game puts it on the pelvis
     # bone) so it can leave the empty scabbard once it has been thrown (Ruleset.throws).
     wk = Part('wakizashi')
