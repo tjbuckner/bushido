@@ -197,7 +197,7 @@ export class Match {
     }
     const w = this.world;
     // Bushido code: a human who presses a cut during the bow breaks it (BB2's sneak attack). Humans only.
-    const bowing = this.phase === 'intro' && !!this.rules.bushidoCode && this.structure !== 'tug' && !this.iai;
+    const bowing = this.phase === 'intro' && !!this.rules.bowAttack && this.structure !== 'tug' && !this.iai;
     if (bowing) this.sides.forEach((s, i) => {
       const h = s.control.kind === 'human' ? human[s.control.slot] : undefined;
       if (h && (h.attackNormal || h.attackReverse)) this.broke[i] = true;
@@ -222,7 +222,7 @@ export class Match {
     stepWorld(w, intents);
     this.lastIntents = intents;
     if (pre) for (const e of w.events) {
-      const why = e.type === 'hit' && e.fatal ? pre[e.defender] || (bowing && this.broke[e.attacker] ? 'bow' : '') : '';
+      const why = e.type === 'hit' && e.fatal ? pre[e.defender] || (bowing && this.broke[e.attacker] ? 'bow' : '') : '';   // (needs bushidoCode: pre)
       if (why && e.type === 'hit') { this.tally.dishonour = w.fighters[e.attacker]!.team; this.tally.why = why; }
     }
     for (const e of w.events) {

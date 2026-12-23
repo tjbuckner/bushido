@@ -26,7 +26,7 @@ const downed = kill((m) => { const f = m.world.fighters[1]!; if (f.state.t !== '
 check(downed?.dishonour === 0 && downed.why === 'downed', `cutting a downed enemy is DISHONOURED (${downed?.why})`);
 // Sneak attack: P0 presses a cut during the bow, runs in and cuts the still-bowing P1.
 {
-  const m = new Match([human(0), human(1)], 5, 1, { ...DEFAULT_RULES, startGap: 2.4 }, 'duel');
+  const m = new Match([human(0), human(1)], 5, 1, { ...DEFAULT_RULES, bowAttack: true, startGap: 2.4 }, 'duel');
   let t = 0;
   while (m.phase === 'intro' && t < 400) { m.step([{ ...NO_INTENT, moveX: 1, attackNormal: t % 25 === 0 }, NO_INTENT]); t++; }
   for (let k = 0; k < 10; k++) m.step([NO_INTENT, NO_INTENT]);
@@ -35,11 +35,16 @@ check(downed?.dishonour === 0 && downed.why === 'downed', `cutting a downed enem
   check(r?.winner === 0 && r.dishonour === 0 && r.why === 'bow', `a kill during the bow is DISHONOURED (${r?.why}, winner ${r?.winner}, at tick ${t})`);
 }
 {
-  const m = new Match([human(0), human(1)], 5, 1, { ...DEFAULT_RULES, startGap: 2.4 }, 'duel');
+  const m = new Match([human(0), human(1)], 5, 1, { ...DEFAULT_RULES, bowAttack: true, startGap: 2.4 }, 'duel');
   for (let t = 0; m.phase === 'intro'; t++) m.step([{ ...NO_INTENT, moveX: 1 }, NO_INTENT]);
   check(Math.abs(m.world.fighters[0]!.pos.x + 1.2) < 0.01, 'walking during the bow does nothing (only a cut breaks it)');
 }
 const off = kill((m) => { const f = m.world.fighters[1]!; if (f.state.t !== 'stagger') f.state = { t: 'stagger', frame: 0, duration: 120, down: true }; }, NO_INTENT, { ...DEFAULT_RULES, bushidoCode: false });
+{
+  const m = new Match([human(0), human(1)], 5, 1, { ...DEFAULT_RULES, startGap: 2.4 }, 'duel');
+  for (let t = 0; m.phase === 'intro'; t++) m.step([{ ...NO_INTENT, attackNormal: t % 25 === 0 }, NO_INTENT]);
+  check(!m.broke[0], 'sneak attack is off by default: a cut press during the bow does nothing');
+}
 check(off?.dishonour === -1, 'with the code off, nothing is dishonoured');
 check(rankOf(downed ? [downed] : [], 0, 'duel')?.name === 'DISHONOURED', 'the results title is DISHONOURED');
 process.exit(failed ? 1 : 0);

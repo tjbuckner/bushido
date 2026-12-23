@@ -125,6 +125,9 @@ export interface Ruleset {
   /** Bushido code (match rule, the sim ignores it): a kill on a knocked-down enemy, or a sneak attack during
    *  the bow (a human pressing a cut in the intro may move and cut), is DISHONOURED (round log `dishonour`). It still wins the round; Gauntlet ends. */
   bushidoCode?: boolean;
+  /** Sneak attack (match rule, off by default): a human pressing a cut during the intro bow breaks it and can
+   *  move and cut while the other still bows; with bushidoCode a kill that way is DISHONOURED. */
+  bowAttack?: boolean;
 }
 export const DEFAULT_RULES: Ruleset = { armPassThrough: false, guardBlocks: true, parryWindow: 6, dodgeRecovery: 10, perfectDodge: true, catches: true, knockback: true, disabledLimbsPassThrough: true, stanceFrames: 8, crossReach: 0.6, legWounds: true, startGap: 4.5, chargedCuts: true, swordArmSwitch: true, throws: true, throwClash: true, stanceFlick: true, hazards: true, diveKick: true, slide: true, hpMode: false, stickyFacing: true, rollPast: true, barehandCatch: true, bladeLock: true, bushidoCode: true };
 
