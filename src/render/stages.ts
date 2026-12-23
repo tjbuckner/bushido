@@ -35,6 +35,8 @@ export interface Stage {
   root: TransformNode;
   /** Called every frame with the world-space blades currently live (for cuttable scenery). */
   update(dt: number, blades: Seg[], hz?: HazardView): void;
+  /** Moments the game tells the scenery about: the draw's signal (crows take off), a new round (they settle again). */
+  cue?(what: 'signal' | 'reset'): void;
   dispose(): void;
 }
 
@@ -469,7 +471,34 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
       pad.scaling.set(w * 2, 1, 1.4); pad.position.set(top + rnd(-0.6, 0.6) * h / 7, h * (0.72 + k * 0.1), z); pad.material = pineMat;
     }
   };
-  for (const [x, z, h, lean] of [[9, 16, 7.5, 0.05], [12.5, 18, 9, -0.04], [15.5, 15, 6.5, 0.08], [19, 19, 8.5, 0.02], [23, 17, 7, -0.06], [27, 20, 9.5, 0.04], [-17, 13, 8, -0.1]] as const) pine(x, z, h, lean);
+  const PINES = [[9, 16, 7.5, 0.05], [12.5, 18, 9, -0.04], [15.5, 15, 6.5, 0.08], [19, 19, 8.5, 0.02], [23, 17, 7, -0.06], [27, 20, 9.5, 0.04], [-17, 13, 8, -0.1]] as const;
+  for (const [x, z, h, lean] of PINES) pine(x, z, h, lean);
+  // Crows perched on the pine tops. In the draw (iai) they are the signal: they burst up all at once.
+  const crowMat = unlit('dusk-crow', null, '#050203');
+  const crows: { node: TransformNode; wingL: TransformNode; wingR: TransformNode; home: Vector3; vel: Vector3; t: number; flying: boolean }[] = [];
+  // On the lowest branches (the tops are out of shot in the low draw camera), and a few in the grass
+  // in front of the sun so they lift right across it.
+  const perches: [number, number, number][] = [];
+  for (const [p, dx] of [[0, 0.3], [2, 0.1], [2, -0.5], [4, 0.4], [6, 0.2]] as const) {
+    const [x, z, h, lean] = PINES[p]!;
+    perches.push([x + lean * h * 0.72 + dx * h / 7, h * 0.72 + 0.25 * h / 7 + 0.08, z]);
+  }
+  for (const [x, z] of [[-6.5, 8], [-4.2, 9], [-2.6, 7.5], [-0.5, 8.5], [1.8, 9]] as const) perches.push([x, 0.95, z]);
+  for (const [hx, hy, hz] of perches) {
+    const node = new TransformNode('dusk-crow', scene);
+    const body = MeshBuilder.CreateBox('dusk-crow', { width: 0.42, height: 0.16, depth: 0.14 }, scene); body.parent = node; body.material = crowMat;
+    const head = MeshBuilder.CreateBox('dusk-crow', { width: 0.14, height: 0.13, depth: 0.12 }, scene); head.parent = node; head.position.set(0.24, 0.1, 0); head.material = crowMat;
+    const tail = MeshBuilder.CreateBox('dusk-crow', { width: 0.2, height: 0.04, depth: 0.1 }, scene); tail.parent = node; tail.position.set(-0.27, -0.03, 0); tail.material = crowMat;
+    const wing = (side: 1 | -1) => {
+      const pivot = new TransformNode('dusk-crow-wing', scene); pivot.parent = node; pivot.position.set(0, 0.05, side * 0.06);
+      const w = MeshBuilder.CreateBox('dusk-crow', { width: 0.3, height: 0.02, depth: 0.42 }, scene); w.parent = pivot; w.position.set(0, 0, side * 0.21); w.material = crowMat;
+      pivot.rotation.x = side * -1.3;   // folded along the body
+      return pivot;
+    };
+    const home = new Vector3(hx, hy, hz);
+    node.position.copyFrom(home); node.scaling.setAll(1.6); node.rotation.y = Math.random() < 0.5 ? 0 : Math.PI;
+    crows.push({ node, wingL: wing(1), wingR: wing(-1), home, vel: Vector3.Zero(), t: Math.random() * 5, flying: false });
+  }
   // The field: warm dark earth on the path, darker grass beyond.
   const ground = MeshBuilder.CreateGround('dusk-ground', { width: 200, height: 80 }, scene);
   ground.position.set(0, -0.005, 30); ground.material = unlit('dusk-ground', null, '#1c0c08');
@@ -506,6 +535,12 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
   let t = 0;
   return {
     id: 'dusk', name: 'Sunset Field',
+    cue(what) {
+      for (const c of crows) {
+        if (what === 'signal') { c.flying = true; c.t = Math.random() * 0.15; c.vel.set(rnd(-1, 3), rnd(3.5, 5.5), rnd(-0.5, 1)); c.node.rotation.y = c.vel.x >= 0 ? 0 : Math.PI; }
+        else { c.flying = false; c.node.position.copyFrom(c.home); c.node.setEnabled(true); c.wingL.rotation.x = -1.3; c.wingR.rotation.x = 1.3; }
+      }
+    },
     env: { clear: '#120c26', fogStart: 30, fogEnd: 90, hemi: 0.35, sun: 0.25, ground: '#140806' },
     update(dt) {
       t += dt;
@@ -522,6 +557,16 @@ function duskField(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
         if (m.position.x > half + 7) m.position.set(-half - 7, rnd(0.3, 3.5), rnd(-1.5, 8));
       }
       for (let i = 0; i < clouds.length; i++) clouds[i]!.position.x += dt * 0.05 * (1 + i * 0.2);
+      for (const c of crows) {
+        c.t += dt;
+        if (!c.flying) { c.node.rotation.z = Math.sin(c.t * 2.3) > 0.97 ? -0.25 : 0; continue; }   // now and then a peck
+        if (c.t < 0) continue;
+        const flap = Math.sin(c.t * 22) * 0.9;
+        c.wingL.rotation.x = -0.2 - flap; c.wingR.rotation.x = 0.2 + flap;
+        c.node.position.addInPlace(c.vel.scale(dt));
+        c.vel.y = Math.max(1.2, c.vel.y - dt * 1.5); c.vel.x += dt * 1.2 * Math.sign(c.vel.x || 1);
+        if (c.node.position.y > 30) c.node.setEnabled(false);
+      }
     },
   };
 }

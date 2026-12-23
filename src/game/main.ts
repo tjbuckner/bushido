@@ -542,7 +542,7 @@ function iaiSub(m: Match): string {
 
 /** Iaijutsu draw: the signal's clack, and each draw (the first one flashes the screen white). */
 function iaiTick(st: IaiState, t: number): void {
-  if (t === st.signalAt && st.fault < 0) { play('clap', { volume: 1 }); hud.pop(0.5); bark('いま！', { level: 'core', over: true }); }
+  if (t === st.signalAt && st.fault < 0) { play('clap', { volume: 1 }); hud.pop(0.5); bark('いま！', { level: 'core', over: true }); stage.cue?.('signal'); }
   const drew = st.press.flatMap((p, i) => (p === t ? [i] : []));
   if (!drew.length) return;
   // The first draw: too soon, or very fast.
@@ -2101,6 +2101,7 @@ engine.runRenderLoop(() => {
       if (match !== m) break;                          // left the match mid-loop
       if (!killReplay && m.roundSeq !== lastRound) {   // new round or rematch: clean the floor, reset views (not the replay's copy)
         lastRound = m.roundSeq;
+        stage.cue?.('reset');
         if (mode === 'demo') {                        // demo: new fighters and stage after every kill
           wipe.start(() => { if (match === m) start('demo', menuOpen); });   // ...unless a real match started meanwhile; menus stay open
           break;
