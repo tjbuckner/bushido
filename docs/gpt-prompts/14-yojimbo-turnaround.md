@@ -10,8 +10,9 @@ Musashi" from across the room, so lean on the silhouette:
 
 Gameplay identity: one sword, fights dirty, fastest draw from the scabbard.
 
-Attach (local only, never post publicly): 2-4 of your stills from `reference/yojimbo/`, plus one
-current in-game screenshot of Musashi so the style matches.
+Attach (local only, never post publicly) from `reference/yojimbo/`: `body-front-walk-dust-arms-in-kimono`,
+`body-front-standing-street`, `upper-back-three-quarter-crests-topknot` and `face-chin-scratch-crest-sword-at-hip`,
+plus one current in-game screenshot of Musashi so the style matches.
 
 Step 1, concept:
 ```
