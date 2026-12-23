@@ -41,6 +41,7 @@ export interface PromptPlayer {
   nearDrop: boolean;     // disarmed and standing over a dropped weapon
   bareCatch?: boolean;   // rules.barehandCatch: bare hands can catch a blade
   dirt?: boolean;        // rules.dirtKick: Down + L1 kicks dirt
+  sheathe?: boolean;     // rules.sheathe: Up at high sheathes
   hint?: string | null;  // a one-line tip for the moment (enemy behind you, they're open...)
   learned?: Partial<Record<Btn, boolean>>;   // used often enough: the label fades (unless it says something unusual)
 }
@@ -52,15 +53,15 @@ function verbs(p: PromptPlayer): Record<Btn, Label> {
   if (f.state.t === 'lock') return { sq: { text: 'MASH!' }, tri: { text: 'MASH!' }, ci: null, x: null, l1: null };   // blade lock
   // The cut you'd throw from this stance, named by the weapon's data.
   const cut = (kind: 'normal' | 'reverse'): Label => {
-    const m = f.weapon.moves.find((mv) => mv.stance === f.stance && mv.kind === kind);
-    return m ? { text: m.name ?? (kind === 'normal' ? 'Cut' : 'Reverse'), kanji: m.kanji } : null;
+    const m = f.weapon.moves.find((mv) => mv.stance === (f.sheathed ? 'mid' : f.stance) && mv.kind === kind);   // sheathed: the draw-cut is the mid cut
+    return m ? { text: (f.sheathed ? 'Draw ' : '') + (m.name ?? (kind === 'normal' ? 'Cut' : 'Reverse')), kanji: f.sheathed ? '居合' : m.kanji } : null;
   };
   return {
     sq: cut('normal'),
     tri: cut('reverse'),
     ci: { text: 'Sidestep' },
     x: { text: 'Jump' },
-    l1: p.nearDrop ? { text: 'Pick up' } : dn && !fwd && !back && p.dirt && f.pos.y <= 0 ? { text: 'Dirt kick' } : back && p.throws && !f.disarmed && thrown ? { text: `Throw ${thrown.name.toLowerCase()}` } : !p.catches ? null : fwd ? { text: 'Shove' } : f.disarmed ? (p.bareCatch ? { text: `Blade catch ${f.stance}` } : null) : { text: `Catch ${f.stance}` },
+    l1: f.sheathed ? null : p.nearDrop ? { text: 'Pick up' } : dn && !fwd && !back && p.dirt && f.pos.y <= 0 ? { text: 'Dirt kick' } : back && p.throws && !f.disarmed && thrown ? { text: `Throw ${thrown.name.toLowerCase()}` } : !p.catches ? null : fwd ? { text: 'Shove' } : f.disarmed ? (p.bareCatch ? { text: `Blade catch ${f.stance}` } : null) : { text: `Catch ${f.stance}` },
   };
 }
 
@@ -87,7 +88,7 @@ export function promptsHtml(p: PromptPlayer, over = false): string {
   // The stick: stance up/down, and crouch while at low.
   const up = p.pad ? '' : `<span class="pkey">${keyName(p.keys.up)}</span>`;
   const dn = p.pad ? '' : `<span class="pkey low">${keyName(p.keys.down)}</span>`;
-  const stickLabel = f.stance === 'low' ? (f.crouching ? 'Rise' : 'Crouch ↓') : 'Stance';
+  const stickLabel = f.sheathed ? 'Draw ↓' : f.stance === 'low' ? (f.crouching ? 'Rise' : 'Crouch ↓') : f.stance === 'high' && p.sheathe && !f.disarmed ? 'Sheathe ↑' : 'Stance';
   parts.push(`<div class="pstick" style="left:50px;top:100px">✚${up}${dn}</div><span class="pverb" style="left:50px;top:134px">${stickLabel}</span>`);
   if (p.hint) parts.push(`<div class="phint">${p.hint}</div>`);
   return `<div class="prompts${over ? ' over' : free ? '' : ' busy'}">${parts.join('')}</div>`;

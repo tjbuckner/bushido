@@ -10,7 +10,7 @@ export const RULE_PRESETS = {
   Beginner: {
     ...DEFAULT_RULES,
     throws: false, diveKick: false, slide: false, rollPast: false, stanceFlick: false, chargedCuts: false,
-    legWounds: false, barehandCatch: false, swordArmSwitch: false, dirtKick: false,
+    legWounds: false, barehandCatch: false, swordArmSwitch: false, dirtKick: false, sheathe: false,
   } as Ruleset,
   Full: { ...DEFAULT_RULES } as Ruleset,
 };

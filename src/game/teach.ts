@@ -18,6 +18,7 @@ export const TEACH = {
   diveKick: { name: 'DIVE KICK', how: 'jump (<b>✕</b>), then <b>↓ + cut</b> in the air' },
   bladeCatch: { name: 'SHIRAHA-DORI', how: 'no sword? <b>L1</b> at their cut\u2019s height takes the blade' },
   lock: { name: 'BLADE LOCK', how: 'mash <b>both cuts</b> faster than them' },
+  iai: { name: 'IAI DRAW-CUT', how: 'at high stance press <b>↑</b> to sheathe; your next cut draws much faster (but no guard while sheathed)' },
   dirt: { name: 'DIRT KICK', how: '<b>↓ + L1</b> blinds them, but it\u2019s slow to recover and dishonourable' },
 } as const;
 export type TeachKey = keyof typeof TEACH;
@@ -36,7 +37,7 @@ export function taught(e: SimEvent, victim: number, was?: string): TeachKey | nu
     case 'kick': return !e.caught && e.target === victim ? 'diveKick' : null;
     case 'disarm': return e.flick !== undefined && e.fighter === victim ? 'flick' : null;
     case 'lockbreak': return !e.tie && e.loser === victim ? 'lock' : null;
-    case 'hit': return e.defender !== victim || e.thrown || e.fatal ? null : was === 'windup' ? 'counter' : was === 'recovery' || was === 'stagger' ? 'punish' : null;
+    case 'hit': return e.defender !== victim || e.thrown ? null : e.draw && !e.fatal ? 'iai' : e.fatal ? null : was === 'windup' ? 'counter' : was === 'recovery' || was === 'stagger' ? 'punish' : null;
     default: return null;
   }
 }

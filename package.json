@@ -15,7 +15,7 @@
     "online-e2e": "tsx scripts/online-e2e.ts",
     "models": "tsx scripts/models.ts",
     "lookdev": "tsx scripts/lookdev.ts",
-    "check": "tsc --noEmit && tsx tests/smoke.ts && tsx tests/bots.ts && tsx tests/match.ts && tsx tests/rollback.ts && tsx tests/replay.ts && tsx tests/training.ts && tsx tests/iai.ts && tsx tests/moves.ts && tsx tests/lock.ts && tsx tests/rank.ts && tsx tests/lessons.ts && tsx tests/teach.ts && tsx tests/bushido.ts && tsx tests/dirt.ts && tsx tests/dying.ts && tsx tests/rain.ts",
+    "check": "tsc --noEmit && tsx tests/smoke.ts && tsx tests/bots.ts && tsx tests/match.ts && tsx tests/rollback.ts && tsx tests/replay.ts && tsx tests/training.ts && tsx tests/iai.ts && tsx tests/moves.ts && tsx tests/lock.ts && tsx tests/rank.ts && tsx tests/lessons.ts && tsx tests/teach.ts && tsx tests/bushido.ts && tsx tests/dirt.ts && tsx tests/dying.ts && tsx tests/rain.ts && tsx tests/sheathe.ts",
     "compare": "tsx scripts/compare.ts",
     "poses": "tsx scripts/poses.ts"
   },

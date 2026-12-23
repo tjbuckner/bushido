@@ -45,7 +45,7 @@ import { STAGES, applyEnv, buildStage } from '../render/stages';
 import { DEFAULT_RULES } from '../sim/rules';
 import { RULE_PRESETS, savedPreset } from './presets';
 import type { Ruleset } from '../sim/rules';
-import { poseOf, solvePose } from '../sim/skeleton';
+import { poseOf, solvePose, type Pose } from '../sim/skeleton';
 import { cloneWorld, hashWorld } from '../sim/snapshot';
 import { stepWorld, type World } from '../sim/world';
 import { Link, newRoomCode, normalizeCode } from '../net/link';
@@ -429,7 +429,13 @@ interface View {
 let views: View[] = [];
 
 /** Sim pose plus footwork while walking (idle state, on the ground). Presentation only. */
-function walkJoints(v: View, f: Fighter, dt: number) {
+/** `arms`: override the arms and blade (a sheathed sword: hand on the hilt) while the legs walk as usual. */
+/** Arms and blade of the sheathed pose (iai): hand resting on the hilt, blade in the scabbard. */
+function sheathArms(weapon: Parameters<typeof victoryPose>[0]): Pick<Pose, 'handR' | 'dir' | 'handL'> {
+  const s = victoryPose(weapon, 3.5);
+  return { handR: s.handR, dir: s.dir, handL: s.handL };
+}
+function walkJoints(v: View, f: Fighter, dt: number, arms?: Pick<Pose, 'handR' | 'dir' | 'handL'>) {
   const dx = f.pos.x - v.walkX;
   v.walkX = f.pos.x;
   const walking = f.state.t === 'idle' && f.pos.y <= 0 && !f.crouching && Math.abs(dx) > 1e-4 && Math.abs(dx) < 0.2;
@@ -439,9 +445,11 @@ function walkJoints(v: View, f: Fighter, dt: number) {
   if (walking) { v.walkPhase += (dx * f.facing) / STRIDE; v.runPhase += Math.abs(dx) / RUN_STRIDE; }
   v.runAmt = Math.max(0, Math.min(1, v.runAmt + (running ? 7 : -6) * dt));
   v.walkAmt = Math.max(0, Math.min(1 - v.runAmt, v.walkAmt + (walking && !running ? 8 : -5) * dt));
-  if (v.walkAmt <= 0.001 && v.runAmt <= 0.001) return jointsOf(f);
-  let pose = runPose(walkPose(poseOf(f), v.walkPhase, v.walkAmt), v.runPhase, v.runAmt);
+  const base = arms ? { ...poseOf(f), ...arms } : null;
+  if (v.walkAmt <= 0.001 && v.runAmt <= 0.001) return base ? solvePose(base, f.weapon.offHand) : jointsOf(f);
+  let pose = runPose(walkPose(base ?? poseOf(f), v.walkPhase, v.walkAmt), v.runPhase, v.runAmt);
   if (legsOut(f) === 1) pose = limpPose(pose, v.walkPhase, v.walkAmt, zoneDisabled(f, 'legR'));
+  if (arms) pose = { ...pose, ...arms };
   return solvePose(pose, f.weapon.offHand);
 }
 
@@ -1520,6 +1528,7 @@ function afterTick(m: Match): void {
       else if (e.type === 'clash' && e.charged !== undefined) hud.callout(e.charged, 'CHARGED', 'a full charge wins the clash', '#c8902a');
       else if (e.type === 'deflect') hud.callout(e.by, e.caught ? 'CAUGHT' : 'DEFLECTED', e.caught ? 'thrown blade snatched from the air' : 'thrown blade knocked aside', '#2a8a6a');
       else if (e.type === 'hit' && e.last && e.fatal) hud.callout(e.attacker, 'AIUCHI', '相打ち · the dying blow takes them too', '#b8202a', 2.2);
+      else if (e.type === 'hit' && e.draw && e.fatal) hud.callout(e.attacker, 'IAI', '居合 · cut down straight from the scabbard', '#c8902a', 1.8);
       else if (e.type === 'hit' && e.dying) hud.callout(e.defender, 'LAST CUT', '死に際 · one swing left before the fall', '#6a1a1a', 1.4);
       else if (e.type === 'hit' && !e.blunt) {
         // Counter: they were winding up a cut of their own. Punish: they'd missed, or were off balance.
@@ -1951,6 +1960,7 @@ function promptHint(m: Match, f: Fighter): string | null {
   // They're wide open: lost a blade lock, staggered by a Perfect Defense, frozen by a perfect dodge.
   const open = foes.find((o) => o.state.t === 'stagger' && !o.state.down && o.state.duration - o.state.frame > 14 && (o.state.duration === LOCK.open || o.state.duration === o.weapon.staggerFrames));
   if (f.dying > 0) return 'You\u2019re dying: <b>one last cut!</b>';
+  if (f.sheathed && f.state.t === 'idle') return 'Sheathed: <b>□ / △</b> draws and cuts fastest, but you have no guard';
   if (open && f.state.t === 'idle') return 'They\u2019re open: <b>cut now!</b>';
   const ref = hudOpts.learn ? teacher.line(f.id, performance.now() / 1000) : null;
   if (ref) return ref;
@@ -1977,7 +1987,7 @@ function hudView(m: Match): HudView {
       if (changed) try { localStorage.setItem('chanbara.used', JSON.stringify(usedCounts)); } catch { /* private mode */ }
     }
     const learned = hudOpts.learn ? Object.fromEntries(BTN_OF.map(([b]) => [b, (usedCounts[b] ?? 0) >= LEARNED])) as Partial<Record<Btn, boolean>> : undefined;
-    players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: it, catches: m.world.rules.catches, throws: m.world.rules.throws, bareCatch: !!m.world.rules.barehandCatch, dirt: !!m.world.rules.dirtKick,
+    players.push({ index, side, fighter, keys, pad: usingPad[slot]!, intent: it, catches: m.world.rules.catches, throws: m.world.rules.throws, bareCatch: !!m.world.rules.barehandCatch, dirt: !!m.world.rules.dirtKick, sheathe: !!m.world.rules.sheathe,
       nearDrop: fighter.disarmed && m.world.drops.some((d) => Math.abs(d.x - fighter.pos.x) <= PICKUP.reach), hint: promptHint(m, fighter), learned });
   };
   if (mode === 'local') { add(0, 0, 'left', P1_KEYS); add(1, 1, 'right', P2_KEYS); }
@@ -2191,7 +2201,7 @@ engine.runRenderLoop(() => {
         const sheathed = !!m.iai && (m.phase === 'intro' || (m.phase === 'fight' && m.iai.press[i]! < 0)) && f.state.t === 'idle';
         const pose = v.holdPose ?? (sheathed ? solvePose(victoryPose(p.look.weapon, 3.5), p.look.weapon.offHand) : intro
           ? solvePose(m.phaseTick < INTRO.bow ? bowPose(p.look.weapon, f.stance, m.phaseTick / INTRO.bow) : idlePose(p.look.weapon, f.stance, performance.now() / 1000 + i), p.look.weapon.offHand)
-          : walkJoints(v, f, dt));
+          : walkJoints(v, f, dt, f.sheathed && f.state.t !== 'attack' ? sheathArms(p.look.weapon) : undefined));
         // Planted feet stay on their spot through lunges, stance changes and shoves (not while walking,
         // which has its own footwork, or in the air).
         const rolling = f.state.t === 'dodge' && !!f.state.roll;

@@ -41,7 +41,7 @@ export const jointsOf = (f: Fighter): Joints => solvePose(poseOf(f), f.weapon.of
 
 /** The blade an idle, armed fighter is holding in guard (it can block when rules.guardBlocks). */
 export function guardSegment(f: Fighter): Seg | null {
-  if (f.state.t !== 'idle' || f.disarmed) return null;
+  if (f.state.t !== 'idle' || f.disarmed || f.sheathed) return null;   // sheathed: nothing to block with
   const j = jointsOf(f);
   const w = f.weapon;
   const at = (d: number) => v3(j.grip.x + j.dir.x * d, j.grip.y + j.dir.y * d, j.grip.z + j.dir.z * d);
@@ -117,7 +117,7 @@ function sweepAt(sw: Sweep, k: number, n: number): Seg {
 
 /** Things that happened this tick, for the renderer (sparks, blood, sound) and the game rules. */
 export type SimEvent =
-  | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3; blunt?: boolean; thrown?: 'side' | 'main'; damage?: number; dying?: boolean; last?: boolean }   // dying: the victim gets a dying blow; last: this hit WAS a dying blow   // damage: HP lost (HP mode)
+  | { type: 'hit'; attacker: number; defender: number; zone: Zone; clean: boolean; fatal: boolean; at: Vec3; blunt?: boolean; thrown?: 'side' | 'main'; damage?: number; dying?: boolean; last?: boolean; draw?: boolean }   // draw: an iai draw-cut   // dying: the victim gets a dying blow; last: this hit WAS a dying blow   // damage: HP lost (HP mode)
   | { type: 'lock'; a: number; b: number; at: Vec3 }                                      // blade lock starts (world.ts steps it)
   | { type: 'lockbreak'; winner: number; loser: number; tie: boolean }                    // tie: both recoil
   | { type: 'clash'; a: number; b: number; perfect: boolean; by?: number; at: Vec3; block?: boolean; charged?: number }  // block: a = attacker, b = guard; charged: a full charge won it
@@ -199,7 +199,7 @@ function applyHit(h: Hit, events: SimEvent[], rules: Ruleset): void {
   const stop = fatal ? HITSTOP.kill : HITSTOP.hit;
   att.hitstop = Math.max(att.hitstop, stop);
   def.hitstop = Math.max(def.hitstop, stop);
-  events.push({ type: 'hit', attacker: att.id, defender: def.id, zone, clean, fatal: fatal || wasDying, at: h.at, damage, dying: dying || undefined, last: last || undefined });
+  events.push({ type: 'hit', attacker: att.id, defender: def.id, zone, clean, fatal: fatal || wasDying, at: h.at, damage, dying: dying || undefined, last: last || undefined, draw: (att.state.t === 'attack' && att.state.draw) || undefined });
 }
 
 /**

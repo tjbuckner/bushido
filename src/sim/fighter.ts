@@ -1,6 +1,6 @@
 import { HUMAN_BODY } from './body';
 import {
-  BACKSTEP, DIRT, DYING, ROLL, TURN, CATCH, CHARGE, HP, KICK, KNOCK, SLIDE, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
+  BACKSTEP, DIRT, DYING, SHEATHE, ROLL, TURN, CATCH, CHARGE, HP, KICK, KNOCK, SLIDE, PICKUP, SHOVE, SPRINT, DODGE_DEPTH, DODGE_FRAMES, ENGAGE_RANGE, GRAVITY, INPUT_BUFFER_FRAMES, JUMP_VELOCITY, TICK_RATE,
 } from './rules';
 import type { Ruleset } from './rules';
 import type { AttackKind, Intent, MoveDef, Seg, Stance, ThrowDef, Vec3, WeaponDef, Zone } from './types';
@@ -12,7 +12,7 @@ export type FState =
   | { t: 'idle' }
   // startTick: world tick the swing began. Used to decide who attacked first in a clash.
   // hasHit: the swing is spent. cut: "defenderId:zone" already struck by a swing that kept going.
-  | { t: 'attack'; move: MoveDef; frame: number; startTick: number; hasHit: boolean; cut?: string[]; charge?: number; held?: boolean }
+  | { t: 'attack'; move: MoveDef; frame: number; startTick: number; hasHit: boolean; cut?: string[]; charge?: number; held?: boolean; draw?: boolean }   // draw: an iai draw-cut from the scabbard (Ruleset.sheathe)
   | { t: 'dodge'; frame: number; evaded?: boolean; roll?: boolean }   // evaded: a perfect dodge (no recovery); roll: rolling past (Ruleset.rollPast)
   | { t: 'stagger'; frame: number; duration: number; down?: boolean }   // down: knocked down by a shove
   | { t: 'catch'; frame: number; stance: Stance }    // a hold, live at that stance's height
@@ -49,6 +49,7 @@ export interface Fighter {
   hitstop: number;                     // frames left frozen (see rules.ts HITSTOP)
   blind: number;                       // frames of dirt in the eyes left (DIRT): can't catch
   dying: number;                       // frames left of a dying blow (DYING); 0 = not dying
+  sheathed: boolean;                   // sword in the scabbard (Ruleset.sheathe): no guard; the next cut is a draw-cut
   push: number;                        // knockback still to slide, metres along world x (see KNOCK)
   sprint: boolean;                     // double-tapped forward: running (see SPRINT)
   lastFwd: number;                     // tick of the last forward press, for the double tap
@@ -64,7 +65,7 @@ export function createFighter(id: number, team: number, weapon: WeaponDef, x: nu
   for (const zone of ZONES) wounds[zone] = 0;
   return {
     id, team, weapon, sword: weapon, pos: v3(x, 0, 0), vy: 0, facing, target: -1, stance: 'mid', stanceFrom: 'mid', stanceDur: 0, stanceT: 0, crouching: false,
-    state: { t: 'idle' }, wounds, hp: HP.max, disarmed: false, sidearm: !!weapon.sidearm, hitstop: 0, blind: 0, dying: 0, push: 0, sprint: false, lastFwd: -999, lastBack: -999, buffer: null,
+    state: { t: 'idle' }, wounds, hp: HP.max, disarmed: false, sidearm: !!weapon.sidearm, hitstop: 0, blind: 0, dying: 0, sheathed: false, push: 0, sprint: false, lastFwd: -999, lastBack: -999, buffer: null,
     prev: NO_INTENT, lastBlade: null, lastClashBlade: null,
   };
 }
@@ -110,6 +111,15 @@ export const chargePoint = (m: MoveDef, rules: Ruleset): number => Math.max(1, m
 export const isCharged = (s: FState): boolean => s.t === 'attack' && (s.charge ?? 0) >= CHARGE.full;
 
 export function startAttack(f: Fighter, kind: AttackKind, tick: number): boolean {
+  if (f.sheathed) {
+    // Iai: draw and cut in one motion, the kind's mid cut, much sooner (SHEATHE). Never charged.
+    const base = f.weapon.moves.find((m) => m.stance === 'mid' && m.kind === kind);
+    if (!base) return false;
+    const move: MoveDef = { ...base, startup: Math.max(SHEATHE.minStartup, base.startup - SHEATHE.faster) };
+    f.sheathed = false; f.stance = f.stanceFrom = 'mid';
+    f.state = { t: 'attack', move, frame: 0, startTick: tick, hasHit: false, charge: 0, held: false, draw: true };
+    return true;
+  }
   const move = f.weapon.moves.find((m) => m.stance === f.stance && m.kind === kind);
   if (!move) return false;
   f.state = { t: 'attack', move, frame: 0, startTick: tick, hasHit: false, charge: 0, held: true };
@@ -127,6 +137,7 @@ function changeStance(f: Fighter, dir: 1 | -1, frames: number): void {
     else f.stance = STANCES[Math.min(idx + 1, STANCES.length - 1)]!;
   } else if (idx === 0) f.crouching = true;
   else f.stance = STANCES[idx - 1]!;
+  if (f.stance !== before) f.sheathed = false;   // any stance change draws the sword
   if (f.stance !== before && frames > 0) { f.stanceFrom = before; f.stanceT = frames; f.stanceDur = frames; }
 }
 
@@ -154,7 +165,7 @@ function tryAction(f: Fighter, a: Action, tick: number, rules?: Ruleset, behind 
       f.state = { t: 'dodge', frame: 0 };
       return true;
     case 'catch':
-      if (!grounded(f) || (f.disarmed && !rules?.barehandCatch) || f.stanceT > 0 || f.blind > 0) return false;   // can't catch what you can't see   // bare hands catch only with Ruleset.barehandCatch (pick-ups: world.ts)
+      if (!grounded(f) || (f.disarmed && !rules?.barehandCatch) || f.stanceT > 0 || f.blind > 0 || f.sheathed) return false;   // can't catch what you can't see   // bare hands catch only with Ruleset.barehandCatch (pick-ups: world.ts)
       f.crouching = false;
       f.state = { t: 'catch', frame: 0, stance: f.stance };
       return true;
@@ -169,7 +180,7 @@ function tryAction(f: Fighter, a: Action, tick: number, rules?: Ruleset, behind 
       f.state = { t: 'shove', frame: 0, dirt: true };
       return true;
     case 'throw': {
-      if (!grounded(f) || f.disarmed || f.stanceT > 0) return false;
+      if (!grounded(f) || f.disarmed || f.stanceT > 0 || f.sheathed) return false;
       const kind = f.sidearm && f.weapon.sidearm ? 'side' : f.weapon.throwable ? 'main' : null;
       if (!kind) return false;
       f.crouching = false;
@@ -229,11 +240,18 @@ export function stepFighter(f: Fighter, intent: Intent, tick: number, foe: Fight
   }
   const s = f.state;
   if (s.t !== 'idle') { f.sprint = false; f.stanceT = 0; }
+  if (s.t !== 'idle' && s.t !== 'dodge' && s.t !== 'attack' && s.t !== 'backstep') f.sheathed = false;   // knocked about: hand off the hilt
+  if (f.disarmed) f.sheathed = false;
 
   switch (s.t) {
     case 'idle': {
       if (f.stanceT > 0) f.stanceT--;
-      if (up(intent) && !up(prev)) changeStance(f, 1, rules?.stanceFrames ?? 0);
+      if (up(intent) && !up(prev)) {
+        // Up at high (already as high as it goes): sheathe, if the rules allow (SHEATHE.time to put it away).
+        if (rules?.sheathe && f.stance === 'high' && !f.crouching && !f.sheathed && !f.disarmed && f.stanceT === 0 && grounded(f)) {
+          f.sheathed = true; f.stanceFrom = 'high'; f.stanceT = SHEATHE.time; f.stanceDur = SHEATHE.time;
+        } else changeStance(f, 1, rules?.stanceFrames ?? 0);
+      }
       if (down(intent) && !down(prev)) {
         if (rules?.slide && f.sprint && grounded(f) && legsOut(f) === 0) { f.sprint = false; f.state = { t: 'slide', frame: 0 }; break; }
         changeStance(f, -1, rules?.stanceFrames ?? 0);
