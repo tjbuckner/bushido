@@ -603,7 +603,7 @@ function warmEffects(on: boolean): void {
 /** Demo mode draws its fighters from everyone whose weapon the sim can fight with (only the katana
  *  so far); new characters join automatically once their weapon exists. */
 // Only Musashi for now (owner, 2026-12-22): every mode, attract included. Widen when more fighters are ready.
-const DEMO_POOL: CharacterLook[] = ROSTER.filter((l) => l.id === 'musashi');
+const DEMO_POOL: CharacterLook[] = ROSTER.filter((l) => l.id === 'musashi' || l.id === 'yojimbo');
 const PLAYABLE = DEMO_POOL;            // character select offers the same fighters
 const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]!;
 let demoBouts = 0;

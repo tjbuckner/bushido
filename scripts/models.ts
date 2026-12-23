@@ -11,6 +11,8 @@ import { existsSync, readdirSync } from 'node:fs';
 const blender = process.env.BLENDER ?? 'C:/Program Files/Blender Foundation/Blender 5.3/blender.exe';
 const PROJECT: Record<string, string> = {
   'musashi-0': 'reference/musashi/ps1-duelist',
+  'yojimbo-0': 'reference/yojimbo/ps1-ronin',
+  'yojimbo-1': 'reference/yojimbo/ps1-ronin',
 };
 
 function run(args: string[], show: RegExp): boolean {

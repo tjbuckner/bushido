@@ -73,7 +73,7 @@ def face_cleanup(rgb, done, procedural, S, feather=10, band=6):
             continue
         top = rows.max()
         y = top - round(band * unit)
-        if y >= 0 and ok[y, x]:
+        if band and y >= 0 and ok[y, x]:
             sub[y + 1:top + 1, x] = sub[y, x]
     for y in range(sub.shape[0]):
         cols = np.nonzero(ok[y])[0]
@@ -100,7 +100,7 @@ def masked_blur(img, mask, r):
     return box(img * m) / np.maximum(box(m), 1e-6)
 
 
-def delight(rgb, done, rect, unit, radius=10, strength=0.85):
+def delight(rgb, done, rect, unit, radius=10, strength=0.85, skip_dark=0.0):
     """
     Take the target's lighting out of projected paint: divide each texel by the island's heavily blurred
     brightness around it (so a side lit darker in the drawing comes out even), keeping detail finer than
@@ -111,6 +111,12 @@ def delight(rgb, done, rect, unit, radius=10, strength=0.85):
     if ok.sum() < 16:
         return
     lum = sub @ np.array([0.3, 0.59, 0.11])
+    if skip_dark:
+        # Face: dark hair next to the skin would drag the blurred brightness down and blow the forehead
+        # and temples out; hair is measured out of the blur and left as painted.
+        ok = ok & (lum > skip_dark)
+        if ok.sum() < 16:
+            return
     low = masked_blur(lum, ok, max(1, round(radius * unit)))
     gain = np.clip((lum[ok].mean() / np.maximum(low, 1e-3)) ** strength, 0.6, 1.8)
     sub[ok] = np.clip(sub[ok] * gain[ok, None], 0, 1)
@@ -143,7 +149,9 @@ def box_blur(img, r=1):
 col, cam = sheet.setup(model)
 # Optional per-model target data: regions of the drawing to ignore (e.g. sheathed swords we model in 3D).
 target_json = os.path.join(sheet.HERE, 'targets', model + '.json')
-masks = json.load(open(target_json))['mask'] if os.path.exists(target_json) else {}
+target = json.load(open(target_json)) if os.path.exists(target_json) else {}
+masks = target.get('mask', {})
+FACE_BAND = target.get('band', 6)   # rows of the target's headband to paint over (0: no headband)
 objs = {o.name.split('.')[0]: o for o in col.objects}
 tmp = os.path.join(sheet.REPO, 'logs', '_project_view.png')
 os.makedirs(os.path.dirname(tmp), exist_ok=True)
@@ -177,6 +185,13 @@ atlas = sheet.pixels(img).copy()
 procedural = atlas[:, :, :3].copy()
 acc = np.zeros((S, S, 3), dtype=np.float64)
 wsum = np.zeros((S, S), dtype=np.float64)
+# Face: per texel, the front view's paint and the side view's are kept apart. The wrapped face is
+# mirrored and the drawing's profile never lines up exactly with its front, so blending the two puts
+# the side view's eye beside the front one (a doubled eye). The side view only fills what the front
+# view can't reach (cheek behind the eye, jaw corner, by the ear), unless the target says otherwise.
+SIDE_FILL_ONLY = target.get('side_fill_only', False)
+acc_side = np.zeros((S, S, 3), dtype=np.float64)
+wsum_side = np.zeros((S, S), dtype=np.float64)
 deps = bpy.context.evaluated_depsgraph_get()
 scene = bpy.context.scene
 k = sheet.RES[1] / sheet.ORTHO
@@ -198,7 +213,11 @@ def sample(v, p, head=False):
 painted = 0
 for part, spec in PARTS.items():
     allowed, window = spec[0], spec[1]
+    if part == 'head' and 'head_views' in target:
+        allowed = tuple(target['head_views'])   # e.g. front only, when the drawing's profile won't line up with its front
     min_facing = spec[2] if len(spec) > 2 else MIN_FACING
+    if part == 'head':
+        min_facing = target.get('head_min_facing', min_facing)   # front-only faces stop before the drawing smears
     o = objs.get(part)
     if not o:
         continue
@@ -223,6 +242,8 @@ for part, spec in PARTS.items():
         n = (R @ tri.normal).normalized()
         facing = {name: n.dot(v['toward']) for name, v in views.items() if name in allowed}
         facing = {name: f for name, f in facing.items() if f > min_facing}
+        if SIDE_FILL_ONLY and part == 'head' and facing.get('front', 1) < 0.4:
+            facing.pop('front', None)      # past ~66 deg the front view smears: leave those texels to the side view
         if not facing:
             continue
         x0, x1 = int(max(0, min(a.x, b.x, c.x) - 1)), int(min(S - 1, max(a.x, b.x, c.x) + 1))
@@ -245,17 +266,25 @@ for part, spec in PARTS.items():
                     if col_ is None:
                         continue
                     w = f ** 6 if part == 'head' else f * f      # head: the squarest view wins
+                    if SIDE_FILL_ONLY and part == 'head' and name == 'side':
+                        acc_side[ty, tx] += col_ * w
+                        wsum_side[ty, tx] += w
+                        painted += 1
+                        continue
                     acc[ty, tx] += col_ * w
                     wsum[ty, tx] += w
                     painted += 1
 
+if SIDE_FILL_ONLY:
+    fill = (wsum <= 0) & (wsum_side > 0)
+    acc[fill], wsum[fill] = acc_side[fill], wsum_side[fill]
 done = wsum > 0
 atlas[done, :3] = (acc[done] / wsum[done, None]).astype(np.float32)
 rgb = atlas[:, :, :3]
 for i, rect in enumerate(ISLANDS):
-    delight(rgb, done, rect, S / 128, radius=8 if i == 0 else 10, strength=0.6 if i == 0 else 0.85)   # [0] = face: keep some modelling
+    delight(rgb, done, rect, S / 128, radius=8 if i == 0 else 10, strength=0.6 if i == 0 else 0.85, skip_dark=0.2 if i == 0 else 0.0)   # [0] = face: keep some modelling
     fill_unseen(rgb, procedural, done, rect, S / 128)
-face_cleanup(rgb, done, procedural, S)
+face_cleanup(rgb, done, procedural, S, band=FACE_BAND)
 atlas[:, :, :3] = rgb
 img.pixels[:] = atlas.ravel()
 img.filepath_raw = atlas_path

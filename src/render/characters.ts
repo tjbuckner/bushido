@@ -88,6 +88,20 @@ export const MUSASHI: CharacterLook = {
   },
 };
 
+// Homage to Kurosawa's nameless ronin (Yojimbo, Sanjuro). Built model: art/blender/characters.py yojimbo.
+export const YOJIMBO: CharacterLook = {
+  id: 'yojimbo', name: 'Sanjūrō', title: 'The Bodyguard',
+  blurb: 'A nameless ronin who sells his sword to both sides and lets them ruin each other. ' +
+    'Katana and short sword like Musashi; he fights from the scabbard and draws when it counts.',
+  scale: 1.0, weapon: KATANA_LOOK,
+  models: { 0: 'models/yojimbo-0.glb', 1: 'models/yojimbo-1.glb' },   // 1: navy kimono, player 2 in mirror matches
+  costumes: [
+    { name: 'Charcoal', colors: { top: '#2b2d33', legs: '#8e948a', sash: '#1c1d22', feet: '#a87b56', hair: '#141110', crest: '#e4dfd2' }, flags: { hakama: true, crest: true } },
+    { name: 'Navy', colors: { top: '#262c3e', legs: '#8e948a', sash: '#1c1d22', feet: '#a87b56', hair: '#141110', crest: '#e4dfd2' }, flags: { hakama: true, crest: true } },
+  ],
+  dress: (d, c) => MUSASHI.dress(d, c),
+};
+
 export const TOMOE: CharacterLook = {
   id: 'tomoe', name: 'Tomoe Gozen', title: 'The Warrior of Kiso',
   blurb: 'Armoured onna-musha with a naginata. Longest reach in the roster and sweeping low ' +
@@ -279,5 +293,5 @@ export const WARLORD: CharacterLook = {
 
 /** The starting five, then the bench. */
 export const STARTERS: CharacterLook[] = [MUSASHI, EXILE, SNOW, WARLORD, OUTLAW];
-export const ROSTER: CharacterLook[] = [...STARTERS, TOMOE, BENKEI, WANDERER];
+export const ROSTER: CharacterLook[] = [...STARTERS, YOJIMBO, TOMOE, BENKEI, WANDERER];
 

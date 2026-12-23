@@ -193,7 +193,7 @@ def paint_motif(atlas, base, motif):
                 paint_leaf(atlas, lx, ly, a, rnd.uniform(6.5, 8.5), 1.6, motif if k != 1 else shade(motif, 0.88))
 
 
-def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=None, short=False, sleeve_uv=None, cuff_uv=None):
+def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=None, short=False, sleeve_uv=None, cuff_uv=None, long=False):
     up = Part('upperArm' + name_suffix)
     rz = (0.07, 0.10, 0.14, 0.15) if wide else (0.06, 0.06, 0.055, 0.05)
     sc = (1.0, 1.0, 1.0) if sleeve_uv else sleeve
@@ -221,6 +221,10 @@ def arm_parts(name_suffix, sleeve, sleeve_inner, skin, wide=True, forearm_cloth=
                 uv_rect=cuff_uv, uv_by_t=bool(cuff_uv))
         fo.loft([ring(0.147, 0.064, 0.084, sleeve_inner, cz=-0.017, drop=0.028), ring(0.154, 0.034, 0.034, sleeve_inner)],
                 sides=8, cap_start=False, cap_end=False)
+    elif wide and long:   # a full kimono sleeve down to the wrist, its bag hanging deep behind the forearm
+        fo.loft([ring(-0.02, 0.085, 0.15, sleeve, cz=-0.03), ring(0.10, 0.088, 0.16, sleeve, cz=-0.04),
+                 ring(0.17, 0.088, 0.165, sleeve, cz=-0.045), ring(0.18, 0.082, 0.155, shade(sleeve, 0.55), cz=-0.045)], sides=8, cap_end=False)
+        fo.loft([ring(0.175, 0.066, 0.13, sleeve_inner, cz=-0.04), ring(0.18, 0.03, 0.03, sleeve_inner)], sides=8, cap_start=False, cap_end=False)
     elif wide:   # the sleeve continues past the elbow and opens wide; the bare forearm comes out of it
         fo.loft([ring(-0.02, 0.085, 0.15, sleeve, cz=-0.03), ring(0.08, 0.08, 0.13, sleeve, cz=-0.02),
                  ring(0.10, 0.075, 0.12, shade(sleeve, 0.55), cz=-0.02)], sides=8, cap_end=False)
@@ -285,8 +289,13 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
         # Front-to-back the hakama balloons much deeper than it is wide (the target is ~0.4 m deep at
         # the knee, side view); seen from the front it stays fairly narrow.
         th_end = (0.152, 0.19)
-        th.loft([ring(-0.03, 0.125, 0.125, tc), ring(0.14, 0.14, 0.152, tc), ring(0.30, 0.15, 0.18, tc), ring(0.44, 0.155, 0.196, tc)],
-                sides=10, color_fn=pleat, uv_rect=uv_rect)
+        if wraps:
+            th.loft([ring(-0.03, 0.125, 0.125, tc), ring(0.14, 0.14, 0.152, tc), ring(0.30, 0.15, 0.18, tc), ring(0.44, 0.155, 0.196, tc)],
+                    sides=10, color_fn=pleat, uv_rect=uv_rect)
+        else:   # straight hakama (no gaiters): the thigh ends exactly as wide and deep as the shin starts, no step at the knee
+            th_end = (0.155, 0.15)
+            th.loft([ring(-0.03, 0.125, 0.125, tc), ring(0.14, 0.14, 0.142, tc), ring(0.30, 0.15, 0.148, tc), ring(0.46, 0.155, 0.15, tc)],
+                    sides=10, color_fn=pleat, uv_rect=uv_rect)
         sh = Part('shin' + name_suffix)
     if bare:
         pass
@@ -327,7 +336,9 @@ def leg_parts(name_suffix, cloth, hem, pleats=True, skin=None, tabi='#ddd8cb', s
     # Knee cap: like the elbow cap, a rounded bulge centred on the joint that fills the gap the
     # rigid thigh and shin open on the front of a bent knee, and hides inside them when straight.
     k = th_end
-    kc = shade(cloth, 0.62 if not bare else 0.92)   # the painted hakama reads darker than its base colour
+    kc = shade(cloth, 0.62 if not bare else 0.92)
+    if not bare and not wraps:   # straight hakama: the cap stays inside the wide shin tube, in the cloth's colour
+        k, kc = (0.14, 0.13), cloth   # the painted hakama reads darker than its base colour
     sh.loft([ring(-0.10, k[0] * 0.3, k[1] * 0.3, kc, cz=0.004), ring(-0.06, k[0] * 0.84, k[1] * 0.84, kc, cz=0.005),
              ring(0.0, k[0] * 0.95, k[1] * 0.95, kc, cz=0.006), ring(0.06, k[0] * 0.84, k[1] * 0.84, kc, cz=0.005),
              ring(0.10, k[0] * 0.3, k[1] * 0.3, kc, cz=0.004)], sides=10 if not bare else 8)
@@ -374,6 +385,15 @@ def scabbard(p, start, end, r, color, handle=None, handle_len=0.2, hilt_part=Non
             a, b = 0.012 + (handle_len - 0.012) * k / n, 0.012 + (handle_len - 0.012) * (k + 1) / n
             p.tube([at(a), at(b)], r * 0.92, handle if k % 2 == 0 else hexrgb('#d9d2c0'), sides=6, flat=0.8)
         p.tube([at(handle_len - 0.005), at(handle_len + 0.008)], r * 0.95, hexrgb('#3b3328'), sides=6)   # pommel cap
+
+
+def kamon(p, at, normal, r, light, dark):
+    """A family crest standing just proud of the cloth: a white disc, a dark ring inside it and a white
+    centre, which reads as Sanjuro's ring-round-a-flower at 240p. `normal` points out of the cloth."""
+    x, y, z = at
+    nx, ny, nz = normal
+    for rr, col, off in ((r, light, 0.004), (r * 0.72, dark, 0.006), (r * 0.5, light, 0.008)):
+        p.tube([(x, y, z), (x + nx * off, y + ny * off, z + nz * off)], rr, col, sides=10)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -506,11 +526,14 @@ def musashi(atlas, c):
     if 'crest' in c and 'vest' not in c:
         crest = hexrgb(c['crest'])
         spots = ((0.11, 0.36, 1), (-0.11, 0.36, 1), (0.0, 0.38, -1), (0.12, 0.22, 1), (-0.13, 0.22, 1))
-        if style == 'robe':
+        if style == 'robe' or c.get('crests') == 'five':
             spots = ((0.11, 0.38, 1), (-0.11, 0.38, 1), (0.0, 0.40, -1))     # formal: chest and back only, smaller
         for (x, y, z) in spots:
             zz = z * 0.136
-            t.tube([(x, y, zz - z * 0.006), (x, y, zz + z * 0.006)], 0.032 if style != 'robe' else 0.024, crest, sides=8)  # kamon
+            if c.get('crests') == 'five':
+                kamon(t, (x, y, zz), (0, 0, z), 0.026, crest, kimono)
+            else:
+                t.tube([(x, y, zz - z * 0.006), (x, y, zz + z * 0.006)], 0.032 if style != 'robe' else 0.024, crest, sides=8)  # kamon
     # Neck: thick, a fighter's; its back continues the flat back of the head (head origin is 0.17 above
     # the torso top, so 0.64 here is 8 cm under the head centre).
     t.loft([ring(0.50, 0.070, 0.078, skin, cz=-0.022), ring(0.60, 0.058, 0.060, skin, cz=-0.020),
@@ -521,7 +544,15 @@ def musashi(atlas, c):
                sides=10, cap_start=False, cap_end=False)
     # Crossed collar (left over right): an inner white collar and the kimono's dark edge band.
     for side, col, off in [] if 'vest' in c else ((1, collar, 0.0), (-1, collar, 0.0), (1, shade(kimono, 0.6), 0.03), (-1, shade(kimono, 0.6), 0.03)):
-        pts = [(side * (0.055 + off), 0.53, 0.06), (side * (0.02 + off * 0.5), 0.40, 0.125), (-side * (0.05 - off), 0.17, 0.135)]
+        if c.get('v_collar'):
+            # A V at the throat: the pale under-collar shows only above the crossing; the kimono's edge on
+            # one side carries on down across the chest to the sash (left over right).
+            if col is collar or side < 0:
+                pts = [(side * (0.06 + off), 0.55, 0.07), (side * (0.032 + off * 0.6), 0.44, 0.122), (side * off * 0.3, 0.33, 0.136)]
+            else:
+                pts = [(side * (0.06 + off), 0.55, 0.07), (side * (0.032 + off * 0.6), 0.44, 0.122), (side * off * 0.3, 0.33, 0.136), (-0.07, 0.17, 0.137)]
+        else:
+            pts = [(side * (0.055 + off), 0.53, 0.06), (side * (0.02 + off * 0.5), 0.40, 0.125), (-side * (0.05 - off), 0.17, 0.135)]
         t.tube(pts, 0.022, col, sides=4, flat=0.35)
     if 'vest' not in c:
         t.box((0.07, 0.08, 0.13), (0.1, 0.05, 0.03), shade(obi, 1.4), rot=(0, 0, 0.3))       # obi knot fold
@@ -575,6 +606,11 @@ def musashi(atlas, c):
         pv.loft([ring(0.06, 0.168, 0.128, hc), ring(-0.02, 0.185, 0.138, hc), ring(-0.11, 0.21, 0.155, hc),
                  ring(-0.17, 0.215, 0.16, shade(hc, 0.85))], sides=12, cap_end=False, uv_rect=pattern,
                 color_fn=lambda ri, k, s: shade(s['color'], 0.84) if k % 2 == 0 else s['color'])
+        if c.get('ties'):   # the hakama's front ties: knotted at the waist, two ends hanging down the front
+            tc = hexrgb(c['ties'])
+            pv.box((0.0, 0.035, 0.14), (0.07, 0.035, 0.03), tc)
+            for sx in (-1, 1):
+                pv.tube([(sx * 0.018, 0.03, 0.142), (sx * 0.026, -0.08, 0.15), (sx * 0.03, -0.2, 0.158)], [0.011, 0.011, 0.01], tc, sides=4, flat=0.4)
     elif style == 'robe':
         # Kimono skirt to below the knee; the front panels overlap in a line down the front.
         kc = (1.0, 1.0, 1.0) if c.get('print') else kimono
@@ -602,7 +638,8 @@ def musashi(atlas, c):
     # Head, after Mifune: heavy low brows and a scowl, stubble, a strong jaw; thick untidy hair swept
     # back into a bound topknot (chasen) with loose strands, held by the headband.
     atlas.fill(0, 64, 64, 64, skin)                          # the face region starts as plain skin
-    paint_face(atlas, skin, brow='#120e0b', stubble='#7a5a44', scowl=1.1)
+    if not c.get('plain_face'):   # plain_face: the projected face fades into plain skin (no painted fallback features)
+        paint_face(atlas, skin, brow='#120e0b', stubble='#7a5a44', scowl=1.1)
     h = Part('head')
     U = 1.0 / c.get('head_scale', 1.0)                      # head numbers below are final metres
     head_base(h, skin, jaw=1.0, wrap=bool(c.get('painted')), hair=hair if 'band' in c else None, unit=U, hairline=0.070 * U)
@@ -634,6 +671,15 @@ def musashi(atlas, c):
     h.tube([(0, 0.126 * U, -0.040 * U), (0, 0.136 * U, -0.045 * U), (0, 0.146 * U, -0.055 * U), (0, 0.152 * U, -0.070 * U), (0, 0.149 * U, -0.086 * U)],
            [0.022 * U, 0.031 * U, 0.034 * U, 0.029 * U, 0.014 * U], hair, sides=7)
     h.tube([(0, 0.128 * U, -0.041 * U), (0, 0.134 * U, -0.043 * U)], 0.021 * U, hexrgb('#cfc4a8'), sides=6)          # cord binding
+    if c.get('sprigs'):
+        # Sanjuro's untidy hair: loose sprigs sticking out over the ears and at the temples, and the end
+        # of the topknot splayed into a short brush. Thin cones, so they read in silhouette.
+        for (bx, by, bz, tx, ty, tz) in ((0.064, 0.035, -0.010, 0.094, 0.048, -0.012), (0.066, 0.055, -0.030, 0.095, 0.075, -0.040),
+                                          (0.060, 0.020, 0.010, 0.088, 0.010, 0.012), (0.050, 0.090, -0.060, 0.072, 0.112, -0.080)):
+            for sx in (-1, 1):
+                h.cone((sx * bx * U, by * U, bz * U), (sx * tx * U, ty * U, tz * U), 0.009 * U, hair, sides=3, tip_color=shade(hair, 1.3))
+        for (tx, ty, tz) in ((0.0, 0.163, -0.098), (0.010, 0.158, -0.100), (-0.010, 0.158, -0.100)):
+            h.cone((0, 0.149 * U, -0.086 * U), (tx * U, ty * U, tz * U), 0.006 * U, hair, sides=3, tip_color=shade(hair, 1.3))
     if 'band' in c:                                          # hachimaki: low across the brow, knotted behind
         band = hexrgb(c['band'])
         # Hugging the head, sloping down to the knot at the back. The tails are not modelled: the game
@@ -660,7 +706,9 @@ def musashi(atlas, c):
 
     for s in ('L', 'R'):
         arm = arm_parts(s, kimono, shade(kimono, 0.45), skin, short='vest' in c, sleeve_uv=PATTERN_UV if ('vest' in c or c.get('print')) else None,
-                         cuff_uv=CUFF_UV if 'vest' in c else None)
+                         cuff_uv=CUFF_UV if 'vest' in c else None, long=bool(c.get('long_sleeves')))
+        if c.get('crests') == 'five':   # one crest on the back of each sleeve
+            kamon(arm[0], (0.0, 0.14, -0.104), (0, 0, -1), 0.024, hexrgb(c['crest']), kimono)
         parts += arm
         if style == 'hakama':
             parts += leg_parts(s, hakama, shade(hakama, 0.6), wraps=c.get('wraps'), tabi=c.get('tabi', c.get('wraps', '#ddd8cb')), sole='#b8893e', strap='#a87a34', uv_rect=thigh_uv or pattern, shin_uv=shin_uv, wrap_uv=gaiter_uv)
@@ -674,8 +722,31 @@ def musashi(atlas, c):
     return parts, skin
 
 
+# ---------------------------------------------------------------------------------------------
+# Yojimbo (homage to Kurosawa's nameless ronin, Sanjuro). Target: reference/yojimbo/ps1-ronin-* (Gemini).
+# Flat, readable colour (no cloth projection; only the face is projected): a dark kimono with five white
+# crests (chest pair, mid-back, back of each sleeve) over faded pale hakama with the ties hanging, bare
+# feet in straw zori, messy hair with loose sprigs and a splayed topknot, stubble, no headband.
+# Built with Musashi's pieces: the long straight hakama is his hakama style without gaiters.
+
+YOJIMBO_COSTUMES = {
+    0: dict(name='Ronin', neat=True, long_sleeves=True, v_collar=True, style='hakama', kimono='#2b2d33', crest='#e4dfd2', crests='five', hakama='#8e948a', obi='#1c1d22',
+            ties='#26272d', collar='#9d9480', hair='#141110', tabi='#a87b56', skin='#a87b56', sprigs=True, plain_face=True,
+            head_scale=0.86, head_lift=0.018, painted=True),
+    # Player 2 in a mirror match: the same man in dark navy.
+    1: dict(name='Ronin (navy)', neat=True, long_sleeves=True, v_collar=True, style='hakama', kimono='#262c3e', crest='#e4dfd2', crests='five', hakama='#8e948a', obi='#1c1d22',
+            ties='#26272d', collar='#9d9480', hair='#141110', tabi='#a87b56', skin='#a87b56', sprigs=True, plain_face=True,
+            head_scale=0.86, head_lift=0.018, painted=True),
+}
+
+
+def yojimbo(atlas, c):
+    return musashi(atlas, c)
+
+
 # One costume per character for now; the Bodyguard (1) and Wild Farmer (2) are shelved, not deleted.
-BUILDERS = {'musashi': (musashi, {0: MUSASHI_COSTUMES[0], 1: MUSASHI_COSTUMES[3]})}   # 1: player 2 in mirror matches
+BUILDERS = {'musashi': (musashi, {0: MUSASHI_COSTUMES[0], 1: MUSASHI_COSTUMES[3]}),   # 1: player 2 in mirror matches
+            'yojimbo': (yojimbo, YOJIMBO_COSTUMES)}
 
 
 def build(cid, out_dir):
