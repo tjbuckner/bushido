@@ -42,7 +42,7 @@ export interface MenuCtx {
   showroom(on: boolean): void;
   playable: readonly CharacterLook[];       // fighters the sim can play (weapon exists)
   /** Start a match with the current settings: vs CPU or two local players. */
-  startMatch(kind: 'cpu' | 'local'): void;
+  startMatch(kind: 'cpu' | 'local' | 'gauntlet'): void;
   startMode(mode: 'botbot' | 'demo'): void;
   /** The How to Play video (howto.ts). */
   howTo(): void;
@@ -89,7 +89,7 @@ const setTitleLogo = (v: 'chunky' | 'brush'): void => localStorage.setItem(LOGO_
 
 export function registerMenus(screens: Screens, ctx: MenuCtx): void {
   const S = ctx.settings;
-  let pending: 'cpu' | 'local' = 'cpu';
+  let pending: 'cpu' | 'local' | 'gauntlet' = 'cpu';
   let sel: { phase: 'p1' | 'p2' | 'ready'; cursor: number } = { phase: 'p1', cursor: 0 };
   /** The cursor previews its fighter in the showroom (only playable ones). */
   const pickHover = () => {
@@ -178,6 +178,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       id: 'main', jp: '始', title: 'MAIN MENU', overlay: true,
       items: () => [
         { label: 'VS CPU', sub: 'You against the computer.', act: () => { pending = 'cpu'; screens.push('setup'); } },
+        { label: 'GAUNTLET', sub: 'Five opponents in a row, one round each, one life. A new stage and a tougher foe every fight.', act: () => { pending = 'gauntlet'; screens.push('select'); } },
         { label: 'VS PLAYER', sub: 'Two players, one machine: shared keyboard or two pads.', act: () => { pending = 'local'; screens.push('setup'); } },
         { label: 'ONLINE', sub: 'Play a friend anywhere with a 4-letter room code.', act: () => screens.push('online') },
         { label: 'TRAINING', sub: 'Practise on a dummy that guards, attacks, dodges or catches. Shows frame advantage.', act: () => ctx.training() },

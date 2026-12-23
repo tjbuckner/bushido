@@ -24,6 +24,7 @@ import { LOOK, LOOKS, playerColors, type LookId } from '../render/ps1';
 import { downloadLogs, logNote, logTick, startLog } from './playlog';
 import { keyName, type Btn } from './prompts';
 import { rankOf } from './rank';
+import { GAUNTLET, stageCard } from './gauntlet';
 import { Ragdoll } from '../render/ragdoll';
 import { chooseDeath, deathScript, type DeathKind } from '../render/deaths';
 import { lockFeet, newFootLock, type FootLock } from '../render/footlock';
@@ -152,6 +153,8 @@ const settings = {
   picks: { p1: 0, p2: 0, alt1: false, alt2: false },   // character select (indices into PLAYABLE)
 };
 let mode: Mode = 'bot';
+/** Gauntlet run (gauntlet.ts): which fight we're on; null outside a gauntlet. `next` guards the hand-over. */
+let gauntlet: { k: number; next: boolean } | null = null;
 /** Dev: &first=N plays first to N; &results=1 lets bot-vs-bot end on the results screen too. */
 const devQ = new URLSearchParams(location.search);
 const devFirst = Number(devQ.get('first') ?? 0);
@@ -679,20 +682,23 @@ function start(m: Mode, keepMenu = false): void {
   if (l1 === l2 && c1 === c2) c2 = 1 - c1;
   const human = (slot: number, name: string): Side => ({ name, look: slot === 0 ? l1 : l2, costume: slot === 0 ? c1 : c2, control: { kind: 'human', slot }, wins: 0 });
   const bot = (level: number, costume: number, name = `CPU Lv${level}`): Side => ({ name, look: costume === c1 ? l1 : l2, costume, control: { kind: 'bot', level }, wins: 0 });
+  if (m !== 'bot') gauntlet = null;
+  const gf = gauntlet ? GAUNTLET[gauntlet.k] : undefined;
   const sides: Side[] =
-    m === 'bot' ? [human(0, 'P1'), bot(settings.botLevel, c2)]
+    m === 'bot' && gf ? [human(0, 'P1'), bot(gf.level, c2, gf.name)]
+    : m === 'bot' ? [human(0, 'P1'), bot(settings.botLevel, c2)]
     : m === 'local' ? [human(0, 'P1'), human(1, 'P2')]
     : m === 'training' ? [human(0, 'P1'), human(1, 'DUMMY')]
     : m === 'demo' ? demoSides(bot)
     : [bot(settings.levelA, c1, `A · Lv${settings.levelA}`), bot(settings.levelB, c2, `B · Lv${settings.levelB}`)];
   // Brawl: fill up to settings.fighters with bots at the chosen level, everyone for themselves.
-  if ((m === 'bot' || m === 'local' || m === 'botbot') && settings.fighters > 2 && settings.structure === 'duel' && !settings.queue)
+  if (!gf && (m === 'bot' || m === 'local' || m === 'botbot') && settings.fighters > 2 && settings.structure === 'duel' && !settings.queue)
     for (let i = 2; i < settings.fighters; i++) sides.push(bot(m === 'botbot' ? settings.levelB : settings.botLevel, i % 2 ? c2 : c1, `CPU ${i + 1}`));
   saveReplay();
   const seed = settings.seed ?? (Date.now() % 100000) + 1;
   // Demo: every bout is a fresh random pairing on a random stage (the first honours ?stage=).
-  const stageId = m === 'demo' && demoBouts++ > 0 ? nextDemoStage() : m !== 'demo' && settings.structure === 'iai' ? 'dusk' : settings.stage;
-  match = new Match(sides, devFirst && m !== 'demo' && m !== 'training' ? devFirst : m === 'botbot' || m === 'demo' || m === 'training' ? 1e9 : settings.structure === 'iai' ? 3 : 5, seed, { ...settings.rules }, m === 'demo' ? 'duel' : settings.structure, stageId, m === 'demo' || m === 'training' ? 1 : settings.teamSize, m === 'demo' || m === 'training' || m === 'botbot' ? 0 : settings.queue);
+  const stageId = gf ? gf.stage as StageId : m === 'demo' && demoBouts++ > 0 ? nextDemoStage() : m !== 'demo' && settings.structure === 'iai' ? 'dusk' : settings.stage;
+  match = new Match(sides, gf ? 1 : devFirst && m !== 'demo' && m !== 'training' ? devFirst : m === 'botbot' || m === 'demo' || m === 'training' ? 1e9 : settings.structure === 'iai' ? 3 : 5, seed, { ...settings.rules }, m === 'demo' || gf ? 'duel' : settings.structure, stageId, m === 'demo' || m === 'training' || gf ? 1 : settings.teamSize, m === 'demo' || m === 'training' || m === 'botbot' || gf ? 0 : settings.queue);
   recorder = m === 'bot' || m === 'local' ? new ReplayRecorder(match, seed) : null;
   player = null; savedRounds = 0;
   setStage(stageId);
@@ -2010,7 +2016,12 @@ engine.runRenderLoop(() => {
     }
     if (paused) acc = 0;
     // Match over (offline): the results screen.
-    if (!menuOpen && match === m && (mode === 'bot' || mode === 'local' || (mode === 'botbot' && devResults)) && m.phase === 'over' && m.phaseTick > 90) screens.push('results');
+    // Gauntlet: a win moves on to the next fight (stage card, then a wipe into it); a loss or the last win ends the run.
+    if (gauntlet && !gauntlet.next && mode === 'bot' && match === m && m.phase === 'over' && m.phaseTick > 90 && m.matchWinner === 0 && gauntlet.k + 1 < GAUNTLET.length) {
+      const g = gauntlet; g.next = true; g.k++;
+      const st = STAGES.find((s) => s.id === GAUNTLET[g.k]?.stage);
+      stageCard(g.k, st?.name ?? '', 2600, () => { if (gauntlet === g) { g.next = false; wipe.start(() => start('bot')); } });
+    } else if (!menuOpen && match === m && !gauntlet?.next && (mode === 'bot' || mode === 'local' || (mode === 'botbot' && devResults)) && m.phase === 'over' && m.phaseTick > 90) screens.push('results');
     if (renderFrame % 15 === 0) updateStats();
     updateNetBanner();
   } else {
@@ -2456,7 +2467,7 @@ const menuCtx: MenuCtx = {
   roster: ROSTER,
   playable: PLAYABLE,
   showroom: (on) => showroom.setActive(on),
-  startMatch: (kind) => start(kind === 'cpu' ? 'bot' : 'local'),
+  startMatch: (kind) => { gauntlet = kind === 'gauntlet' ? { k: 0, next: false } : null; start(kind === 'local' ? 'local' : 'bot'); },
   startMode: (m) => start(m),
   howTo: () => startHowto(),
   training: () => start('training'),
@@ -2465,8 +2476,8 @@ const menuCtx: MenuCtx = {
   isOnline: () => mode === 'online' && !!net?.session,
   resume: () => showMenu(false),
   restart: () => start(mode),
-  quitToTitle: () => { if (net) leaveOnline(); match = null; screens.reset('title'); },
-  rematch: () => { match?.rematch(); showMenu(false); },
+  quitToTitle: () => { if (net) leaveOnline(); match = null; gauntlet = null; screens.reset('title'); },
+  rematch: () => { if (gauntlet) { gauntlet = { k: 0, next: false }; start('bot'); return; } match?.rematch(); showMenu(false); },
   results: () => {
     const m = match;
     if (!m) return { winner: '', lines: [] };
@@ -2474,7 +2485,8 @@ const menuCtx: MenuCtx = {
     const sum = (k: 'perfects' | 'evades' | 'blocks') => m.log.reduce((a, r) => a + r[k], 0);
     return {
       winner: w ? `${w.name} WINS` : 'DRAW',
-      rank: w ? rankOf(m.log, m.matchWinner, m.structure) : null,
+      rank: gauntlet ? (m.matchWinner === 0 ? { kanji: '踏破', name: 'GAUNTLET CLEARED', why: `All ${GAUNTLET.length} opponents cut down.` } : { kanji: '無念', name: `FELL AT FIGHT ${gauntlet.k + 1} OF ${GAUNTLET.length}`, why: `Cut down by the ${GAUNTLET[gauntlet.k]?.name.toLowerCase()}.` })
+        : w ? rankOf(m.log, m.matchWinner, m.structure) : null,
       lines: [`${m.sides.map((s) => `${s.name} ${s.wins}`).join(' – ')}`,
         `${m.log.length} ${m.structure === 'tug' ? 'kills' : 'rounds'} · perfect defenses ${sum('perfects')} · perfect dodges ${sum('evades')} · blocks ${sum('blocks')}`],
     };
@@ -2536,6 +2548,9 @@ applyMono();
   else if (qm === 'bot' || qm === 'local' || qm === 'botbot' || qm === 'demo' || qm === 'training') start(qm);
   else screens.reset('title');
   dev.netbot = Number(q.get('netbot') ?? 0);
+  // Dev: &gauntlet=K starts a gauntlet at fight K (0-4); &gcard=K just shows that fight's stage card.
+  if (q.get('gauntlet')) { gauntlet = { k: Math.max(0, Math.min(GAUNTLET.length - 1, Number(q.get('gauntlet')))), next: false }; start('bot'); }
+  if (q.get('gcard')) { const k = Number(q.get('gcard')); stageCard(k, STAGES.find((x) => x.id === GAUNTLET[k]?.stage)?.name ?? '', 600000, () => {}); }
   // Dev: ?tune=1 opens the live feel panel (offline only: online peers must agree on every number).
   if (q.get('tune') === '1' && !q.get('room') && !q.get('host')) openTunePanel(() => [...new Set([settings.rules, match?.rules, match?.world.rules].filter((r): r is Ruleset => !!r))]);
   const room = q.get('room');
