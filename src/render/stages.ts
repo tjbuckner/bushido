@@ -340,29 +340,65 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
   sm.disableLighting = true;
   sm.fogEnabled = false;
   sun.material = sm;
-  // A lone sakura on the hill: a leaning dark trunk with a few low-poly blossom clouds, and petals on the wind.
+  // The great sakura behind the fighters: a gnarled trunk that forks into heavy limbs, a broad canopy of
+  // blossom clouds arching over the field, a carpet of fallen petals round its roots; a smaller one far off.
   const barkMat = flat(scene, '#2a1d18');
-  const trunk = MeshBuilder.CreateCylinder('trunk', { height: 3.4, diameterTop: 0.16, diameterBottom: 0.4, tessellation: 6 }, scene);
-  trunk.position.set(5.2, 1.6, 7); trunk.rotation.z = 0.22; trunk.material = barkMat;
-  for (const [x, y, r, len] of [[4.6, 2.6, 0.9, 1.6], [5.6, 2.9, -0.8, 1.8], [5.0, 3.1, 0.3, 1.3]] as const) {
-    const br = MeshBuilder.CreateCylinder('branch', { height: len, diameterTop: 0.05, diameterBottom: 0.13, tessellation: 5 }, scene);
-    br.position.set(x, y, 7); br.rotation.z = r; br.material = barkMat;
-  }
-  const pinks = ['#e7a9bd', '#f2c6d3', '#d98aa5'].map((c) => flat(scene, c));
-  for (const [x, y, z, s] of [[5.0, 3.6, 7, 2.4], [3.8, 3.1, 7.3, 1.7], [6.4, 3.4, 6.8, 1.9], [4.4, 4.2, 6.9, 1.6], [5.9, 4.1, 7.2, 1.5], [3.3, 2.6, 7, 1.0], [7.0, 2.8, 7.1, 1.1]] as const) {
-    const c = MeshBuilder.CreateIcoSphere('blossom', { radius: s / 2, subdivisions: 1, flat: true }, scene);
-    c.position.set(x, y, z); c.scaling.y = 0.7; c.rotation.y = Math.random() * 3;
-    c.material = pinks[Math.floor(Math.random() * pinks.length)]!;
-  }
+  // Blossoms glow a little so they stay pink in any light (lit, their tops washed out to white and undersides grey).
+  const pinks = ['#e7a9bd', '#f2c6d3', '#d98aa5', '#f7d9e2'].map((c) => { const m = flat(scene, c); m.emissiveColor = Color3.FromHexString(c).scale(0.55); m.specularColor = Color3.Black(); return m; });
+  const limb = (x0: number, y0: number, x1: number, y1: number, z: number, r0: number, r1: number) => {
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    const l = MeshBuilder.CreateCylinder('trunk', { height: len, diameterTop: r1 * 2, diameterBottom: r0 * 2, tessellation: 6 }, scene);
+    l.position.set((x0 + x1) / 2, (y0 + y1) / 2, z); l.rotation.z = -Math.atan2(x1 - x0, y1 - y0); l.material = barkMat;
+  };
+  const sakura = (bx: number, bz: number, k: number, clouds: number) => {
+    // trunk in two kinks, then limbs fanning out; blossom clouds hang off the limb ends and between them
+    limb(bx, 0, bx - 0.25 * k, 1.3 * k, bz, 0.32 * k, 0.24 * k);
+    limb(bx - 0.25 * k, 1.3 * k, bx + 0.1 * k, 1.9 * k, bz, 0.24 * k, 0.18 * k);
+    const ends: [number, number][] = [];
+    for (const [dx, dy, r] of [[-2.8, 0.7, 0.1], [-1.5, 1.1, 0.09], [0.3, 1.3, 0.09], [1.8, 1.0, 0.09], [3.0, 0.5, 0.08], [-3.4, 0.1, 0.07]] as const) {
+      const x0 = bx + 0.1 * k, y0 = 1.9 * k, x1 = x0 + dx * k, y1 = y0 + dy * k;
+      limb(x0, y0, x1, y1, bz, 0.15 * k, r * k); ends.push([x1, y1], [x0 + dx * k * 0.55, y0 + dy * k * 0.6]);   // blossom at the tip and along the limb
+    }
+    for (let i = 0; i < clouds; i++) {
+      const [ex, ey] = ends[i % ends.length]!;
+      const c = MeshBuilder.CreateIcoSphere('blossom', { radius: rnd(0.5, 0.85) * k, subdivisions: 1, flat: true }, scene);
+      c.position.set(ex + rnd(-0.9, 0.9) * k, ey + rnd(-0.35, 0.5) * k, bz + rnd(-0.8, 0.8) * k);
+      c.scaling.set(1.25, 0.62, 1); c.rotation.y = rnd(0, 3);
+      c.material = pinks[i % pinks.length]!;
+    }
+    // fallen petals round the roots: flat pink discs on the grass
+    for (let i = 0; i < 26; i++) {
+      const d = MeshBuilder.CreateDisc('petal-carpet', { radius: rnd(0.25, 0.7) * k, tessellation: 7 }, scene);
+      d.rotation.x = Math.PI / 2; d.scaling.y = 0.55;
+      d.position.set(bx + rnd(-3.8, 3.8) * k, 0.012 + i * 0.0004, bz + rnd(-1.6, 1.6) * k); d.material = pinks[(i + 1) % pinks.length]!;
+    }
+  };
+  sakura(5.5, 9, 1.2, 40);
+  sakura(-12, 17, 1.0, 22);
   const petalProto = MeshBuilder.CreateBox('petal', { width: 0.045, height: 0.008, depth: 0.03 }, scene);
   petalProto.material = flat(scene, '#f4c8d6'); petalProto.isVisible = false;
-  const petals: { m: InstancedMesh; s: number }[] = [];
-  for (let i = 0; i < 260; i++) {
+  const petals: { m: InstancedMesh; s: number; line: boolean }[] = [];
+  for (let i = 0; i < 340; i++) {
     const m = petalProto.createInstance('p');
-    m.position.set(rnd(-half - 4, half + 6), rnd(0, 5.5), rnd(-2, 7));
+    const line = i < 140;   // these drift down right on the fighting line, where blades can cut them
+    m.position.set(rnd(-half - 4, half + 6), rnd(0, 5.5), line ? rnd(-0.08, 0.08) : rnd(-2, 7));
     m.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6));
-    petals.push({ m, s: rnd(0.6, 1.4) });
+    m.scaling.setAll(line ? 1.6 : 1);
+    petals.push({ m, s: rnd(0.6, 1.4), line });
   }
+  // Cut petals: each splits into two halves that spin apart and fall (a pool, recycled).
+  const halfProto = MeshBuilder.CreateBox('petal-half', { width: 0.03, height: 0.008, depth: 0.03 }, scene);
+  halfProto.material = flat(scene, '#fbe3ea'); halfProto.isVisible = false;
+  const halves: { m: InstancedMesh; vel: Vector3; life: number }[] = [];
+  for (let i = 0; i < 80; i++) { const m = halfProto.createInstance('ph'); m.setEnabled(false); halves.push({ m, vel: Vector3.Zero(), life: 0 }); }
+  let nextHalf = 0;
+  const cutPetal = (p: Vector3, sx: number) => {
+    for (const side of [1, -1]) {
+      const h = halves[nextHalf]!; nextHalf = (nextHalf + 1) % halves.length;
+      h.m.setEnabled(true); h.m.position.copyFrom(p); h.m.scaling.setAll(1.5); h.m.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6));
+      h.vel.set(sx * rnd(0.8, 1.6) + side * 0.25, side * rnd(0.6, 1.1), rnd(-0.3, 0.3)); h.life = 2.5;
+    }
+  };
   const colors = ['#a79a5c', '#b8aa66', '#8f8550', '#c2b574'].map((c) => flat(scene, c));
   const protos = colors.map((m) => {
     const p = MeshBuilder.CreateBox('blade', { width: 0.035, height: 1, depth: 0.012 }, scene);
@@ -398,14 +434,27 @@ function grassHill(scene: Scene, half: number): Omit<Stage, 'root' | 'dispose'> 
       windNow += (target - windNow) * Math.min(1, dt * 4);
       const gust = Math.abs(windNow), wdir = windNow >= 0 ? 1 : -1;
       for (const b of blades) b.m.rotation.z = Math.sin(t * 2.1 + b.x * 0.7 + b.phase * 0.3) * Math.min(gust, 0.5) * 0.6 - wdir * gust * 0.6;
-      // Petals ride the same gusts: drift sideways, flutter, fall, wrap round.
+      for (const h of halves) {
+        if (h.life <= 0) continue;
+        h.life -= dt; h.vel.y -= dt * 1.6; h.vel.scaleInPlace(1 - dt * 1.5);
+        h.m.position.addInPlace(h.vel.scale(dt)); h.m.rotation.x += dt * 9; h.m.rotation.z += dt * 6;
+        if (h.life <= 0 || h.m.position.y < 0.02) { h.life = 0; h.m.setEnabled(false); }
+      }
+      const camX = scene.activeCamera?.position.x ?? 0;
+      // Petals ride the same gusts: drift sideways, flutter, fall, wrap round. A blade through one on the line cuts it in two.
       for (let i = 0; i < petals.length; i++) {
         const p = petals[i]!, m = p.m;
+        if (p.line && Math.abs(m.position.x - camX) > 6.5) m.position.x = camX + rnd(-5, 5);   // the line petals stay round the fight (the camera follows it)
+        if (p.line && _blades.length) {
+          const pt = { x: m.position.x, y: m.position.y, z: m.position.z };
+          const hit = _blades.find((sg) => closestSegSeg(sg.a, sg.b, pt, pt).dist2 < 0.11 * 0.11);
+          if (hit) { cutPetal(m.position, hit.b.x > hit.a.x ? 1 : -1); m.position.set(camX + rnd(-5, 5), rnd(3.5, 4.5), rnd(-0.08, 0.08)); continue; }
+        }
         m.position.y -= dt * 0.35 * p.s;
         m.position.x += wdir * dt * (0.4 + gust * 3) * p.s;
-        m.position.z += Math.sin(t * 1.3 + i) * dt * 0.2;
+        if (!p.line) m.position.z += Math.sin(t * 1.3 + i) * dt * 0.2;
         m.rotation.x += dt * 2.5 * p.s; m.rotation.z += dt * 1.7;
-        if (m.position.y < 0.03 || m.position.x < -half - 7 || m.position.x > half + 7) { m.position.set(wdir > 0 ? rnd(-half - 7, half) : rnd(-half, half + 7), rnd(3, 5.5), rnd(-2, 7)); }
+        if (m.position.y < 0.03 || m.position.x < -half - 7 || m.position.x > half + 7) { m.position.set(wdir > 0 ? rnd(-half - 7, half) : rnd(-half, half + 7), rnd(3, 5.5), p.line ? rnd(-0.08, 0.08) : rnd(-2, 7)); if (p.line) m.position.set(camX + rnd(-5, 5), rnd(3, 4.5), rnd(-0.08, 0.08)); }
       }
     },
   };
