@@ -122,8 +122,14 @@ export class Match {
   /** Iaijutsu draw state for this round (structure 'iai' only). */
   iai: IaiState | null = null;
 
+  /**
+   * teams: 2v2 (or 3v3...) fought at the same time: sides alternate team A, team B (side i is on team
+   * i % 2, so sides 0 and 1 are the two captains). A round ends when one team is wiped out; every
+   * member of the winning team scores it. Off: with 3+ sides it's a brawl, everyone for themselves.
+   */
   constructor(readonly sides: Side[], readonly firstTo = 5, public seed = 1, readonly rules: Ruleset = DEFAULT_RULES,
-    readonly structure: Structure = 'duel', readonly stage = 'dojo', readonly teamSize = 1, readonly queue = 0) {
+    readonly structure: Structure = 'duel', readonly stage = 'dojo', readonly teamSize = 1, readonly queue = 0, readonly teams = false) {
+    if (this.teams && (sides.length < 4 || sides.length % 2 || structure !== 'duel')) this.teams = false;   // teams need 2+ a side, duels only
     if (structure === 'iai') this.rules = { ...rules, ...IAI_RULES };   // its own fixed rules (same for both peers)
     this.resetKing();
     this.nextRound();
@@ -134,6 +140,13 @@ export class Match {
       ? { seat: [0, 1], line: Array.from({ length: this.queue - 2 }, (_, k) => k + 2), wins: Array.from({ length: this.queue }, () => 0) } : null;
     if (this.king) this.sides.forEach((s) => { s.wins = 0; });
   }
+
+  /** Side i's team: i % 2 in a team match, else its own (brawl: everyone for themselves). */
+  teamOf(i: number): number { return this.teams ? i % 2 : i; }
+  /** The sides on side i's team (just i outside team matches). */
+  teammates(i: number): number[] { const t = this.teamOf(i); return this.sides.flatMap((_, k) => (this.teamOf(k) === t ? [k] : [])); }
+  /** A team's name for results: its members joined ("Ann & Bo"). */
+  teamName(t: number): string { return this.teammates(t).map((k) => this.memberName(k)).join(' & '); }
 
   /** Who is fighting for side i right now: the side's name, plus the member number in a relay. */
   memberName(i: number, member = this.up[i] ?? 0): string {
@@ -154,8 +167,9 @@ export class Match {
   dishonoured(team: number): boolean { return this.log.some((r) => r.dishonour === team && r.winner === team) || this.shame?.by === team; }
   get matchWinner(): number {
     if (this.structure === 'tug') return this.tug.winner;
+    // By team: teammates share their wins, so a team match is won by one team (its captain's index).
     const best = Math.max(...this.sides.map((s) => s.wins));
-    const top = this.sides.flatMap((s, i) => (s.wins === best ? [i] : []));
+    const top = [...new Set(this.sides.flatMap((s, i) => (s.wins === best ? [this.teamOf(i)] : [])))];
     return top.length === 1 ? top[0]! : -1;
   }
 
@@ -168,6 +182,11 @@ export class Match {
     // Each fighter plays their character's weapon (the look names it; same data on every peer).
     const wpn = (i: number) => weaponById(this.sides[i]!.look.weapon.id);
     this.world = n === 2 ? createDuel(wpn(0), wpn(1), gap, this.rules)
+      // Teams: each team on its own half, members one behind the other; who stands in front swaps every round.
+      : this.teams ? createWorld(this.sides.map((_, i) => {
+        const t = i % 2, per = n / 2, k = (Math.floor(i / 2) + this.round) % per, x = (t === 0 ? -1 : 1) * (gap / 2 + k * 1.4);
+        return { weapon: wpn(i), team: t, x, facing: t === 0 ? 1 : -1 };
+      }), undefined, this.rules)
       // Starting spots rotate every round: on one line, the middle gets attacked from both sides.
       : createWorld(this.sides.map((_, i) => { const spot = (i + this.round) % n; const x = -gap * 0.75 + (gap * 1.5 * spot) / (n - 1); return { weapon: wpn(i), team: i, x, facing: x <= 0 ? 1 : -1 }; }), undefined, this.rules);
     this.world.stage = STAGE_HAZARDS[this.stage];
@@ -256,8 +275,8 @@ export class Match {
     else if (this.phase === 'fight') {
       this.roundTicks++;
       const dead = w.fighters.map((f) => f.state.t === 'dead');
-      // The round ends when at most one fighter is left standing (in a 1v1: the first death).
-      if (dead.filter((d) => !d).length <= 1) {
+      // The round ends when at most one team is left standing (in a 1v1: the first death).
+      if (new Set(w.fighters.flatMap((f, i) => (dead[i] ? [] : [f.team]))).size <= 1) {
         // Give a same-moment trade two more ticks to land before calling it.
         // (Not while someone is still dealing a dying blow: they fall when it's spent, maybe taking the killer with them.)
         if (this.phaseTick > 0 && !w.events.length && !w.fighters.some((f) => f.dying > 0)) this.decide(dead);
@@ -335,14 +354,15 @@ export class Match {
 
   private decide(dead: boolean[]): void {
     const w = this.world;
-    const standing = dead.flatMap((d, i) => (d ? [] : [i]));
+    // The winner is a team (in a team match, the index of its captain: side 0 or 1).
+    const standing = [...new Set(dead.flatMap((d, i) => (d ? [] : [this.teamOf(i)])))];
     const winner = standing.length === 1 ? standing[0]! : -1;
-    if (winner >= 0) this.sides[winner]!.wins++;
+    if (winner >= 0) for (const k of this.teammates(winner)) this.sides[k]!.wins++;
     const loserIdx = this.sides.length === 2 ? 1 - Math.max(0, winner) : -1;
     const zone = this.fatalZone || '?';
     this.fatalZone = '';
     const wn = winner >= 0 ? this.memberName(winner) : '', ln = loserIdx >= 0 ? this.memberName(loserIdx) : '';
-    this.lastResult = winner < 0 ? 'DOUBLE KILL' : loserIdx < 0 ? `${wn} is the last one standing`
+    this.lastResult = winner < 0 ? 'DOUBLE KILL' : this.teams ? `${this.teamName(winner)} win the round` : loserIdx < 0 ? `${wn} is the last one standing`
       : zone === 'ringout' ? `${wn} throws ${ln} off the bridge` : `${wn} cuts down ${ln}`;
     if (this.iai && winner >= 0) {
       const ms = reactionMs(this.iai, winner);

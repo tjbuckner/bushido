@@ -18,8 +18,9 @@ export interface ReplaySide { name: string; look: string; costume: number; contr
 export interface ReplayData {
   v: 1;
   date: string;
-  sides: [ReplaySide, ReplaySide];
+  sides: ReplaySide[];                        // 2, or 3-4 (brawl, 2v2)
   firstTo: number; seed: number; rules: Ruleset; structure: Structure; teamSize?: number; queue?: number;
+  teams?: boolean;                            // 2v2 (Match.teams)
   slots: number;                              // human input slots per tick
   inputs: number[];                           // packed, tick-major: inputs[t * slots + slot]
   analog: [number, number, number, number][]; // [tick, slot, moveX, moveY] where packing would round
@@ -36,8 +37,9 @@ export class ReplayRecorder {
   constructor(m: Match, seed: number, slots = 2) {
     this.data = {
       v: 1, date: new Date().toISOString(),
-      sides: m.sides.map((s) => ({ name: s.name, look: s.look.id, costume: s.costume, control: s.control })) as [ReplaySide, ReplaySide],
+      sides: m.sides.map((s) => ({ name: s.name, look: s.look.id, costume: s.costume, control: s.control })),
       firstTo: m.firstTo, seed, rules: m.rules, structure: m.structure, stage: m.stage, teamSize: m.teamSize, queue: m.queue, slots, inputs: [], analog: [], hashes: [],
+      ...(m.teams ? { teams: true } : {}),
     };
   }
   /** Call with exactly what was passed to Match.step, right after stepping. */
@@ -67,8 +69,8 @@ export class ReplayPlayer {
   /** First tick whose world hash didn't match the recording (-1 = none so far). */
   drift = -1;
   constructor(readonly data: ReplayData, lookOf: (id: string) => CharacterLook) {
-    const sides = data.sides.map((s): Side => ({ name: s.name, look: lookOf(s.look), costume: s.costume, control: s.control, wins: 0 })) as [Side, Side];
-    this.match = new Match(sides, data.firstTo, data.seed, data.rules, data.structure, data.stage ?? data.meta?.stage ?? 'dojo', data.teamSize ?? 1, data.queue ?? 0);
+    const sides = data.sides.map((s): Side => ({ name: s.name, look: lookOf(s.look), costume: s.costume, control: s.control, wins: 0 }));
+    this.match = new Match(sides, data.firstTo, data.seed, data.rules, data.structure, data.stage ?? data.meta?.stage ?? 'dojo', data.teamSize ?? 1, data.queue ?? 0, !!data.teams);
     for (const [t, s, x, y] of data.analog) this.analog.set(`${t}:${s}`, [x, y]);
     this.hashes = new Map(data.hashes);
   }

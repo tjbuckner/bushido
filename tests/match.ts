@@ -132,4 +132,34 @@ check('rematch resets the score', m.sides.every((s) => s.wins === 0) && m.round 
   check('brawl: same seed, same rounds', one.log === two.log);
 }
 
+// 2v2 (Match.teams): sides alternate teams; a round ends only when a whole team is down; teammates
+// share every win; nobody is ever cut by a teammate.
+{
+  const run = (seed: number) => {
+    const b = new Match([side('A1', 6, 0), side('B1', 6, 1), side('A2', 6, 0), side('B2', 6, 1)], 3, seed, undefined, 'duel', 'dojo', 1, 0, true);
+    let ok = true, friendly = 0, prev = 0, standingAtEnd = '';
+    for (let t = 0; t < 60 * 60 * 10 && b.phase !== 'over'; t++) {
+      b.step([]);
+      for (const e of b.world.events) if (e.type === 'hit' && b.world.fighters[e.attacker]?.team === b.world.fighters[e.defender]?.team) friendly++;
+      if (b.log.length > prev) {
+        prev = b.log.length;
+        const r = b.log[prev - 1]!, up = b.world.fighters.filter((f) => f.state.t !== 'dead');
+        standingAtEnd += `${up.map((f) => f.team).join('')}|`;
+        if (new Set(up.map((f) => f.team)).size > 1 || (r.winner >= 0 && up.some((f) => f.team !== r.winner))) ok = false;
+      }
+    }
+    const shared = b.sides[0]!.wins === b.sides[2]!.wins && b.sides[1]!.wins === b.sides[3]!.wins;
+    return { ok, friendly, shared, over: b.phase === 'over', winner: b.matchWinner, teams: b.world.fighters.map((f) => f.team).join(''), log: b.log.map((r) => r.winner + ':' + r.ticks).join(' '), standingAtEnd };
+  };
+  const one = run(5), two = run(5);
+  console.log(`2v2: winner team ${one.winner}, rounds ${one.log}, standing at each round's end ${one.standingAtEnd}`);
+  check('2v2: teams 0101, the match ends with one winning team', one.teams === '0101' && one.over && (one.winner === 0 || one.winner === 1));
+  check('2v2: each round ends only when one team is left (and it wins)', one.ok);
+  check('2v2: teammates share their wins', one.shared);
+  check('2v2: no friendly fire', one.friendly === 0);
+  check('2v2: same seed, same rounds', one.log === two.log);
+  const odd = new Match([side('A', 6, 0), side('B', 6, 1), side('C', 6, 0)], 3, 1, undefined, 'duel', 'dojo', 1, 0, true);
+  check('2v2: an odd number of sides falls back to a free-for-all', !odd.teams && new Set(odd.world.fighters.map((f) => f.team)).size === 3);
+}
+
 if (failures) { console.error(`\n${failures} check(s) failed`); process.exit(1); }

@@ -62,22 +62,24 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - Headless screenshots: Chrome `--headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --screenshot=...` against `vite preview`
 
 ## Online
-- `src/net/rollback.ts`: GGPO-style rollback (input delay 2, max rollback 10, time sync, redundant inputs,
-  desync hashes every 60 confirmed frames). Anything the match does must be deterministic and live in
+- `src/net/rollback.ts`: GGPO-style rollback for 2-4 players (input delay 2, max rollback 10, time sync, redundant inputs,
+  desync hashes every 60 confirmed frames; messages carry the sender's slot and go to every other fighter). Anything the match does must be deterministic and live in
   `Match.step` (e.g. rematch is decided there from synced inputs). `Match.snapshot()/restore()` must
   capture every field that changes, including the round log.
 - `src/net/party.ts`: the party, a Halo-style room of up to 8 that stays connected between matches (star around the host).
-  The host's queue picks the two fighters (winner stays on / rotate); they run rollback with messages relayed by the host,
-  which joins both input streams (`FeedBuilder`) and streams confirmed frames to everyone else; `src/net/spectate.ts`
+  The host's queue picks the fighters (lobby Fighters: 1v1, 2v2 = the first two in line vs the next two, or a free-for-all of up to 4;
+  winner stays on / rotate); they run rollback with messages relayed by the host,
+  which joins the input streams (`FeedBuilder`) and streams confirmed frames to everyone else; `src/net/spectate.ts`
   plays that feed a few frames behind (late joiners fast-forward from frame 0). The host ends the match (`Match.rematchOnInput`
   off), scores it (lobby scoreboard + accolades in main.ts `partyResult`) and calls the next pair ("GET READY").
 - `src/net/link.ts`: room codes, ICE config, start settings; a 4-letter code is the host's peer id. TURN relay: optional, via `VITE_ICE_URL` (a Cloudflare
   Worker returning short-lived TURN credentials; set as a repo Actions variable). Plan + Worker code: `docs/online-relay.md`. console `__netRoute()` = direct/relay.
 - Tests: `npm run rollback` (simulated bad networks must match an offline replay);
   `npx tsx scripts/online-e2e.ts` with `vite preview --port 4175` running (two real browsers, bots over PeerJS);
-  `npx tsx scripts/party-e2e.ts [secs]` (three browsers: two fight, a late joiner watches; 90+ s also checks the lobby rotation);
+  `npx tsx scripts/party-e2e.ts [secs] [url] [fighters] [kind]` (N fighters + a late watcher; `4 teams` = 2v2, `3 ffa`; `GPU=1` for 4+ fighters,
+  software rendering starves the PC and joins time out; 90+ s also checks the lobby rotation);
   `npx tsx scripts/lobby-chat.ts` (menus, chat, start).
-- Dev URLs: `?host=ABCD` (fixed room, auto-start as soon as two are in), `?room=ABCD` (join), `&netbot=7` (a bot plays for you),
+- Dev URLs: `?host=ABCD` (fixed room, auto-start as soon as two are in; `&players=4&kind=teams|ffa` waits for 4 and fights 2v2 / free-for-all), `?room=ABCD` (join), `&netbot=7` (a bot plays for you),
   `&first=N` on the host (lobby first-to).
 - Effects only fire for freshly simulated frames (`onStep(f, resim)`), never during re-simulation.
 
@@ -145,7 +147,7 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   Purely visual effects (blood, sparks, shake) may use Math.random in `src/render`/`src/game/main.ts`.
 - Nothing may favour a fighter by index (step order, tie-breaks). The smoke test checks index and
   left/right mirror symmetry.
-- The sim supports N fighters on teams (1v1, relay 2v2, brawl). No friendly fire.
+- The sim supports N fighters on teams (1v1, relay, brawl, and `Match.teams` = simultaneous 2v2: side i on team i % 2). No friendly fire.
 - Design switches live in `world.rules` (`Ruleset` in rules.ts), never as globals, so experiments and
   online peers agree. Decide them with `npm run experiment` data, not guesses.
 - Weapons are data. New mechanics become generic data flags, never per-weapon combat code.

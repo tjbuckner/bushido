@@ -2,7 +2,7 @@ import type { Intent } from '../sim/types';
 import { NO_INTENT } from '../sim/types';
 
 /**
- * Rollback netcode for two players (GGPO-style), independent of the transport and the game.
+ * Rollback netcode for 2-4 players (GGPO-style), independent of the transport and the game.
  *
  * The idea: never wait for the network. Each frame we simulate immediately, using the remote
  * player's last known input as a guess. When their real input for an earlier frame arrives and
@@ -35,77 +35,101 @@ export function unpackIntent(n: number): Intent {
 }
 
 export type NetMsg =
-  /** Inputs for frames [start, start + inputs.length), plus the sender's frame and what it has received. */
-  | { t: 'in'; start: number; inputs: number[]; frame: number; ack: number; adv: number }
-  | { t: 'hash'; frame: number; hash: number };
+  /** Slot s's inputs for frames [start, start + inputs.length), plus its frame, and per slot: the newest
+   *  frame it has every input up to (acks) and how far ahead of that slot it thinks it is (advs). */
+  | { t: 'in'; s: number; start: number; inputs: number[]; frame: number; acks: number[]; advs: number[] }
+  | { t: 'hash'; s: number; frame: number; hash: number };
 
 export interface RollbackStats {
   frame: number; rollbacks: number; maxRollbackSeen: number; stalls: number;
   remoteFrame: number; advantage: number; desync: number | null;
 }
 
+/** What we know about one other player. */
+interface Remote {
+  inputs: Map<number, number>;   // their confirmed inputs by frame
+  last: number;                  // packed input of their newest confirmed frame: the prediction
+  confirmedUpTo: number;         // all their inputs <= this are known
+  ack: number;                   // newest of my frames they have received
+  frame: number;                 // the newest frame they told us they're on
+  adv: number;                   // how far ahead of me they think they are
+  hashes: Map<number, number>;
+}
+
+/**
+ * One player's side of a 2-4 player rollback session. Every message goes to every other player
+ * (in a party the host relays them); `players` and `slot` must match on every machine.
+ */
 export class RollbackSession<S> {
   frame = 0;                                     // next frame to simulate
   readonly stats: RollbackStats = { frame: 0, rollbacks: 0, maxRollbackSeen: 0, stalls: 0, remoteFrame: 0, advantage: 0, desync: null };
 
   private local = new Map<number, number>();     // my inputs by frame (already delayed)
-  private remote = new Map<number, number>();    // confirmed remote inputs by frame
-  private used = new Map<number, number>();      // the remote input we actually simulated with
+  private remotes = new Map<number, Remote>();   // by slot
+  private used = new Map<number, number[]>();    // the inputs we actually simulated each frame with (by slot)
   private snapshots = new Map<number, S>();      // state *before* simulating frame f
-  private lastRemote = 0;                        // packed input of the newest confirmed remote frame
-  private confirmedUpTo = -1;                    // all remote inputs < this+1 are known
-  private remoteAck = -1;                        // newest of my frames the remote has received
   private localHashes = new Map<number, number>();
-  private remoteHashes = new Map<number, number>();
   private ticks = 0;
-  private remoteAdv = 0;
   private nextHash = 60;
   private nextConfirm = 0;
-  /** Called once per frame, in order, when both players' inputs for it are final (packed, by slot):
+  /** Called once per frame, in order, when every player's input for it is final (packed, by slot):
    *  what a replay records. Predicted inputs never reach it. */
-  onConfirmed: ((frame: number, inputs: [number, number]) => void) | null = null;
+  onConfirmed: ((frame: number, inputs: number[]) => void) | null = null;
 
   constructor(
     private game: RollbackGame<S>,
-    readonly slot: 0 | 1,
+    readonly slot: number,
     private send: (m: NetMsg) => void,
     readonly inputDelay = 2,
     readonly maxRollback = 10,
     /** Called after every simulated frame. resim = re-running a frame during a rollback. */
     private onStep: (frame: number, resim: boolean) => void = () => {},
-  ) {}
+    readonly players = 2,
+  ) {
+    for (let s = 0; s < players; s++) if (s !== slot) this.remotes.set(s, { inputs: new Map(), last: 0, confirmedUpTo: -1, ack: -1, frame: 0, adv: 0, hashes: new Map() });
+  }
 
-  /** Feed a message from the other player. */
+  /** Every frame up to this has all players' inputs. */
+  private get confirmedUpTo(): number { let c = Infinity; for (const r of this.remotes.values()) c = Math.min(c, r.confirmedUpTo); return c === Infinity ? this.frame - 1 : c; }
+
+  /** Feed a message from another player. */
   receive(m: NetMsg): void {
-    if (m.t === 'hash') { this.remoteHashes.set(m.frame, m.hash); this.checkHashes(); return; }
-    this.stats.remoteFrame = Math.max(this.stats.remoteFrame, m.frame);
-    this.remoteAck = Math.max(this.remoteAck, m.ack);
-    this.remoteAdv = m.adv;
+    const r = this.remotes.get(m.s);
+    if (!r) return;
+    if (m.t === 'hash') { r.hashes.set(m.frame, m.hash); this.checkHashes(); return; }
+    r.frame = Math.max(r.frame, m.frame);
+    r.ack = Math.max(r.ack, m.acks[this.slot] ?? -1);
+    r.adv = m.advs[this.slot] ?? 0;
+    this.stats.remoteFrame = Math.min(...[...this.remotes.values()].map((x) => x.frame));
     let earliestWrong = Infinity;
     m.inputs.forEach((packed, k) => {
       const f = m.start + k;
-      if (this.remote.has(f)) return;
-      this.remote.set(f, packed);
+      if (r.inputs.has(f)) return;
+      r.inputs.set(f, packed);
       const used = this.used.get(f);
-      if (used !== undefined && used !== packed) earliestWrong = Math.min(earliestWrong, f);
+      if (used && used[m.s] !== packed) earliestWrong = Math.min(earliestWrong, f);
     });
-    while (this.remote.has(this.confirmedUpTo + 1)) this.confirmedUpTo++;
-    if (this.remote.has(this.confirmedUpTo)) this.lastRemote = this.remote.get(this.confirmedUpTo)!;
+    while (r.inputs.has(r.confirmedUpTo + 1)) r.confirmedUpTo++;
+    if (r.inputs.has(r.confirmedUpTo)) r.last = r.inputs.get(r.confirmedUpTo)!;
     if (earliestWrong < this.frame) this.rollbackTo(earliestWrong);
     this.emitConfirmed();
   }
 
+  private inputsOf(f: number): number[] {
+    const out: number[] = [];
+    for (let s = 0; s < this.players; s++) out.push(s === this.slot ? this.local.get(f) ?? 0 : this.remotes.get(s)!.inputs.get(f) ?? 0);
+    return out;
+  }
+
   private emitConfirmed(): void {
     if (!this.onConfirmed) return;
-    for (; this.nextConfirm <= this.confirmedUpTo && this.nextConfirm < this.frame; this.nextConfirm++) {
-      const f = this.nextConfirm, mine = this.local.get(f) ?? 0, theirs = this.remote.get(f) ?? 0;
-      this.onConfirmed(f, this.slot === 0 ? [mine, theirs] : [theirs, mine]);
-    }
+    const c = this.confirmedUpTo;
+    for (; this.nextConfirm <= c && this.nextConfirm < this.frame; this.nextConfirm++) this.onConfirmed(this.nextConfirm, this.inputsOf(this.nextConfirm));
   }
 
   /**
    * Advance one frame with this tick's local input (call at 60 Hz).
-   * Returns false if we had to wait for the other player this tick.
+   * Returns false if we had to wait for another player this tick.
    */
   tick(input: Intent): boolean {
     this.ticks++;
@@ -113,12 +137,14 @@ export class RollbackSession<S> {
     if (!this.local.has(target)) this.local.set(target, packIntent(input));
     this.flush();
 
-    // Too far ahead of what we've heard from them: wait instead of guessing further.
+    // Too far ahead of what we've heard from someone: wait instead of guessing further.
     if (this.frame - (this.confirmedUpTo + 1) >= this.maxRollback) { this.stats.stalls++; return false; }
-    // Time sync (GGPO-style): both sides measure how far ahead they seem; latency inflates both
-    // equally, so half the difference is the real lead. The side that's ahead idles now and then.
-    this.stats.advantage = this.frame - this.stats.remoteFrame;
-    if ((this.stats.advantage - this.remoteAdv) / 2 >= 1.5 && this.ticks % 3 === 0) { this.stats.stalls++; return false; }
+    // Time sync (GGPO-style), against each other player: both sides measure how far ahead they seem;
+    // latency inflates both equally, so half the difference is the real lead. Ahead of anyone: idle now and then.
+    let lead = 0, adv = -Infinity;
+    for (const r of this.remotes.values()) { const a = this.frame - r.frame; adv = Math.max(adv, a); lead = Math.max(lead, (a - r.adv) / 2); }
+    this.stats.advantage = adv === -Infinity ? 0 : adv;
+    if (lead >= 1.5 && this.ticks % 3 === 0) { this.stats.stalls++; return false; }
 
     this.simulate(this.frame, false);
     this.frame++;
@@ -131,13 +157,14 @@ export class RollbackSession<S> {
 
   private simulate(f: number, resim: boolean): void {
     this.snapshots.set(f, this.game.save());
-    const mine = this.local.get(f) ?? 0;
-    const theirs = this.remote.get(f) ?? this.lastRemote;    // prediction: they keep doing what they did
-    this.used.set(f, theirs);
-    const inputs: Intent[] = [NO_INTENT, NO_INTENT];
-    inputs[this.slot] = unpackIntent(mine);
-    inputs[1 - this.slot] = unpackIntent(theirs);
-    this.game.step(inputs);
+    const packed: number[] = [];
+    for (let s = 0; s < this.players; s++) {
+      if (s === this.slot) { packed.push(this.local.get(f) ?? 0); continue; }
+      const r = this.remotes.get(s)!;
+      packed.push(r.inputs.get(f) ?? r.last);       // prediction: they keep doing what they did
+    }
+    this.used.set(f, packed);
+    this.game.step(packed.map(unpackIntent));
     this.onStep(f, resim);
   }
 
@@ -150,7 +177,7 @@ export class RollbackSession<S> {
     for (let g = f; g < this.frame; g++) this.simulate(g, true);
   }
 
-  /** Hash the state after each 60th frame once its inputs are all confirmed, and swap with the peer. */
+  /** Hash the state after each 60th frame once its inputs are all confirmed, and swap with the others. */
   private hashConfirmed(): void {
     while (this.nextHash <= this.confirmedUpTo && this.snapshots.has(this.nextHash + 1)) {
       this.recordHash(this.nextHash);
@@ -166,33 +193,43 @@ export class RollbackSession<S> {
     const h = this.game.hash();
     this.game.load(current);
     this.localHashes.set(f, h);
-    this.send({ t: 'hash', frame: f, hash: h });
+    this.send({ t: 'hash', s: this.slot, frame: f, hash: h });
     this.checkHashes();
   }
 
   private checkHashes(): void {
-    for (const [f, h] of this.remoteHashes) {
+    for (const r of this.remotes.values()) for (const [f, h] of r.hashes) {
       const mine = this.localHashes.get(f);
-      if (mine !== undefined) {
-        if (mine !== h && this.stats.desync === null) this.stats.desync = f;
-        this.remoteHashes.delete(f);
-        this.localHashes.delete(f);
-      }
+      if (mine === undefined) continue;
+      if (mine !== h && this.stats.desync === null) this.stats.desync = f;
+      r.hashes.delete(f);
     }
   }
 
-  /** Send every local input the remote hasn't acknowledged yet (redundancy covers packet loss). */
+  /** Send every local input someone hasn't acknowledged yet (redundancy covers packet loss). */
   private flush(): void {
-    const start = Math.max(this.remoteAck + 1, this.frame + this.inputDelay - 40, 0);
+    let ack = Infinity;
+    for (const r of this.remotes.values()) ack = Math.min(ack, r.ack);
+    if (ack === Infinity) ack = this.frame;
+    const start = Math.max(ack + 1, this.frame + this.inputDelay - 40, 0);
     const inputs: number[] = [];
     for (let f = start; this.local.has(f) || f < this.inputDelay; f++) inputs.push(this.local.get(f) ?? 0);
-    this.send({ t: 'in', start, inputs, frame: this.frame, ack: this.confirmedUpTo, adv: this.frame - this.stats.remoteFrame });
+    const acks: number[] = [], advs: number[] = [];
+    for (let s = 0; s < this.players; s++) {
+      const r = this.remotes.get(s);
+      acks.push(r ? r.confirmedUpTo : -1);
+      advs.push(r ? this.frame - r.frame : 0);
+    }
+    this.send({ t: 'in', s: this.slot, start, inputs, frame: this.frame, acks, advs });
   }
 
   private prune(): void {
     const keepFrom = Math.min(this.frame - this.maxRollback - 2, this.confirmedUpTo - 1, this.nextHash);
     for (const m of [this.snapshots, this.used] as Map<number, unknown>[]) for (const k of m.keys()) if (k < keepFrom) m.delete(k);
-    for (const k of this.local.keys()) if (k < Math.min(keepFrom, this.remoteAck)) this.local.delete(k);
-    for (const k of this.remote.keys()) if (k < keepFrom) this.remote.delete(k);
+    let ack = Infinity;
+    for (const r of this.remotes.values()) ack = Math.min(ack, r.ack);
+    for (const k of this.local.keys()) if (k < Math.min(keepFrom, ack)) this.local.delete(k);
+    for (const r of this.remotes.values()) for (const k of r.inputs.keys()) if (k < keepFrom) r.inputs.delete(k);
+    for (const k of this.localHashes.keys()) if (k < this.nextHash - 600) this.localHashes.delete(k);
   }
 }

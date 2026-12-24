@@ -52,7 +52,7 @@ import { poseOf, solvePose, type Pose } from '../sim/skeleton';
 import { cloneWorld, hashWorld } from '../sim/snapshot';
 import { stepWorld, type World } from '../sim/world';
 import { newRoomCode, normalizeCode } from '../net/link';
-import { Party, FeedBuilder, advanceQueue, cleanName, type MatchResult, type FighterTally } from '../net/party';
+import { Party, FeedBuilder, advanceQueue, cleanName, matchSize, nextIsTeams, type MatchKind, type MatchResult, type FighterTally } from '../net/party';
 import { Spectator } from '../net/spectate';
 import type { StartSettings } from '../net/link';
 import { RollbackSession } from '../net/rollback';
@@ -358,7 +358,7 @@ function startReplayBout(data: ReplayData): boolean {
   buildViews(match);
   lastRound = match.roundSeq;
   lastScreen = match.tug.seq;
-  replayNames(`${data.sides[0].name}  vs  ${data.sides[1].name}`, new Date(data.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
+  replayNames(data.sides.map((s) => s.name).join('  vs  '), new Date(data.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
   return true;
 }
 function replayNames(names: string | null, when = ''): void {
@@ -1013,7 +1013,7 @@ type OnlineState = { s: 'idle'; error?: string } | { s: 'working'; text: string 
 let online: OnlineState = { s: 'idle' };
 let party: Party | null = null;
 /** The party match in progress on this machine: fighting (slot 0/1, rollback) or watching (spectator). */
-let net: { party: Party; slot: 0 | 1 | null; session: RollbackSession<MatchSnapshot> | null; spect: Spectator | null; lastNet: number; ending: boolean } | null = null;
+let net: { party: Party; slot: number | null; session: RollbackSession<MatchSnapshot> | null; spect: Spectator | null; lastNet: number; ending: boolean } | null = null;
 /** "Get ready": the next pair called by the host, and when the auto-start fires (local clock). */
 let partyCall: { ids: string[]; at: number } | null = null;
 const PARTY_OVER_TICKS = 330;      // after the match is decided: victory pose + line, then back to the lobby
@@ -1051,7 +1051,7 @@ function wireParty(p: Party): void {
     // Host: a fighter left mid-match = the match ends; anyone joining mid-match starts watching it.
     const f = p.lobby.fighters;
     if (p.isHost && f && !f.every((id) => p.member(id))) hostEndMatch(true);
-    if (p.isHost && dev.autoStart && !p.lobby.fighters && p.lobby.queue.length >= 2) hostStart();   // ?host=CODE: start as soon as someone joins
+    if (p.isHost && dev.autoStart && !p.lobby.fighters && p.lobby.queue.length >= dev.autoStart) hostStart();   // ?host=CODE: start as soon as enough are in (&players=N)
     renderMenu();
   };
   p.onMessage = (w, from) => {
@@ -1066,7 +1066,7 @@ function wireParty(p: Party): void {
   };
 }
 
-const dev = { autoStart: false, netbot: 0 };   // dev/testing: ?host=CODE auto-starts, &netbot=LEVEL plays for you
+const dev: { autoStart: number; netbot: number; kind?: MatchKind } = { autoStart: 0, netbot: 0 };   // dev/testing: ?host=CODE auto-starts (&players=N), &netbot=LEVEL plays for you
 let netBot: Bot | null = null;
 
 async function hostRoom(fixedCode?: string): Promise<void> {
@@ -1078,6 +1078,7 @@ async function hostRoom(fixedCode?: string): Promise<void> {
     wireParty(p);
     const devFirst = Number(devQ.get('first') ?? 0);
     if (devFirst >= 1) p.lobby.firstTo = Math.min(9, devFirst);   // dev: &first=N
+    if (dev.kind) p.lobby.kind = dev.kind;
     online = { s: 'lobby', code };
     p.sendRoster();
   } catch (e) { online = { s: 'idle', error: (e as Error).message }; }
@@ -1097,22 +1098,30 @@ async function joinRoom(raw: string): Promise<void> {
   renderMenu();
 }
 
-/** Host: start the next match from the front of the queue. */
+/** Host: start the next match from the front of the queue (2 for a duel, 4 for 2v2, 3-4 for a free-for-all). */
 function hostStart(): void {
   const p = party;
-  if (!p?.isHost || p.lobby.fighters || p.lobby.queue.length < 2) return;
+  const n = p ? matchSize(p.lobby) : 0;
+  if (!p?.isHost || p.lobby.fighters || n < 2) return;
   clearTimeout(autoStartTimer);
-  const ids = [p.lobby.queue[0]!, p.lobby.queue[1]!] as [string, string];
+  const teams = nextIsTeams(p.lobby), q = p.lobby.queue.slice(0, n);
+  // Slots are sides. In 2v2 the first two in the line are a team, and a side's team is slot % 2.
+  const ids = teams ? [q[0]!, q[2]!, q[1]!, q[3]!] : q;
   const mem = ids.map((id) => p.member(id)!);
-  const looks = mem.map((m) => (PLAYABLE.some((l) => l.id === m.look) ? m.look : MUSASHI.id)) as [string, string];
-  const s: StartSettings = { seed: (Date.now() % 100000) + 1, stage: settings.stage, variant: settings.structure === 'iai' ? 'sil' : settings.variant, rules: { ...settings.rules }, costumes: [0, looks[0] === looks[1] ? 1 : 0], firstTo: p.lobby.firstTo, structure: settings.structure, teamSize: 1, queue: 0 };
+  const looks = mem.map((m) => (PLAYABLE.some((l) => l.id === m.look) ? m.look : MUSASHI.id));
+  // Costumes: in 2v2 each team wears its own colours (team A the first costume, team B the alternate),
+  // so you can tell friend from foe; otherwise a repeated character gets the other costume.
+  const costumes = ids.map((_, i) => (teams ? i % 2 : looks.slice(0, i).filter((l) => l === looks[i]).length % 2));
+  const structure = n > 2 ? 'duel' : settings.structure;      // tug of war and the draw are 1v1
+  const s: StartSettings = { seed: (Date.now() % 100000) + 1, stage: settings.stage, variant: structure === 'iai' ? 'sil' : settings.variant, rules: { ...settings.rules }, costumes, firstTo: p.lobby.firstTo, structure, teamSize: 1, queue: 0, ...(teams ? { teams: true } : {}) };
   p.lobby.fighters = ids;
-  p.feed = new FeedBuilder();
+  p.lobby.teams = teams;
+  p.feed = new FeedBuilder(ids.length);
   partyCall = null;
   p.sendRoster();
-  p.broadcast({ k: 'start', s, fighters: ids, names: mem.map((m) => m.name) as [string, string], looks, feed: [] });
+  p.broadcast({ k: 'start', s, fighters: ids, names: mem.map((m) => m.name), looks, feed: [] });
 }
-let lastStart: { s: StartSettings; names: [string, string]; looks: [string, string] } | null = null;
+let lastStart: { s: StartSettings; names: string[]; looks: string[] } | null = null;
 
 /** Host: anyone who joined after the match began gets it from the first frame, to fast-forward. */
 const caughtUp = new Set<string>();
@@ -1126,7 +1135,7 @@ function catchUpLateJoiners(): void {
   }
 }
 
-function startPartyMatch(s: StartSettings, ids: [string, string], names: [string, string], looks: [string, string], feed: number[]): void {
+function startPartyMatch(s: StartSettings, ids: string[], names: string[], looks: string[], feed: number[]): void {
   const p = party;
   if (!p) return;
   if (net && mode === 'online') return;                      // already in it (a late catch-up start)
@@ -1136,11 +1145,11 @@ function startPartyMatch(s: StartSettings, ids: [string, string], names: [string
   if (killReplay) endKillReplay();
   replayTag(false);                                         // the lobby's attract demo may have been showing a recorded fight
   mode = 'online';
-  const slot = ids.indexOf(p.me);
-  const me = slot === 0 || slot === 1 ? slot : null;
-  const lookOf = (id: string) => PLAYABLE.find((l) => l.id === id) ?? MUSASHI;
-  const side = (i: 0 | 1): Side => ({ name: `${names[i]}${i === me ? ' (you)' : ''}`, look: lookOf(looks[i]), costume: s.costumes[i], control: { kind: 'human', slot: i }, wins: 0 });
-  const m = new Match([side(0), side(1)], s.firstTo, s.seed, s.rules, s.structure ?? 'duel', s.stage ?? 'dojo', 1, 0);
+  const n = ids.length, slot = ids.indexOf(p.me);
+  const me = slot >= 0 ? slot : null;
+  const lookOf = (id: string | undefined) => PLAYABLE.find((l) => l.id === id) ?? MUSASHI;
+  const side = (i: number): Side => ({ name: `${names[i] ?? `P${i + 1}`}${i === me ? ' (you)' : ''}`, look: lookOf(looks[i]), costume: s.costumes[i] ?? 0, control: { kind: 'human', slot: i }, wins: 0 });
+  const m = new Match(ids.map((_, i) => side(i)), s.firstTo, s.seed, s.rules, s.structure ?? 'duel', s.stage ?? 'dojo', 1, 0, !!s.teams);
   m.rematchOnInput = false;
   match = m;
   startLog(m, 'online', s.stage ?? settings.stage);
@@ -1151,27 +1160,28 @@ function startPartyMatch(s: StartSettings, ids: [string, string], names: [string
   lastScreen = m.tug.seq;
   paused = false;
   applyBlindLighting(false);
-  const rec = new ReplayRecorder(m, s.seed);
+  const rec = new ReplayRecorder(m, s.seed, n);
   recorder = rec; player = null; savedRounds = 0;
   const saveRounds = () => { if (m.log.length !== savedRounds) { savedRounds = m.log.length; saveReplay(); } };
   if (me !== null) {
     const game: RollbackGame<MatchSnapshot> = {
       save: () => m.snapshot(), load: (x) => m.restore(x), step: (inputs) => m.step(inputs), hash: () => hashWorld(m.world),
     };
-    const session = new RollbackSession(game, me, (msg) => party?.sendNet(msg), 2, 10, (_f, resim) => { if (!resim) afterTick(m); });
+    const session = new RollbackSession(game, me, (msg) => party?.sendNet(msg), 2, 10, (_f, resim) => { if (!resim) afterTick(m); }, n);
     // Online replays record confirmed frames only (never a prediction a rollback later fixed).
     session.onConfirmed = (_f, ins) => { rec.recordPacked(ins); saveRounds(); };
     net = { party: p, slot: me, session, spect: null, lastNet: performance.now(), ending: false };
     netBot = dev.netbot ? new Bot(me, dev.netbot, s.seed + me) : null;
   } else {
-    const spect = new Spectator((ins) => m.step(ins), (_f, catchingUp) => { if (!catchingUp) afterTick(m); });
+    const spect = new Spectator((ins) => m.step(ins), (_f, catchingUp) => { if (!catchingUp) afterTick(m); }, n);
     net = { party: p, slot: null, session: null, spect, lastNet: performance.now(), ending: false };
     spect.push(0, feed);
     netBot = null;
     // Watchers record too: the feed is the confirmed inputs.
+    const recordFeed = (ins: readonly number[]) => { for (let k = 0; k + n <= ins.length; k += n) rec.recordPacked(ins.slice(k, k + n)); };
     const origPush = spect.push.bind(spect);
-    spect.push = (start, ins) => { origPush(start, ins); for (let k = 0; k + 1 < ins.length; k += 2) rec.recordPacked([ins[k]!, ins[k + 1]!]); saveRounds(); };
-    for (let k = 0; k + 1 < feed.length; k += 2) rec.recordPacked([feed[k]!, feed[k + 1]!]);
+    spect.push = (start, ins) => { origPush(start, ins); recordFeed(ins); saveRounds(); };
+    recordFeed(feed);
   }
   showMenu(false);
 }
@@ -1182,57 +1192,79 @@ function hostEndMatch(abandoned = false): void {
   if (!p?.isHost || !f) return;
   const l = p.lobby;
   const result = m && mode === 'online' ? partyResult(m, f, abandoned) : null;
+  const winners = result?.winners ?? (result?.winner ? [result.winner] : []);
   if (result) {
     l.last = result;
     l.games++;
     result.ids.forEach((id, i) => {
       const t = (l.table[id] ??= { w: 0, l: 0, kills: 0, deaths: 0 });
-      if (result.winner === id) t.w++; else if (result.winner) t.l++;
-      t.kills += result.stats[i]!.kills; t.deaths += result.stats[1 - i]!.kills;
+      if (winners.includes(id)) t.w++; else if (winners.length) t.l++;
+      t.kills += result.stats[i]!.kills; t.deaths += result.stats[i]!.deaths ?? 0;
     });
   }
-  advanceQueue(l, result?.winner ?? null);
+  advanceQueue(l, winners);
   l.fighters = null;
   p.feed = null;
   p.sendRoster();
   p.broadcast({ k: 'end' });
-  if (l.queue.length >= 2) {
+  const next = matchSize(l);
+  if (next >= 2) {
     const secs = dev.autoStart ? 3 : partyAutoStart ? PARTY_AUTOSTART_S : null;
-    p.broadcast({ k: 'call', ids: [l.queue[0]!, l.queue[1]!], secs });
+    p.broadcast({ k: 'call', ids: l.queue.slice(0, next), secs });
     if (secs !== null) autoStartTimer = window.setTimeout(() => hostStart(), secs * 1000);
   }
 }
 
-/** The scoreboard entry for a finished party match (host). Per-fighter numbers come from the round log. */
-function partyResult(m: Match, ids: [string, string], abandoned: boolean): MatchResult {
-  const tally = (): FighterTally => ({ kills: 0, perfects: 0, evades: 0, catches: 0, throws: 0, dishonour: 0, fastest: 0 });
-  const stats: [FighterTally, FighterTally] = [tally(), tally()];
+/** The scoreboard entry for a finished party match (host). Per-fighter numbers come from the round log:
+ *  a round's winner is a side (a team in 2v2, where every member gets the credit). */
+function partyResult(m: Match, ids: string[], abandoned: boolean): MatchResult {
+  const stats: FighterTally[] = ids.map(() => ({ kills: 0, deaths: 0, perfects: 0, evades: 0, catches: 0, throws: 0, dishonour: 0, fastest: 0 }));
   for (const r of m.log) {
-    const t = stats[r.winner];
-    if (!t) continue;
-    if (r.how !== 'timeout') t.kills++;
-    if (!t.fastest || r.ticks < t.fastest) t.fastest = r.ticks;
-    if (r.dishonour === r.winner) t.dishonour++;
+    if (r.winner < 0) continue;
+    ids.forEach((_, i) => {
+      const t = stats[i]!;
+      if (m.teamOf(i) !== r.winner) { if (r.how !== 'timeout') t.deaths = (t.deaths ?? 0) + 1; return; }
+      if (r.how !== 'timeout') t.kills++;
+      if (!t.fastest || r.ticks < t.fastest) t.fastest = r.ticks;
+      if (r.dishonour === r.winner) t.dishonour++;
+    });
   }
-  const wins = [m.sides[0]?.wins ?? 0, m.sides[1]?.wins ?? 0] as [number, number];
-  const winner = abandoned ? (party?.member(ids[0]) ? ids[0] : party?.member(ids[1]) ? ids[1] : null) : m.matchWinner === 0 || m.matchWinner === 1 ? ids[m.matchWinner] : null;
-  const names = ids.map((id, i) => party?.member(id)?.name ?? m.sides[i]?.name ?? id) as [string, string];
-  return { ids, names, wins, winner, rounds: m.log.length, stats, accolades: accolades(m, names, stats, wins) };
+  const wins = m.sides.map((s) => s.wins);
+  const present = ids.filter((id) => party?.member(id));
+  // Abandoned: in a duel the one who stayed wins; with more fighters nobody does.
+  const mw = m.matchWinner;
+  const winners = abandoned ? (ids.length === 2 && present.length === 1 ? present : [])
+    : mw >= 0 ? ids.filter((_, i) => m.teamOf(i) === mw) : [];
+  const names = ids.map((id, i) => party?.member(id)?.name ?? m.sides[i]?.name ?? id);
+  return { ids, names, wins, winner: winners[0] ?? null, winners, teams: m.teams || undefined, rounds: m.log.length, stats, accolades: accolades(m, names, stats, wins) };
 }
 
-/** Smash-style end-of-match awards. Only ones that actually happened are given. */
+/** Smash-style end-of-match awards. Only ones that actually happened are given. In 2v2 a team earns them together. */
 function accolades(m: Match, names: readonly string[], stats: readonly FighterTally[], wins: readonly number[]): MatchResult['accolades'] {
   const out: MatchResult['accolades'] = [];
-  const fast = [0, 1].filter((i) => stats[i]!.fastest > 0).sort((a, b) => stats[a]!.fastest - stats[b]!.fastest)[0];
-  if (fast !== undefined) out.push({ title: 'SWIFTEST BLADE', jp: '神速', who: names[fast]!, why: `a kill ${(stats[fast]!.fastest / TICK_RATE).toFixed(1)} s into a round` });
-  const w = wins[0]! > wins[1]! ? 0 : wins[1]! > wins[0]! ? 1 : -1;
-  if (w >= 0 && wins[1 - w] === 0 && wins[w]! >= 2) out.push({ title: 'FLAWLESS', jp: '完勝', who: names[w]!, why: `won ${wins[w]}–0` });
-  // Came back from two or more rounds down.
-  if (w >= 0) { let a = 0, b = 0, worst = 0; for (const r of m.log) { if (r.winner === w) a++; else if (r.winner === 1 - w) b++; worst = Math.max(worst, b - a); } if (worst >= 2) out.push({ title: 'COMEBACK', jp: '逆転', who: names[w]!, why: `won from ${worst} rounds down` }); }
-  const dis = [0, 1].find((i) => stats[i]!.dishonour > 0);
-  if (dis !== undefined) out.push({ title: 'DISHONOURED', jp: '卑怯', who: names[dis]!, why: `${stats[dis]!.dishonour} dishonourable kill${stats[dis]!.dishonour > 1 ? 's' : ''}` });
+  // One entry per team (a side's team is named after its captain, side 0 or 1 in 2v2).
+  const teams = names.map((_, i) => i).filter((i) => m.teamOf(i) === i);
+  const who = (t: number) => m.teammates(t).map((k) => names[k]).join(' & ');
+  const fast = teams.filter((i) => stats[i]!.fastest > 0).sort((a, b) => stats[a]!.fastest - stats[b]!.fastest)[0];
+  if (fast !== undefined) out.push({ title: 'SWIFTEST BLADE', jp: '神速', who: who(fast), why: `a kill ${(stats[fast]!.fastest / TICK_RATE).toFixed(1)} s into a round` });
+  const w = m.matchWinner;
+  if (w >= 0) {
+    const others = teams.filter((t) => t !== w);
+    if (others.every((t) => wins[t] === 0) && wins[w]! >= 2) out.push({ title: 'FLAWLESS', jp: '完勝', who: who(w), why: `won ${wins[w]}–0` });
+    // Came back from two or more rounds behind the leader.
+    const tally = new Map<number, number>(teams.map((t) => [t, 0]));
+    let worst = 0;
+    for (const r of m.log) {
+      if (r.winner >= 0) tally.set(r.winner, (tally.get(r.winner) ?? 0) + 1);
+      const best = Math.max(0, ...others.map((t) => tally.get(t) ?? 0));
+      worst = Math.max(worst, best - (tally.get(w) ?? 0));
+    }
+    if (worst >= 2) out.push({ title: 'COMEBACK', jp: '逆転', who: who(w), why: `won from ${worst} rounds down` });
+  }
+  const dis = teams.find((i) => stats[i]!.dishonour > 0);
+  if (dis !== undefined) out.push({ title: 'DISHONOURED', jp: '卑怯', who: who(dis), why: `${stats[dis]!.dishonour} dishonourable kill${stats[dis]!.dishonour > 1 ? 's' : ''}` });
   const long = m.log.reduce((a, r) => (r.ticks > a.ticks ? r : a), m.log[0] ?? { ticks: 0, winner: -1 } as RoundLog);
-  if (long.ticks > 20 * TICK_RATE && names[long.winner]) out.push({ title: 'WAR OF NERVES', jp: '我慢', who: names[long.winner]!, why: `outlasted a ${Math.round(long.ticks / TICK_RATE)} s standoff` });
+  if (long.ticks > 20 * TICK_RATE && long.winner >= 0 && names[long.winner]) out.push({ title: 'WAR OF NERVES', jp: '我慢', who: who(long.winner), why: `outlasted a ${Math.round(long.ticks / TICK_RATE)} s standoff` });
   return out;
 }
 
@@ -2412,7 +2444,9 @@ engine.runRenderLoop(() => {
         lastRound = m.roundSeq;
         stage.cue?.('reset'); topknotCut.clear();
         if (mode === 'demo') {                        // demo: new fighters and stage after every kill
-          wipe.start(() => { if (match === m) start('demo', menuOpen); });   // ...unless a real match started meanwhile; menus stay open
+          // ...unless a real match started meanwhile; menus stay open. The demo is the lobby's backdrop too:
+          // a new bout must keep the party (it used to close the room after one bout of waiting for friends).
+          wipe.start(() => { if (match === m) start('demo', menuOpen, true); });
           break;
         }
         wipe.start(() => { effects.clear(); buildViews(m); });
@@ -3015,7 +3049,13 @@ applyMono();
   const room = q.get('room');
   if (room) { screens.reset('title', 'main', 'online', 'lobby'); void joinRoom(room); }              // invite link: ?room=KXQZ
   const hostCode = q.get('host');
-  if (hostCode) { dev.autoStart = true; void hostRoom(normalizeCode(hostCode)); }
+  // Dev: ?host=CODE auto-starts once &players=N are in (default 2); &kind=teams|ffa sets 2v2 / free-for-all.
+  if (hostCode) {
+    dev.autoStart = Math.max(2, Math.min(8, Number(q.get('players') ?? 2)));
+    const kind = q.get('kind');
+    if (kind === 'teams' || kind === 'ffa') dev.kind = kind;
+    void hostRoom(normalizeCode(hostCode));
+  }
   // Dev: fast-forward a match (no rendering) to just after the first kill, e.g. to inspect the
   // kill cam. &seed= makes it repeatable.
   const started = match as Match | null;   // assigned inside start(); TS can't see that

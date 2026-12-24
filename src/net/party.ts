@@ -7,11 +7,11 @@ import { BUILD_ID, iceConfig, peerId, type StartSettings } from './link';
  * The party: a Halo-style room of up to 8 friends that stays together across matches and modes.
  * A star around the host (WebRTC via PeerJS; the room code is the host's peer id): every guest
  * connects to the host only. In a match:
- * - the two fighters run rollback (rollback.ts) with their 'net' messages relayed by the host
- *   (or straight to it when the host is one of them);
- * - the host taps those messages, joins the two input streams frame by frame (FeedBuilder) and
- *   streams the confirmed pairs to everyone else, who watch by replaying them (spectate.ts).
- * Rollback only ever involves two players, so spectators cost the fighters nothing.
+ * - the fighters (2 for a duel, 4 for 2v2, 3-4 for a free-for-all) run rollback (rollback.ts) with
+ *   their 'net' messages relayed by the host to the other fighters (or straight to it when the host fights);
+ * - the host taps those messages, joins the input streams frame by frame (FeedBuilder) and
+ *   streams the confirmed frames to everyone else, who watch by replaying them (spectate.ts).
+ * Rollback only involves the fighters, so spectators cost them nothing.
  * Late joiners get the whole feed so far and fast-forward to the live frame.
  */
 
@@ -19,26 +19,33 @@ export const MAX_PARTY = 8;
 
 export interface Member { id: string; name: string; look: string }
 
+/** Who fights at once: a 1v1 duel, 2v2 (the first two in the line against the next two), or up to 4 for themselves. */
+export type MatchKind = 'duel' | 'teams' | 'ffa';
+
 /** What the host decides and everyone shows in the lobby (rides along with every roster). */
 export interface LobbyState {
   format: 'winner' | 'rotate';        // winner stays on (loser to the back) / everyone rotates (both to the back)
   firstTo: number;
-  queue: string[];                    // member ids in fighting order; the first two fight next
-  fighters: [string, string] | null;  // the match in progress
+  kind?: MatchKind;                   // missing = duel
+  queue: string[];                    // member ids in fighting order; the first few fight next (matchSize)
+  fighters: string[] | null;          // the match in progress, by slot (= side; in 2v2, slot i is on team i % 2)
+  teams?: boolean;                    // the match in progress is 2v2
   table: Record<string, { w: number; l: number; kills: number; deaths: number }>;
   last: MatchResult | null;           // the previous match: the lobby's scoreboard
   games: number;                      // matches played this session
 }
 
 export interface MatchResult {
-  ids: [string, string]; names: [string, string]; wins: [number, number];
-  winner: string | null;              // member id, null = abandoned / draw
+  ids: string[]; names: string[]; wins: number[];   // fighters by slot (2v2: team i % 2)
+  winner: string | null;              // member id (2v2: the winning team's first member), null = abandoned / draw
+  winners?: string[];                 // everyone who won (2v2: both members)
+  teams?: boolean;
   rounds: number;
   /** Per-fighter totals for the scoreboard and accolades. */
-  stats: [FighterTally, FighterTally];
+  stats: FighterTally[];
   accolades: { title: string; jp: string; who: string; why: string }[];
 }
-export interface FighterTally { kills: number; perfects: number; evades: number; catches: number; throws: number; dishonour: number; fastest: number }
+export interface FighterTally { kills: number; deaths?: number; perfects: number; evades: number; catches: number; throws: number; dishonour: number; fastest: number }
 
 export type PartyMsg =
   | { k: 'hello'; name: string; look: string; v: string }                     // guest -> host on connect
@@ -47,31 +54,41 @@ export type PartyMsg =
   | { k: 'pick'; look?: string; name?: string }                               // guest -> host: my character / name
   | { k: 'chat'; text: string; from?: string }                                // guest -> host (from filled in) -> all
   | { k: 'net'; m: NetMsg }                                                    // fighter <-> host (relayed to the other fighter)
-  | { k: 'start'; s: StartSettings; fighters: [string, string]; names: [string, string]; looks: [string, string]; feed: number[] }   // host -> all
-  | { k: 'feed'; start: number; ins: number[] }                               // host -> spectators: confirmed input pairs, flattened
+  | { k: 'start'; s: StartSettings; fighters: string[]; names: string[]; looks: string[]; feed: number[] }   // host -> all
+  | { k: 'feed'; start: number; ins: number[] }                               // host -> spectators: confirmed frames' inputs, flattened
   | { k: 'end' }                                                               // host -> all: back to the lobby
   | { k: 'call'; ids: string[]; secs: number | null }                         // host -> all: "get ready", these two are up next (secs: auto-start)
   | { k: 'ping'; t: number } | { k: 'pong'; t: number }
   | { k: 'bye'; why?: string };
 
+/** How many fight in the next match: a duel 2; 2v2 needs 4 (with 3 in the room it becomes a free-for-all); free-for-all up to 4. */
+export function matchSize(l: LobbyState): number {
+  const n = l.queue.length, kind = l.kind ?? 'duel';
+  if (n < 2) return 0;
+  return kind === 'duel' ? 2 : kind === 'teams' ? (n >= 4 ? 4 : Math.min(n, 3)) : Math.min(n, 4);
+}
+/** Is the next match 2v2? */
+export const nextIsTeams = (l: LobbyState): boolean => (l.kind ?? 'duel') === 'teams' && matchSize(l) === 4;
+
 /**
- * Joins the two fighters' input streams. Each 'in' message carries one fighter's packed inputs from
- * `start`; a frame is confirmed once both are known. Keeps everything since the match began, for late joiners.
+ * Joins the fighters' input streams. Each 'in' message carries one fighter's packed inputs from
+ * `start`; a frame is confirmed once every fighter's is known. Keeps everything since the match began, for late joiners.
  */
 export class FeedBuilder {
-  readonly all: number[] = [];                  // flattened [slot0, slot1] per confirmed frame
-  private got: [Map<number, number>, Map<number, number>] = [new Map(), new Map()];
-  add(slot: 0 | 1, m: NetMsg): void {
+  readonly all: number[] = [];                  // flattened [slot0, slot1, ...] per confirmed frame
+  private got: Map<number, number>[];
+  constructor(readonly slots = 2) { this.got = Array.from({ length: slots }, () => new Map<number, number>()); }
+  add(slot: number, m: NetMsg): void {
     if (m.t !== 'in') return;
     const map = this.got[slot];
-    m.inputs.forEach((v, k) => { const f = m.start + k; if (f >= this.all.length / 2 && !map.has(f)) map.set(f, v); });
+    if (!map) return;
+    m.inputs.forEach((v, k) => { const f = m.start + k; if (f >= this.all.length / this.slots && !map.has(f)) map.set(f, v); });
   }
-  /** Newly confirmed pairs since the last call (start frame + flattened inputs), or null. */
+  /** Newly confirmed frames since the last call (start frame + flattened inputs), or null. */
   take(): { start: number; ins: number[] } | null {
-    const start = this.all.length / 2, ins: number[] = [];
-    for (let f = start; this.got[0].has(f) && this.got[1].has(f); f++) {
-      ins.push(this.got[0].get(f)!, this.got[1].get(f)!);
-      this.got[0].delete(f); this.got[1].delete(f);
+    const start = this.all.length / this.slots, ins: number[] = [];
+    for (let f = start; this.got.every((g) => g.has(f)); f++) {
+      for (const g of this.got) { ins.push(g.get(f)!); g.delete(f); }
     }
     if (!ins.length) return null;
     this.all.push(...ins);
@@ -208,16 +225,18 @@ export class Party {
     if (w.k === 'bye') { this.lost(c.id); c.conn.close(); }
   }
 
-  /** A fighter's rollback message: tap it for the feed, then pass it to the other fighter. */
+  /** A fighter's rollback message: tap it for the feed, then pass it to the other fighters. */
   relayNet(from: string, m: NetMsg): void {
     const f = this.lobby.fighters;
     if (!f) return;
     const slot = f.indexOf(from);
-    if (slot < 0) return;
-    this.feed?.add(slot as 0 | 1, m);
-    const to = f[1 - slot]!;
-    if (to === this.me) this.onMessage({ k: 'net', m }, from);
-    else this.sendTo(to, { k: 'net', m });
+    if (slot < 0 || m.s !== slot) return;
+    this.feed?.add(slot, m);
+    for (const to of f) {
+      if (to === from) continue;
+      if (to === this.me) this.onMessage({ k: 'net', m }, from);
+      else this.sendTo(to, { k: 'net', m });
+    }
     this.pumpFeed();
   }
 
@@ -257,7 +276,7 @@ export class Party {
 
   // ---- both ----
 
-  /** My rollback message to the other fighter. */
+  /** My rollback message to the other fighters. */
   sendNet(m: NetMsg): void {
     if (this.isHost) this.relayNet(this.me, m);
     else this.toHost({ k: 'net', m });
@@ -306,15 +325,16 @@ export function cleanName(s: string, fallback: string): string {
 }
 
 /**
- * Who fights next, from the queue (host). Winner stays on: the winner keeps the front, the loser
- * goes to the back. Rotate: both go to the back. A queue of two is always the same pair.
+ * Who fights next, from the queue (host). Winner stays on: the winners keep the front (a 2v2 team
+ * stays together), the losers go to the back. Rotate: everyone who fought goes to the back.
+ * A queue of two is always the same pair.
  */
-export function advanceQueue(l: LobbyState, winner: string | null): void {
+export function advanceQueue(l: LobbyState, winners: readonly string[]): void {
   const f = l.fighters;
   if (!f) return;
   const rest = l.queue.filter((q) => !f.includes(q));
   const present = (id: string) => l.queue.includes(id);
-  const w = winner && present(winner) ? winner : null, lo = f.find((x) => x !== winner && present(x)) ?? null;
-  if (l.format === 'winner' && w) l.queue = [w, ...rest, ...(lo ? [lo] : [])];
+  const w = f.filter((x) => winners.includes(x) && present(x)), lo = f.filter((x) => !winners.includes(x) && present(x));
+  if (l.format === 'winner' && w.length) l.queue = [...w, ...rest, ...lo];
   else l.queue = [...rest, ...f.filter(present)];
 }

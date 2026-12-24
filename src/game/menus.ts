@@ -7,7 +7,7 @@ import type { Ruleset } from '../sim/rules';
 import { basicsHtml, tips } from './basics';
 import { PRESET_INFO, PRESET_NAMES, RULE_PRESETS, presetOf, savePreset, type PresetName } from './presets';
 import type { Structure } from './match';
-import type { LobbyState, Member } from '../net/party';
+import { matchSize, nextIsTeams, type LobbyState, type Member } from '../net/party';
 import type { Item, Screen, Screens } from './screens';
 
 /**
@@ -327,8 +327,12 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         if (p.call && p.call.ids.includes(p.me) && !L.fighters) { const g = h('div', 'get-ready'); g.innerHTML = `GET READY: you're up${cd() ? ` in ${cd()}` : ''}!`; b.appendChild(g); }
         const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
         const nx = h('div', 'status next-up');
-        nx.innerHTML = L.fighters ? `NOW FIGHTING: ${esc(nameOf(L.fighters[0]))} vs ${esc(nameOf(L.fighters[1]))}`
-          : L.queue.length >= 2 ? `NEXT: ${esc(nameOf(L.queue[0]!))} vs ${esc(nameOf(L.queue[1]!))}${cd() ? ` · starts in ${cd()}` : ''}`
+        // "A vs B", "A & B vs C & D" (2v2: by slot, team = slot % 2) or "A vs B vs C" (free-for-all).
+        const versus = (ids: readonly string[], teams: boolean) => (teams
+          ? [0, 1].map((t) => ids.filter((_, i) => i % 2 === t).map((id) => esc(nameOf(id))).join(' &amp; ')) : ids.map((id) => esc(nameOf(id)))).join(' vs ');
+        const n = matchSize(L), q = L.queue.slice(0, n), teamsNext = nextIsTeams(L);
+        nx.innerHTML = L.fighters ? `NOW FIGHTING: ${versus(L.fighters, !!L.teams)}`
+          : n >= 2 ? `NEXT: ${versus(teamsNext ? [q[0]!, q[2]!, q[1]!, q[3]!] : q, teamsNext)}${cd() ? ` · starts in ${cd()}` : ''}`
           : 'Waiting for a challenger: send the code.';
         b.appendChild(nx);
         // The party: queue order, character, record this session.
@@ -337,7 +341,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
           const m = p.members.find((x) => x.id === id);
           if (!m) return;
           const t = L.table[id] ?? { w: 0, l: 0, kills: 0, deaths: 0 };
-          const role = L.fighters?.includes(id) ? 'fighting' : !L.fighters && k < 2 ? 'next' : `#${k + 1}`;
+          const role = L.fighters?.includes(id) ? 'fighting' : !L.fighters && k < n ? 'next' : `#${k + 1}`;
           const look = ctx.online.looks().find((l) => l.id === m.look)?.name ?? m.look;
           const row = h('div', `slot${id === p.me ? ' you' : ''}${role === 'fighting' || role === 'next' ? ' up' : ''}`);
           row.append(h('b', '', `${m.name}${id === p.me ? ' (you)' : ''}${id === 'H' ? ' ★' : ''}`), h('span', 'look', look), h('span', 'rec', `${t.w}W ${t.l}L`), h('span', 'role', role));
@@ -347,7 +351,12 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         // Last match: the scoreboard and its accolades.
         if (L.last) {
           const r = L.last, card = h('div', 'last-match');
-          card.append(h('div', 'lm-title', `LAST MATCH · ${r.names[0]} ${r.wins[0]} – ${r.wins[1]} ${r.names[1]}${r.winner ? ` · ${nameOf(r.winner)} wins` : ''}`));
+          // 2v2: "A & B 3 – 1 C & D"; free-for-all: "A 2 · B 1 · C 0".
+          const team = (t: number) => r.names.filter((_, i) => i % 2 === t).join(' & ');
+          const score = r.teams ? `${team(0)} ${r.wins[0]} – ${r.wins[1]} ${team(1)}`
+            : r.names.length === 2 ? `${r.names[0]} ${r.wins[0]} – ${r.wins[1]} ${r.names[1]}` : r.names.map((nm, i) => `${nm} ${r.wins[i]}`).join(' · ');
+          const won = r.winners?.length ? r.winners.map(nameOf).join(' & ') : r.winner ? nameOf(r.winner) : '';
+          card.append(h('div', 'lm-title', `LAST MATCH · ${score}${won ? ` · ${won} win${r.winners && r.winners.length > 1 ? '' : 's'}` : ''}`));
           for (const a of r.accolades) { const row = h('div', 'accolade'); row.append(h('em', '', a.jp), h('b', '', a.title), document.createTextNode(` ${a.who}: ${a.why}`)); card.appendChild(row); }
           b.appendChild(card);
         }
@@ -370,13 +379,22 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         its.push({ label: 'Your fighter', value: () => ctx.online.looks().find((l) => l.id === ctx.online.look())?.name ?? '?', change: (d) => ctx.online.cycleLook(d) });
         if (p.host) {
           const L = p.lobby;
-          if (!L.fighters && L.queue.length >= 2) its.push({ label: 'START NEXT MATCH', sub: 'The first two in the line fight; everyone else watches.', act: () => ctx.online.start() });
+          const kind = L.kind ?? 'duel';
+          if (!L.fighters && L.queue.length >= 2) its.push({ label: 'START NEXT MATCH', act: () => ctx.online.start(),
+            sub: nextIsTeams(L) ? 'The first four in the line fight 2v2 (first two against the next two); everyone else watches.'
+              : matchSize(L) > 2 ? `The first ${matchSize(L)} in the line fight, everyone for themselves; everyone else watches.`
+              : 'The first two in the line fight; everyone else watches.' });
           its.push(
+            { label: 'Fighters', value: () => { const k = ctx.online.party()?.lobby.kind ?? 'duel'; return k === 'teams' ? '2 vs 2' : k === 'ffa' ? 'Free-for-all' : '1 vs 1'; },
+              sub: kind === 'teams' ? 'Two teams of two, at the same time. Wipe out the other team to take the round. Needs 4 players (3: free-for-all). Duels only.'
+                : kind === 'ffa' ? 'Up to four at once, everyone for themselves: last one standing takes the round. Duels only.'
+                : 'One on one.',
+              change: (d) => ctx.online.edit((l) => { const ks = ['duel', 'teams', 'ffa'] as const; l.kind = ks[(ks.indexOf(l.kind ?? 'duel') + (d < 0 ? 2 : 1)) % 3]; }) },
             { label: 'Format', value: () => (ctx.online.party()?.lobby.format === 'rotate' ? 'Rotate' : 'Winner stays on'),
               sub: 'Winner stays on: the loser goes to the back of the line. Rotate: both go to the back, so everyone gets a turn.',
               change: () => ctx.online.edit((l) => { l.format = l.format === 'winner' ? 'rotate' : 'winner'; }) },
             { label: 'First to', value: () => String(ctx.online.party()?.lobby.firstTo ?? 3), change: (d) => ctx.online.edit((l) => { l.firstTo = Math.max(1, Math.min(9, l.firstTo + (d < 0 ? -1 : 1))); }) },
-            { label: 'Match', value: () => (S.structure === 'tug' ? 'Tug of war' : S.structure === 'iai' ? 'The draw' : 'Duel'),
+            { label: 'Match', value: () => (S.structure === 'tug' ? 'Tug of war' : S.structure === 'iai' ? 'The draw' : 'Duel') + (kind !== 'duel' && S.structure !== 'duel' ? ' (1v1 only: 2v2 and free-for-all are duels)' : ''),
               change: () => { S.structure = S.structure === 'duel' ? 'tug' : S.structure === 'tug' ? 'iai' : 'duel'; S.queue = 0; S.teamSize = 1; S.fighters = 2; } },
             stageItem(),
             { label: 'Auto-start', value: () => (ctx.online.party()?.auto ? 'On' : 'Off'), sub: 'After a match, the next one starts by itself after a short countdown.', change: () => ctx.online.toggleAuto() },
