@@ -90,9 +90,10 @@ html #menu .screen-title.tucked .logo-jp, html #menu .screen-title.tucked .logo,
 #menu .slot.empty { color: #6a645a; border-style: dashed; }
 /* Party lobby: one row per player in fighting order, the last match's scoreboard, "get ready". */
 #menu .players.party { grid-template-columns: 1fr; gap: 3px; margin: 6px 0; }
-#menu .players.party .slot { display: grid; grid-template-columns: 1fr 13em 4.5em 6em; align-items: center; white-space: nowrap; padding: 4px 10px; text-align: left; font-size: 14px; }
+#menu .players.party .slot { display: grid; grid-template-columns: 1fr 13em 4.5em 6.5em; align-items: center; white-space: nowrap; padding: 4px 10px; text-align: left; font-size: 14px; }
 #menu .players.party .slot.up { border-color: #b3241e; }
 #menu .players.party .slot .look, #menu .players.party .slot .rec { color: #b8ae9c; }
+#menu .players.party .slot .look { overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }   /* long names stop short of the record */
 #menu .players.party .slot .role { text-align: right; color: #f0c64e; text-transform: uppercase; font-size: 12px; }
 #menu .next-up { text-align: center; color: #fff3c4; }
 #menu .get-ready { text-align: center; font-size: 26px; font-weight: 900; color: #e0302a; letter-spacing: 0.08em; animation: getready 0.6s steps(2) infinite; }

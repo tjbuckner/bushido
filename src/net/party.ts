@@ -2,6 +2,7 @@ import { Peer } from 'peerjs';
 import type { DataConnection } from 'peerjs';
 import type { NetMsg } from './rollback';
 import { BUILD_ID, iceConfig, peerId, type StartSettings } from './link';
+import { bracketChampion, nextBracketPair, type Bracket } from './bracket';
 
 /**
  * The party: a Halo-style room of up to 8 friends that stays together across matches and modes.
@@ -19,8 +20,9 @@ export const MAX_PARTY = 8;
 
 export interface Member { id: string; name: string; look: string }
 
-/** Who fights at once: a 1v1 duel, 2v2 (the first two in the line against the next two), or up to 4 for themselves. */
-export type MatchKind = 'duel' | 'teams' | 'ffa';
+/** Who fights at once: a 1v1 duel, 2v2 (the first two in the line against the next two), up to 4 for themselves,
+ *  or a knockout tournament of 1v1 matches (bracket.ts). */
+export type MatchKind = 'duel' | 'teams' | 'ffa' | 'bracket';
 
 /** What the host decides and everyone shows in the lobby (rides along with every roster). */
 export interface LobbyState {
@@ -30,6 +32,7 @@ export interface LobbyState {
   queue: string[];                    // member ids in fighting order; the first few fight next (matchSize)
   fighters: string[] | null;          // the match in progress, by slot (= side; in 2v2, slot i is on team i % 2)
   teams?: boolean;                    // the match in progress is 2v2
+  bracket?: Bracket | null;           // the tournament (kind 'bracket'): kept after it ends, to show the champion
   table: Record<string, { w: number; l: number; kills: number; deaths: number }>;
   last: MatchResult | null;           // the previous match: the lobby's scoreboard
   games: number;                      // matches played this session
@@ -61,11 +64,23 @@ export type PartyMsg =
   | { k: 'ping'; t: number } | { k: 'pong'; t: number }
   | { k: 'bye'; why?: string };
 
-/** How many fight in the next match: a duel 2; 2v2 needs 4 (with 3 in the room it becomes a free-for-all); free-for-all up to 4. */
+/** How many fight in the next match: a duel 2; 2v2 needs 4 (with 3 in the room it becomes a free-for-all); free-for-all up to 4;
+ *  a tournament 2 (a finished one makes way for a new draw). */
 export function matchSize(l: LobbyState): number {
   const n = l.queue.length, kind = l.kind ?? 'duel';
   if (n < 2) return 0;
+  if (kind === 'bracket') return tournamentLive(l) ? (nextBracketPair(l.bracket!) ? 2 : 0) : 2;
   return kind === 'duel' ? 2 : kind === 'teams' ? (n >= 4 ? 4 : Math.min(n, 3)) : Math.min(n, 4);
+}
+/** A tournament is under way (drawn, no champion yet). */
+export const tournamentLive = (l: LobbyState): boolean => (l.kind ?? 'duel') === 'bracket' && !!l.bracket && bracketChampion(l.bracket) === undefined;
+/** Who fights next, by slot (2v2: team = slot % 2). Empty when a new tournament still has to be drawn (hostStart draws it). */
+export function nextFighters(l: LobbyState): string[] {
+  const n = matchSize(l);
+  if (n < 2) return [];
+  if ((l.kind ?? 'duel') === 'bracket') return tournamentLive(l) ? [...nextBracketPair(l.bracket!)!.ids] : [];
+  const q = l.queue.slice(0, n);
+  return nextIsTeams(l) ? [q[0]!, q[2]!, q[1]!, q[3]!] : q;
 }
 /** Is the next match 2v2? */
 export const nextIsTeams = (l: LobbyState): boolean => (l.kind ?? 'duel') === 'teams' && matchSize(l) === 4;

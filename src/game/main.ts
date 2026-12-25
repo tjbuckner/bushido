@@ -52,7 +52,8 @@ import { poseOf, solvePose, type Pose } from '../sim/skeleton';
 import { cloneWorld, hashWorld } from '../sim/snapshot';
 import { stepWorld, type World } from '../sim/world';
 import { newRoomCode, normalizeCode } from '../net/link';
-import { Party, FeedBuilder, advanceQueue, cleanName, matchSize, nextIsTeams, type MatchKind, type MatchResult, type FighterTally } from '../net/party';
+import { Party, FeedBuilder, advanceQueue, cleanName, matchSize, nextFighters, nextIsTeams, tournamentLive, type MatchKind, type MatchResult, type FighterTally } from '../net/party';
+import { newBracket, settleBracket, recordBracket, bracketChampion, nextBracketPair, roundName } from '../net/bracket';
 import { Spectator } from '../net/spectate';
 import type { StartSettings } from '../net/link';
 import { RollbackSession } from '../net/rollback';
@@ -409,7 +410,8 @@ function renderMenu(): void { screens.refresh(); }
 /** Open the right menu for the moment (pause in a match, else the main menu), or close menus. */
 function showMenu(on: boolean): void {
   if (!on) { screens.close(); quietUntil = renderFrame + 12; return; }
-  if (match && mode === 'online' && party) screens.reset('title', 'main', 'online', 'lobby');   // a party match keeps running behind its lobby
+  // In a party the lobby is home: a match keeps running behind it, and between matches the attract demo does.
+  if (party && (mode === 'online' || mode === 'demo')) screens.reset('title', 'main', 'online', 'lobby');
   else if (match && mode !== 'demo') screens.reset('pause');
   else screens.reset('title', 'main');
 }
@@ -1051,6 +1053,8 @@ function wireParty(p: Party): void {
     // Host: a fighter left mid-match = the match ends; anyone joining mid-match starts watching it.
     const f = p.lobby.fighters;
     if (p.isHost && f && !f.every((id) => p.member(id))) hostEndMatch(true);
+    // Tournament: whoever left loses their next match by walkover.
+    else if (p.isHost && p.lobby.bracket && settleBracket(p.lobby.bracket, (id) => !!p.member(id))) { announceBracket(p); p.sendRoster(); }
     if (p.isHost && dev.autoStart && !p.lobby.fighters && p.lobby.queue.length >= dev.autoStart) hostStart();   // ?host=CODE: start as soon as enough are in (&players=N)
     renderMenu();
   };
@@ -1104,9 +1108,17 @@ function hostStart(): void {
   const n = p ? matchSize(p.lobby) : 0;
   if (!p?.isHost || p.lobby.fighters || n < 2) return;
   clearTimeout(autoStartTimer);
-  const teams = nextIsTeams(p.lobby), q = p.lobby.queue.slice(0, n);
+  // Tournament: draw a new one when none is under way (everyone in the room, by lot).
+  if (p.lobby.kind === 'bracket' && !tournamentLive(p.lobby)) {
+    const b = newBracket(p.lobby.queue);
+    settleBracket(b, (id) => !!p.member(id));
+    p.lobby.bracket = b;
+    p.broadcast({ k: 'chat', from: '', text: `A tournament for ${p.lobby.queue.length}: the draw is made.` });
+  }
+  const teams = nextIsTeams(p.lobby);
   // Slots are sides. In 2v2 the first two in the line are a team, and a side's team is slot % 2.
-  const ids = teams ? [q[0]!, q[2]!, q[1]!, q[3]!] : q;
+  const ids = nextFighters(p.lobby);
+  if (ids.length < 2) return;
   const mem = ids.map((id) => p.member(id)!);
   const looks = mem.map((m) => (PLAYABLE.some((l) => l.id === m.look) ? m.look : MUSASHI.id));
   // Costumes: in 2v2 each team wears its own colours (team A the first costume, team B the alternate),
@@ -1203,16 +1215,32 @@ function hostEndMatch(abandoned = false): void {
     });
   }
   advanceQueue(l, winners);
+  // Tournament: the winner goes through (a draw or an abandoned match with nobody left standing is played again).
+  const wasLive = tournamentLive(l);
+  if (wasLive && l.bracket && winners.length === 1) recordBracket(l.bracket, f, winners[0]!);
+  if (l.bracket) settleBracket(l.bracket, (id) => !!p.member(id));
   l.fighters = null;
   p.feed = null;
   p.sendRoster();
   p.broadcast({ k: 'end' });
-  const next = matchSize(l);
-  if (next >= 2) {
+  if (wasLive) announceBracket(p);
+  // The next match is called, except after a tournament's final (the host starts the next one).
+  const ids = wasLive && !tournamentLive(l) ? [] : nextFighters(l);
+  if (ids.length >= 2) {
     const secs = dev.autoStart ? 3 : partyAutoStart ? PARTY_AUTOSTART_S : null;
-    p.broadcast({ k: 'call', ids: l.queue.slice(0, next), secs });
+    p.broadcast({ k: 'call', ids, secs });
     if (secs !== null) autoStartTimer = window.setTimeout(() => hostStart(), secs * 1000);
   }
+}
+
+/** Host: tell the room what the tournament's state means: the champion, or which round is next. */
+function announceBracket(p: Party): void {
+  const b = p.lobby.bracket;
+  if (!b || p.lobby.kind !== 'bracket') return;
+  const champ = bracketChampion(b), name = (id: string) => p.member(id)?.name ?? id;
+  if (champ !== undefined) { p.broadcast({ k: 'chat', from: '', text: champ ? `${name(champ)} wins the tournament! 優勝` : 'The tournament is over: nobody is left.' }); return; }
+  const nx = nextBracketPair(b);
+  if (nx) p.broadcast({ k: 'chat', from: '', text: `${roundName(b, nx.round)}: ${name(nx.ids[0])} vs ${name(nx.ids[1])}` });
 }
 
 /** The scoreboard entry for a finished party match (host). Per-fighter numbers come from the round log:
@@ -3053,7 +3081,7 @@ applyMono();
   if (hostCode) {
     dev.autoStart = Math.max(2, Math.min(8, Number(q.get('players') ?? 2)));
     const kind = q.get('kind');
-    if (kind === 'teams' || kind === 'ffa') dev.kind = kind;
+    if (kind === 'teams' || kind === 'ffa' || kind === 'bracket') dev.kind = kind;
     void hostRoom(normalizeCode(hostCode));
   }
   // Dev: fast-forward a match (no rendering) to just after the first kill, e.g. to inspect the

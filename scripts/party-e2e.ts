@@ -13,6 +13,7 @@ const SECONDS = Number(process.argv[2] ?? 30);
 const BASE = process.argv[3] ?? 'http://localhost:5173/';
 const FIGHTERS = Math.max(2, Math.min(4, Number(process.argv[4] ?? 2)));
 const KIND = process.argv[5] ?? '';
+const SLOTS = KIND === 'bracket' ? 2 : FIGHTERS;                    // a tournament is 1v1 matches
 const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const code = Array.from({ length: 4 }, () => 'BCDFGHJKLMNPQRSTVWXZ'[Math.floor(Math.random() * 20)]).join('');
 const launch = () => puppeteer.launch({
@@ -34,7 +35,7 @@ try {
   }
   const host = pages[0]!, watcher = pages[FIGHTERS]!;
   await host.evaluateOnNewDocument(() => { if (!location.search.includes('room=')) localStorage.setItem('chanbara.name', 'Hosty'); });
-  await host.goto(`${BASE}?host=${code}&netbot=7&first=1&players=${FIGHTERS}${KIND ? `&kind=${KIND}` : ''}`, GO);
+  await host.goto(`${BASE}?host=${code}&netbot=7&first=1&players=${FIGHTERS}${KIND ? `&kind=${KIND}` : ''}${process.env.HOSTQ ?? ''}`, GO);   // HOSTQ="&iai=1": extra host params
   await sleep(4);
   for (let i = 1; i < FIGHTERS; i++) { await pages[i]!.goto(`${BASE}?room=${code}&netbot=7`, GO); await sleep(2); }
   await sleep(10);                                                  // the match is under way before the watcher arrives
@@ -66,11 +67,17 @@ try {
     [`${FIGHTERS + 1} members in the party`, he.party?.members?.length === FIGHTERS + 1],
     ['the recordings were compared during a match everyone was in', !!during],
     ['no desync', fighters.every((r) => !r.party?.net?.desync)],
-    [`every recording has ${FIGHTERS} input slots`, rs.every((r) => r.slots === FIGHTERS)],
+    [`every recording has ${SLOTS} input slots`, rs.every((r) => r.slots === SLOTS)],
     ...(KIND === 'teams' ? [['the match is 2v2', fighters.every((r) => r.teams || r.party?.lobby?.last?.teams)] as [string, boolean]] : []),
     ['every fighter\'s recording agrees with the host\'s', fighters.every((r) => prefix(h.rec, r.rec))],
     [`the late watcher caught up and agrees (${w.rec.length / w.slots} frames)`, prefix(h.rec, w.rec)],
     ...(SECONDS >= 90 ? [['a match ended, the party stayed, and the next fighters were called or started', (he.party?.lobby?.games ?? 0) >= 1 && he.party?.members?.length === FIGHTERS + 1 && !!he.party?.lobby?.last] as [string, boolean]] : []),
+    // Between matches everyone is back in the lobby (not dumped on the main menu).
+    ...(!he.party?.lobby?.fighters ? [[`between matches everyone sees the lobby (${end.map((r) => JSON.stringify(r.lobby.slice(0, 40))).join(', ')})`, end.every((r) => r.lobby !== '')] as [string, boolean]] : []),
+    // Tournament: everyone who was there at the draw is in it (the late watcher isn't), and with time it's won.
+    ...(KIND === 'bracket' ? [['the tournament drew every fighter and not the late watcher', (() => { const d = (he.party?.lobby?.bracket?.rounds?.[0] ?? []) as (string | null)[]; return d.filter(Boolean).length === FIGHTERS && !d.includes(w.party?.me); })()] as [string, boolean]] : []),
+    ...(KIND === 'bracket' && SECONDS >= 90 ? [[`the tournament has a champion after ${FIGHTERS - 1} matches (champion ${JSON.stringify(he.party?.lobby?.bracket?.rounds?.at(-1)?.[0])}, games ${he.party?.lobby?.games})`,
+      typeof he.party?.lobby?.bracket?.rounds?.at(-1)?.[0] === 'string' && he.party.lobby.bracket.rounds.at(-1)[0] !== '' && (he.party?.lobby?.games ?? 0) >= FIGHTERS - 1] as [string, boolean]] : []),
   ];
   for (const [name, ok] of checks) console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`);
   process.exitCode = checks.every(([, ok]) => ok) ? 0 : 1;

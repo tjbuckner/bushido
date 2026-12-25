@@ -67,8 +67,8 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   `Match.step` (e.g. rematch is decided there from synced inputs). `Match.snapshot()/restore()` must
   capture every field that changes, including the round log.
 - `src/net/party.ts`: the party, a Halo-style room of up to 8 that stays connected between matches (star around the host).
-  The host's queue picks the fighters (lobby Fighters: 1v1, 2v2 = the first two in line vs the next two, or a free-for-all of up to 4;
-  winner stays on / rotate); they run rollback with messages relayed by the host,
+  The host's queue picks the fighters (lobby Fighters: 1v1, 2v2 = the first two in line vs the next two, a free-for-all of up to 4;
+  winner stays on / rotate; or Tournament = a knockout drawn by lot, `src/net/bracket.ts`, tested by `tests/bracket.ts`); they run rollback with messages relayed by the host,
   which joins the input streams (`FeedBuilder`) and streams confirmed frames to everyone else; `src/net/spectate.ts`
   plays that feed a few frames behind (late joiners fast-forward from frame 0). The host ends the match (`Match.rematchOnInput`
   off), scores it (lobby scoreboard + accolades in main.ts `partyResult`) and calls the next pair ("GET READY").
@@ -76,10 +76,10 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   Worker returning short-lived TURN credentials; set as a repo Actions variable). Plan + Worker code: `docs/online-relay.md`. console `__netRoute()` = direct/relay.
 - Tests: `npm run rollback` (simulated bad networks must match an offline replay);
   `npx tsx scripts/online-e2e.ts` with `vite preview --port 4175` running (two real browsers, bots over PeerJS);
-  `npx tsx scripts/party-e2e.ts [secs] [url] [fighters] [kind]` (N fighters + a late watcher; `4 teams` = 2v2, `3 ffa`; `GPU=1` for 4+ fighters,
+  `npx tsx scripts/party-e2e.ts [secs] [url] [fighters] [kind]` (N fighters + a late watcher; `4 teams` = 2v2, `3 ffa`, `3 bracket` (120 s: a whole tournament); `GPU=1` for 4+ fighters,
   software rendering starves the PC and joins time out; 90+ s also checks the lobby rotation);
   `npx tsx scripts/lobby-chat.ts` (menus, chat, start).
-- Dev URLs: `?host=ABCD` (fixed room, auto-start as soon as two are in; `&players=4&kind=teams|ffa` waits for 4 and fights 2v2 / free-for-all), `?room=ABCD` (join), `&netbot=7` (a bot plays for you),
+- Dev URLs: `?host=ABCD` (fixed room, auto-start as soon as two are in; `&players=4&kind=teams|ffa|bracket` waits for 4 and fights 2v2 / free-for-all / a tournament), `?room=ABCD` (join), `&netbot=7` (a bot plays for you),
   `&first=N` on the host (lobby first-to).
 - Effects only fire for freshly simulated frames (`onStep(f, resim)`), never during re-simulation.
 
