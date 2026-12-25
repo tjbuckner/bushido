@@ -145,6 +145,45 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
     { label: 'BACK', act: () => screens.pop() },
   ];
   const partyValue = () => (S.queue ? 'Winner stays on' : S.teamSize > 1 ? `Relay ${S.teamSize}` : S.fighters > 2 ? `Brawl ${S.fighters}` : 'Off');
+  // Rules: the preset and the few switches people actually change; every experimental switch lives under Advanced.
+  const CORE_RULES = ['Preset', 'Throws', 'Hold to block', 'HP bars', 'Stage hazards'];
+  const ruleItems = (advanced: boolean): Item[] => {
+    const r = S.rules;
+    const apply = (n: PresetName): void => { Object.assign(r, RULE_PRESETS[n]); for (const k of Object.keys(r) as (keyof Ruleset)[]) if (!(k in RULE_PRESETS[n])) delete r[k]; savePreset(n); };
+    const all: Item[] = [
+      { label: 'Preset', value: () => presetOf(r), sub: ((p) => (p === 'Custom' ? 'Your own mix. Pick a preset to reset.' : PRESET_INFO[p]))(presetOf(r)),
+        change: (d) => { const p = presetOf(r), i = p === 'Custom' ? (d > 0 ? -1 : 0) : PRESET_NAMES.indexOf(p); apply(PRESET_NAMES[(i + d + PRESET_NAMES.length) % PRESET_NAMES.length]!); } },
+      { label: 'Arm cuts', value: () => (r.armPassThrough ? 'Clean cuts pass through' : 'Arms stop the blade'), change: () => { r.armPassThrough = !r.armPassThrough; } },
+      { label: 'Guard blocks', value: () => (r.guardBlocks ? 'On' : 'Off'), sub: 'A held sword stops a cut.', change: () => { r.guardBlocks = !r.guardBlocks; } },
+      { label: 'Parry window', value: () => `${r.parryWindow} frames`, sub: 'How early a counter-swing can meet a cut.', change: (d) => { r.parryWindow = Math.max(0, Math.min(14, r.parryWindow + d * 2)); } },
+      { label: 'Dodge recovery', value: () => `${r.dodgeRecovery} frames`, change: (d) => { r.dodgeRecovery = Math.max(0, Math.min(24, r.dodgeRecovery + d * 2)); } },
+      { label: 'Catch / shove', value: () => (r.catches ? 'On' : 'Off'), change: () => { r.catches = !r.catches; } },
+      { label: 'Hold to block', value: () => ((r.holdBlock ?? false) ? 'On' : 'Off'), sub: 'Hold the catch button to brace: blocks every cut at your stance\u2019s height, but no attacks and a slow walk. A tap timed to the cut is still a catch.', change: () => { r.holdBlock = !r.holdBlock; } },
+      { label: 'Stance flick', value: () => (r.stanceFlick ? 'On' : 'Off'), sub: 'Blades crossed: change stance to knock their sword away.', change: () => { r.stanceFlick = !r.stanceFlick; } },
+      { label: 'Throws', value: () => (r.throws ? 'On' : 'Off'), sub: 'R1 (O on the keyboard) throws your wakizashi, then your katana.', change: () => { r.throws = !r.throws; } },
+      { label: 'Blade meets blade', value: () => ((r.throwClash ?? true) ? 'On' : 'Off'), sub: 'Two blades thrown at each other at the same height clash in the air and fall. Off: they pass and both throwers die.', change: () => { r.throwClash = !(r.throwClash ?? true); } },
+      { label: 'Dive kick', value: () => (r.diveKick ? 'On' : 'Off'), sub: 'In a jump, Down + a cut: a diagonal kick that knocks down. A catch or a live cut beats it.', change: () => { r.diveKick = !r.diveKick; } },
+      { label: 'Roll past', value: () => ((r.rollPast ?? false) ? 'On' : 'Off'), sub: 'Sidestep + Forward: roll along the back line, past the enemy in your way.', change: () => { r.rollPast = !r.rollPast; } },
+      { label: 'Sticky facing', value: () => ((r.stickyFacing ?? false) ? 'On' : 'Off'), sub: 'With enemies on both sides, keep facing your target. Sidestep + Back turns round to the one behind you.', change: () => { r.stickyFacing = !r.stickyFacing; } },
+      { label: 'Bare-hand catch', value: () => ((r.barehandCatch ?? false) ? 'On' : 'Off'), sub: 'No sword? Catch a cut at its height to take the blade from them (shiraha-dori).', change: () => { r.barehandCatch = !r.barehandCatch; } },
+      { label: 'Bushido code', value: () => ((r.bushidoCode ?? false) ? 'On' : 'Off'), sub: 'Killing an enemy who is down (or a sneak attack during the bow) is DISHONOURED: the round counts, but it\u2019s your title (and ends a Gauntlet).', change: () => { r.bushidoCode = !r.bushidoCode; } },
+      { label: 'Dirt kick', value: () => ((r.dirtKick ?? false) ? 'On' : 'Off'), sub: 'Down + Catch kicks dirt in their eyes: they can\u2019t see or catch for 2.5 s. A slow recovery, and a kill on a blinded enemy is dishonourable.', change: () => { r.dirtKick = !r.dirtKick; } },
+      { label: 'Sheathe (iai)', value: () => ((r.sheathe ?? false) ? 'On' : 'Off'), sub: 'Up at high stance sheathes your sword: no guard, but your next cut is a fast draw-cut. Any stance change draws it.', change: () => { r.sheathe = !r.sheathe; } },
+      { label: 'Dying blow', value: () => ((r.dyingBlow ?? false) ? 'On' : 'Off'), sub: 'Killed by a glancing cut, or a body cut mid-swing? You get one last cut before you fall. If it lands, both die (aiuchi).', change: () => { r.dyingBlow = !r.dyingBlow; } },
+      { label: 'Sneak attack', value: () => ((r.bowAttack ?? false) ? 'On' : 'Off'), sub: 'Press a cut during the bow to break it and attack while they still bow. With the bushido code, a kill that way is DISHONOURED.', change: () => { r.bowAttack = !r.bowAttack; } },
+      { label: 'Blade lock', value: () => ((r.bladeLock ?? false) ? 'On' : 'Off'), sub: 'Swings that meet at the same moment lock: mash attack to overpower them and leave them open.', change: () => { r.bladeLock = !r.bladeLock; } },
+      { label: 'Slide', value: () => (r.slide ? 'On' : 'Off'), sub: 'Sprinting, press Down: slide under high and mid cuts, end crouched. Low cuts still hit.', change: () => { r.slide = !r.slide; } },
+      { label: 'Slide cut', value: () => ((r.slideCut ?? false) ? 'On' : 'Off'), sub: 'Press a cut during a slide: a low sweep that keeps the slide\u2019s speed.', change: () => { r.slideCut = !r.slideCut; } },
+      { label: 'HP bars', value: () => (r.hpMode ? 'On' : 'Off'), sub: 'Off: one good cut kills (Bushido Blade). On: hits cost HP and you die at 0; limb wounds still cripple.', change: () => { r.hpMode = !r.hpMode; } },
+      { label: 'Stage hazards', value: () => (r.hazards ? 'On' : 'Off'), sub: 'Dojo walls stun, bamboo falls, wind on the hill, a broken snow bridge to knock them off.', change: () => { r.hazards = !r.hazards; } },
+      { label: 'Dead arms', value: () => (r.disabledLimbsPassThrough ? 'Cuts pass through' : 'Still block'), sub: 'Once an arm is out of action, does it still stop a cut?', change: () => { r.disabledLimbsPassThrough = !r.disabledLimbsPassThrough; } },
+      { label: 'Knockback', value: () => (r.knockback ? 'On' : 'Off'), sub: 'Clashes, blocks and wounds push fighters apart a little.', change: () => { r.knockback = !r.knockback; } },
+      { label: 'Perfect dodge', value: () => (r.perfectDodge ? 'On' : 'Off'), sub: 'Dodge through a cut at the last moment to freeze the attacker.', change: () => { r.perfectDodge = !r.perfectDodge; } },
+    ];
+    return advanced ? all.filter((it) => !CORE_RULES.includes(it.label))
+      : [...all.filter((it) => CORE_RULES.includes(it.label)),
+        { label: 'Advanced…', sub: 'Every experimental switch (dive kick, dirt kick, blade lock, slide...). The preset already sets them; most people never need this.', act: () => screens.push('rules-adv') }];
+  };
   const stageItem = (): Item => ({
     // Each stage twice: its normal look, then its silhouette version.
     label: 'Stage', value: () => (ctx.stages.find((s) => s.id === S.stage)?.name ?? S.stage) + (S.variant === 'sil' ? ' · Silhouette' : ''),
@@ -512,41 +551,12 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       },
     },
     {
-      id: 'rules', jp: '掟', title: 'RULES', subtitle: 'Design switches. Online, the host\u2019s rules are used.', overlay: true,
-      items: () => {
-        const r = S.rules;
-        const apply = (n: PresetName): void => { Object.assign(r, RULE_PRESETS[n]); for (const k of Object.keys(r) as (keyof Ruleset)[]) if (!(k in RULE_PRESETS[n])) delete r[k]; savePreset(n); };
-        return [
-          { label: 'Preset', value: () => presetOf(r), sub: ((p) => (p === 'Custom' ? 'Your own mix. Pick a preset to reset.' : PRESET_INFO[p]))(presetOf(r)),
-            change: (d) => { const p = presetOf(r), i = p === 'Custom' ? (d > 0 ? -1 : 0) : PRESET_NAMES.indexOf(p); apply(PRESET_NAMES[(i + d + PRESET_NAMES.length) % PRESET_NAMES.length]!); } },
-          { label: 'Arm cuts', value: () => (r.armPassThrough ? 'Clean cuts pass through' : 'Arms stop the blade'), change: () => { r.armPassThrough = !r.armPassThrough; } },
-          { label: 'Guard blocks', value: () => (r.guardBlocks ? 'On' : 'Off'), sub: 'A held sword stops a cut.', change: () => { r.guardBlocks = !r.guardBlocks; } },
-          { label: 'Parry window', value: () => `${r.parryWindow} frames`, sub: 'How early a counter-swing can meet a cut.', change: (d) => { r.parryWindow = Math.max(0, Math.min(14, r.parryWindow + d * 2)); } },
-          { label: 'Dodge recovery', value: () => `${r.dodgeRecovery} frames`, change: (d) => { r.dodgeRecovery = Math.max(0, Math.min(24, r.dodgeRecovery + d * 2)); } },
-          { label: 'Catch / shove', value: () => (r.catches ? 'On' : 'Off'), change: () => { r.catches = !r.catches; } },
-          { label: 'Hold to block', value: () => ((r.holdBlock ?? false) ? 'On' : 'Off'), sub: 'Hold the catch button to brace: blocks every cut at your stance\u2019s height, but no attacks and a slow walk. A tap timed to the cut is still a catch.', change: () => { r.holdBlock = !r.holdBlock; } },
-          { label: 'Stance flick', value: () => (r.stanceFlick ? 'On' : 'Off'), sub: 'Blades crossed: change stance to knock their sword away.', change: () => { r.stanceFlick = !r.stanceFlick; } },
-          { label: 'Throws', value: () => (r.throws ? 'On' : 'Off'), sub: 'R1 (O on the keyboard) throws your wakizashi, then your katana.', change: () => { r.throws = !r.throws; } },
-          { label: 'Blade meets blade', value: () => ((r.throwClash ?? true) ? 'On' : 'Off'), sub: 'Two blades thrown at each other at the same height clash in the air and fall. Off: they pass and both throwers die.', change: () => { r.throwClash = !(r.throwClash ?? true); } },
-          { label: 'Dive kick', value: () => (r.diveKick ? 'On' : 'Off'), sub: 'In a jump, Down + a cut: a diagonal kick that knocks down. A catch or a live cut beats it.', change: () => { r.diveKick = !r.diveKick; } },
-          { label: 'Roll past', value: () => ((r.rollPast ?? false) ? 'On' : 'Off'), sub: 'Sidestep + Forward: roll along the back line, past the enemy in your way.', change: () => { r.rollPast = !r.rollPast; } },
-          { label: 'Sticky facing', value: () => ((r.stickyFacing ?? false) ? 'On' : 'Off'), sub: 'With enemies on both sides, keep facing your target. Sidestep + Back turns round to the one behind you.', change: () => { r.stickyFacing = !r.stickyFacing; } },
-          { label: 'Bare-hand catch', value: () => ((r.barehandCatch ?? false) ? 'On' : 'Off'), sub: 'No sword? Catch a cut at its height to take the blade from them (shiraha-dori).', change: () => { r.barehandCatch = !r.barehandCatch; } },
-          { label: 'Bushido code', value: () => ((r.bushidoCode ?? false) ? 'On' : 'Off'), sub: 'Killing an enemy who is down (or a sneak attack during the bow) is DISHONOURED: the round counts, but it\u2019s your title (and ends a Gauntlet).', change: () => { r.bushidoCode = !r.bushidoCode; } },
-          { label: 'Dirt kick', value: () => ((r.dirtKick ?? false) ? 'On' : 'Off'), sub: 'Down + Catch kicks dirt in their eyes: they can\u2019t see or catch for 2.5 s. A slow recovery, and a kill on a blinded enemy is dishonourable.', change: () => { r.dirtKick = !r.dirtKick; } },
-          { label: 'Sheathe (iai)', value: () => ((r.sheathe ?? false) ? 'On' : 'Off'), sub: 'Up at high stance sheathes your sword: no guard, but your next cut is a fast draw-cut. Any stance change draws it.', change: () => { r.sheathe = !r.sheathe; } },
-          { label: 'Dying blow', value: () => ((r.dyingBlow ?? false) ? 'On' : 'Off'), sub: 'Killed by a glancing cut, or a body cut mid-swing? You get one last cut before you fall. If it lands, both die (aiuchi).', change: () => { r.dyingBlow = !r.dyingBlow; } },
-          { label: 'Sneak attack', value: () => ((r.bowAttack ?? false) ? 'On' : 'Off'), sub: 'Press a cut during the bow to break it and attack while they still bow. With the bushido code, a kill that way is DISHONOURED.', change: () => { r.bowAttack = !r.bowAttack; } },
-          { label: 'Blade lock', value: () => ((r.bladeLock ?? false) ? 'On' : 'Off'), sub: 'Swings that meet at the same moment lock: mash attack to overpower them and leave them open.', change: () => { r.bladeLock = !r.bladeLock; } },
-          { label: 'Slide', value: () => (r.slide ? 'On' : 'Off'), sub: 'Sprinting, press Down: slide under high and mid cuts, end crouched. Low cuts still hit.', change: () => { r.slide = !r.slide; } },
-          { label: 'Slide cut', value: () => ((r.slideCut ?? false) ? 'On' : 'Off'), sub: 'Press a cut during a slide: a low sweep that keeps the slide\u2019s speed.', change: () => { r.slideCut = !r.slideCut; } },
-          { label: 'HP bars', value: () => (r.hpMode ? 'On' : 'Off'), sub: 'Off: one good cut kills (Bushido Blade). On: hits cost HP and you die at 0; limb wounds still cripple.', change: () => { r.hpMode = !r.hpMode; } },
-          { label: 'Stage hazards', value: () => (r.hazards ? 'On' : 'Off'), sub: 'Dojo walls stun, bamboo falls, wind on the hill, a broken snow bridge to knock them off.', change: () => { r.hazards = !r.hazards; } },
-          { label: 'Dead arms', value: () => (r.disabledLimbsPassThrough ? 'Cuts pass through' : 'Still block'), sub: 'Once an arm is out of action, does it still stop a cut?', change: () => { r.disabledLimbsPassThrough = !r.disabledLimbsPassThrough; } },
-          { label: 'Knockback', value: () => (r.knockback ? 'On' : 'Off'), sub: 'Clashes, blocks and wounds push fighters apart a little.', change: () => { r.knockback = !r.knockback; } },
-          { label: 'Perfect dodge', value: () => (r.perfectDodge ? 'On' : 'Off'), sub: 'Dodge through a cut at the last moment to freeze the attacker.', change: () => { r.perfectDodge = !r.perfectDodge; } },
-        ];
-      },
+      id: 'rules', jp: '掟', title: 'RULES', subtitle: 'A preset and the common switches. Online, the host\u2019s rules are used.', overlay: true,
+      items: () => ruleItems(false),
+    },
+    {
+      id: 'rules-adv', jp: '奥義', title: 'ADVANCED RULES', subtitle: 'Experimental switches. Online, the host\u2019s rules are used.', overlay: true,
+      items: () => ruleItems(true),
     },
     {
       id: 'basics', jp: '心得', title: 'THE BASICS', overlay: true,

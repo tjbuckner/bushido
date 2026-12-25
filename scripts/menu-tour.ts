@@ -43,6 +43,7 @@ await key('ArrowDown', 3); await key('Enter'); await shot('basics');
 await key('Escape'); await key('Escape'); await key('ArrowDown'); await key('Enter'); await shot('options');
 await key('ArrowDown', 3); await key('Enter'); await shot('crt');
 await key('Escape'); await key('ArrowDown', 9); await key('Enter'); await shot('rules');
+await key('ArrowDown', 5); await key('Enter'); await shot('rules-adv'); await key('Escape');   // Advanced…
 await key('Escape'); await key('ArrowUp'); await key('Enter'); await shot('controls');   // Key list…
 await key('Escape'); await key('Escape'); await key('ArrowDown'); await key('Enter'); await shot('extras');
 await key('Escape'); await key('ArrowUp', 6); await key('Enter');
