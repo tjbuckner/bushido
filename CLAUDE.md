@@ -28,6 +28,8 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - `src/sim/data`: weapons as data (`weapons.ts` registry: a look's weapon id picks the sim weapon; katana, ninjatō = katana cuts, shorter and faster). `src/sim/rules.ts`: global feel constants (hitstop, jump, dodge).
 - `src/sim/skeleton.ts`: pose from fighter state + IK -> hit capsules. The renderer draws the same joints.
 - `src/game`: the playable page (`index.html`): menu, `match.ts` round flow (render-free), `hud.ts`, main loop.
+- Menus: friends get the simple menus; `?dev=1` also shows what isn't ready for them (Extras, offline party modes, online
+  2v2 / free-for-all, CRT settings, title logo; `DEV` in menus.ts). Rules shows a preset + 4 switches, the rest under Advanced.
 - Menus: `screens.ts` (stack engine: keyboard/pad/mouse), `menus.ts` (every screen + flow, talks to the game via `MenuCtx`),
   `screens.css` (PS1 look: lacquer window, double frame, red focus slab; `Item.section` draws group headings). `npx tsx scripts/menu-tour.ts` walks every screen
   and screenshots `logs/menus/`; `npx tsx scripts/lobby-chat.ts` tests the online lobby + chat with two browsers.

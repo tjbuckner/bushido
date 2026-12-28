@@ -1,12 +1,12 @@
 /**
  * Walks every menu screen with real key presses and screenshots each to logs/menus/<n>-<screen>.png.
  * Use it to check the flow still works and to compare looks during the UI pass.
- *   npx tsx scripts/menu-tour.ts [url]   (default http://localhost:5173/, needs the dev server)
+ *   npx tsx scripts/menu-tour.ts [url]   (default http://localhost:5173/?dev=1, needs the dev server)
  */
 import { mkdirSync } from 'node:fs';
 import puppeteer from 'puppeteer-core';
 
-const url = process.argv[2] ?? 'http://localhost:5173/';
+const url = process.argv[2] ?? 'http://localhost:5173/?dev=1';   // dev=1: every screen, the hidden ones too
 mkdirSync('logs/menus', { recursive: true });
 const b = await puppeteer.launch({
   executablePath: process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe',

@@ -184,6 +184,9 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
       : [...all.filter((it) => CORE_RULES.includes(it.label)),
         { label: 'Advanced…', sub: 'Every experimental switch (dive kick, dirt kick, blade lock, slide...). The preset already sets them; most people never need this.', act: () => screens.push('rules-adv') }];
   };
+  // Friends see the simple game; ?dev=1 shows the unfinished or fiddly parts too (extras, offline party modes,
+  // online 2v2 / free-for-all, CRT tuning, the title logo choice).
+  const DEV = new URLSearchParams(location.search).get('dev') === '1';
   const stageItem = (): Item => ({
     // Each stage twice: its normal look, then its silhouette version.
     label: 'Stage', value: () => (ctx.stages.find((s) => s.id === S.stage)?.name ?? S.stage) + (S.variant === 'sil' ? ' · Silhouette' : ''),
@@ -245,7 +248,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         { label: 'ONLINE', tag: 'BETA', sub: 'Play a friend anywhere with a 4-letter room code. Beta: some strict networks (office Wi-Fi) can\u2019t connect yet.', act: () => screens.push('online') },
         { section: 'MORE · 他', label: 'LEARN TO PLAY', sub: 'Lessons, free practice on a dummy, the two-minute video and the one-page basics.', act: () => screens.push('training') },
         { label: 'OPTIONS', sub: 'Display, sound, controls and rules.', act: () => screens.push('options') },
-        { label: 'EXTRAS', sub: 'Bot vs bot, attract demo, character viewer, game logs.', act: () => screens.push('extras') },
+        ...(DEV ? [{ label: 'EXTRAS', sub: 'Bot vs bot, attract demo, character viewer, game logs.', act: () => screens.push('extras') }] : []),
       ],
       back: () => { screens.reset('title'); return false; },
     },
@@ -260,7 +263,7 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
         ...(pending === 'cpu' ? [
           { label: 'CPU level', value: () => String(S.botLevel), change: (d: 1 | -1) => { S.botLevel = Math.max(1, Math.min(9, S.botLevel + d)); } },
         ] : []),
-        { label: 'Party modes…', tag: 'BETA', value: partyValue, sub: 'For bigger groups: winner stays on, relay, brawl.', act: () => screens.push('party') },
+        ...(DEV ? [{ label: 'Party modes…', tag: 'BETA', value: partyValue, sub: 'For bigger groups: winner stays on, relay, brawl.', act: () => screens.push('party') } as Item] : []),
         { label: 'Rules…', act: () => screens.push('rules') },
         { label: 'CONTINUE', act: () => screens.push('select') },
       ],
@@ -458,7 +461,8 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
                 : kind === 'ffa' ? 'Up to four at once, everyone for themselves: last one standing takes the round. Duels only.'
                 : kind === 'bracket' ? 'Knockout: everyone is drawn by lot, win your match to go through, until one is left. Set Match to The draw for a quick-draw tournament.'
                 : 'One on one.',
-              change: (d) => ctx.online.edit((l) => { const ks = ['duel', 'teams', 'ffa', 'bracket'] as const; l.kind = ks[(ks.indexOf(l.kind ?? 'duel') + (d < 0 ? ks.length - 1 : 1)) % ks.length]; }) },
+              // 2v2 and free-for-all haven't been played by people yet: ?dev=1 only.
+              change: (d) => ctx.online.edit((l) => { const ks = DEV ? ['duel', 'teams', 'ffa', 'bracket'] as const : ['duel', 'bracket'] as const; l.kind = ks[(Math.max(0, (ks as readonly string[]).indexOf(l.kind ?? 'duel')) + (d < 0 ? ks.length - 1 : 1)) % ks.length]; }) },
             ...(kind === 'bracket' ? [] : [{ label: 'Format', value: () => (ctx.online.party()?.lobby.format === 'rotate' ? 'Rotate' : 'Winner stays on'),
               sub: 'Winner stays on: the loser goes to the back of the line. Rotate: both go to the back, so everyone gets a turn.',
               change: () => ctx.online.edit((l) => { l.format = l.format === 'winner' ? 'rotate' : 'winner'; }) } as Item]),
@@ -502,19 +506,19 @@ export function registerMenus(screens: Screens, ctx: MenuCtx): void {
           change: (d: number) => { const ids = Object.keys(LOOKS) as LookId[]; ctx.hud.setLook(ids[(ids.indexOf(ctx.hud.look()) + (d < 0 ? ids.length - 1 : 1)) % ids.length]!); } },
         { label: 'PS1 filter', value: () => (ctx.video.ps1() ? 'On' : 'Off'), sub: 'Wobbly low-res polygons, like the real console.', change: () => ctx.video.togglePs1() },
         { label: 'CRT filter', value: () => (ctx.video.crt() ? 'On' : 'Off'), sub: 'Scanlines and a curved tube.', change: () => ctx.video.toggleCrt() },
-        { label: 'CRT settings…', act: () => screens.push('crt') },
+        ...(DEV ? [{ label: 'CRT settings…', act: () => screens.push('crt') } as Item] : []),
         { label: 'Silhouette fighters', value: () => (silFighters() === 'lit' ? 'Lit, in colour' : 'Shapes'),
           sub: 'On silhouette stages: fighters drawn as flat shapes too, or lit in full colour over the silhouettes. The draw always uses shapes.',
           change: () => { localStorage.setItem(SIL_FIGHTERS_KEY, silFighters() === 'lit' ? 'shape' : 'lit'); dispatchEvent(new Event('chanbara:silfighters')); } },
-        { label: 'Title logo', value: () => (titleLogo() === 'brush' ? 'Brush 剣' : 'Chunky チャンバラ'), sub: 'Which logo the title screen shows.',
-          change: () => setTitleLogo(titleLogo() === 'brush' ? 'chunky' : 'brush') },
+        ...(DEV ? [{ label: 'Title logo', value: () => (titleLogo() === 'brush' ? 'Brush 剣' : 'Chunky チャンバラ'), sub: 'Which logo the title screen shows.',
+          change: () => setTitleLogo(titleLogo() === 'brush' ? 'chunky' : 'brush') } as Item] : []),
         { section: 'SOUND', label: 'Sound volume', value: () => `${Math.round(ctx.sound.volume() * 10)}`, change: (d) => ctx.sound.setVolume(Math.max(0, Math.min(1, ctx.sound.volume() + d * 0.1))) },
         { section: 'CONTROLS', label: 'P1 controls', value: () => CONTROL_INFO[CONTROLS[0]].name, sub: CONTROL_INFO[CONTROLS[0]].sub, change: (d: number) => cycleControl(0, d) },
         { label: 'P2 controls', value: () => CONTROL_INFO[CONTROLS[1]].name, sub: CONTROL_INFO[CONTROLS[1]].sub, change: (d: number) => cycleControl(1, d) },
         { label: 'Button prompts', value: () => ctx.hud.promptMode(), sub: 'The controller diagram beside each fighter. Learning: a label fades once you\u2019ve used that button a dozen times.', change: () => ctx.hud.togglePrompts() },
         { label: 'Enemy stance', value: () => (ctx.hud.foeStance() ? 'Shown' : 'Hidden'), sub: 'Hidden makes catches a real read.', change: () => ctx.hud.toggleFoeStance() },
         { label: 'Key list…', sub: 'Every key and button.', act: () => screens.push('controls') },
-        { section: 'GAME', label: 'Rules…', sub: 'Presets and every design switch (catches, throws, slide, HP bars...).', act: () => screens.push('rules') },
+        { section: 'GAME', label: 'Rules…', sub: 'Beginner or Full, and a few switches (throws, HP bars, hazards).', act: () => screens.push('rules') },
       ],
     },
     {
