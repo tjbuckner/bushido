@@ -14,6 +14,7 @@ import { MAX_STROKES } from './round';
 import { bestShot, distanceField } from './plan';
 import { flatOwn } from '../render/ps1';
 import { Matrix } from '@babylonjs/core/Maths/math.vector';
+import { Golfer, golferLook, preloadGolfers } from './golfer';
 import { COURSE, TEST_HOLES, WHEEL } from './holes';
 import { TransformNode as TNode } from '@babylonjs/core/Meshes/transformNode';
 
@@ -194,6 +195,11 @@ for (let i = 0; i < PREVIEW_DOTS; i++) {
   aimDots.push(d);
 }
 
+// ---- the player's samurai (models load before anything else runs) ----
+await preloadGolfers(scene);
+let me = new Golfer(scene, golferLook(localStorage.getItem('chanbara.look')));
+let readyAt = 0;
+
 // ---- play ----
 let holeK = 0, ball: Ball = newBall(HOLES[0]!.tee), strokes = 0, aim = 0;   // aim: radians from +z toward +x
 const card: (number | null)[] = HOLES.map(() => null);
@@ -204,7 +210,8 @@ function startHole(k: number): void {
   holeK = (k + HOLES.length) % HOLES.length;
   const h = HOLES[holeK]!;
   ball = newBall(h.tee);
-  strokes = 0; holeDone = false; botNext = performance.now() + 3200; plan = null;
+  strokes = 0; holeDone = false; botNext = performance.now() + 3200; plan = null; pendingShot = false;
+  me.ready();
   resetGhosts(h);
   aim = aimAtCup(h, ball.pos) ?? 0;   // at the cup if there's a clear line, else straight down the first stretch
   camera.alpha = -Math.PI / 2 - aim;
@@ -245,9 +252,18 @@ function release(): void {
   if (!charging) return;
   charging = false;
   const p = meter();
-  if (p < 0.03) return;   // a tap: cancelled
-  doShot({ x: Math.sin(aim), z: Math.cos(aim) }, p);
+  if (p < 0.03) { me.ready(); return; }   // a tap: cancelled
+  swingThen({ x: Math.sin(aim), z: Math.cos(aim) }, p);
 }
+/** The samurai swings; the ball goes when the blade reaches it (a few frames later). */
+function swingThen(dir: Vec2, power: number): void {
+  if (ball.state !== 'stopped' || holeDone || pendingShot) return;
+  pendingShot = true;
+  me.backswing(power); me.stroke();
+  const k = holeK;
+  window.setTimeout(() => { pendingShot = false; if (holeK === k) doShot(dir, power); }, 80);
+}
+let pendingShot = false;
 /** Putt (the player or the bot). Online, everyone else replays the same shot from the same hole tick. */
 function doShot(dir: Vec2, power: number): void {
   if (ball.state !== 'stopped' || holeDone || !playing() || document.getElementById('lobby')!.style.display !== 'none') return;
@@ -277,7 +293,7 @@ let holeDone = false, botNext = 0, plan: ReturnType<typeof distanceField> | null
 const BOT = new URLSearchParams(location.search).get('bot') === '1';   // dev/tests: a bot putts for you
 
 // ---- other players: ghost balls (each replays its owner's shots exactly) with name tags ----
-interface Ghost { ball: Ball; tick: number; mesh: Mesh; tag: HTMLElement; sinkAt: number; n: number }
+interface Ghost { ball: Ball; tick: number; mesh: Mesh; tag: HTMLElement; sinkAt: number; n: number; golfer: Golfer }
 /** Where every shot ended, mine and the ghosts' (tests compare them across browsers: they must match exactly). */
 type ShotEnd = { id: string; hole: number; n: number; x: number; z: number; state: string };
 const shotLog: ShotEnd[] = [];
@@ -294,13 +310,14 @@ function ghostOf(id: string): Ghost {
     const tag = document.createElement('div');
     tag.className = 'tag';
     tags.appendChild(tag);
-    g = { ball: newBall(HOLES[holeK]!.tee), tick: 0, mesh, tag, sinkAt: 0, n: 0 };
+    const golfer = new Golfer(scene, golferLook(online.party?.member(id)?.look), true);
+    g = { ball: newBall(HOLES[holeK]!.tee), tick: 0, mesh, tag, sinkAt: 0, n: 0, golfer };
     ghosts.set(id, g);
   }
   return g;
 }
 function resetGhosts(h: Hole): void {
-  for (const id of online.ids()) if (id !== online.me) { const g = ghostOf(id); g.ball = newBall(h.tee); g.sinkAt = 0; }
+  for (const id of online.ids()) if (id !== online.me) { const g = ghostOf(id); g.ball = newBall(h.tee); g.sinkAt = 0; g.golfer.ready(); standAt(g.golfer, h, h.tee); }
 }
 function ghostShot(id: string, m: ShotMsg): void {
   if (m.hole !== holeK) return;
@@ -308,8 +325,11 @@ function ghostShot(id: string, m: ShotMsg): void {
   g.ball = newBall(m.from);
   shoot(g.ball, m.dir, m.power);
   g.tick = m.tick; g.n = m.n;
+  g.golfer.ready(); g.golfer.place(m.from.x, m.from.z, Math.atan2(m.dir.x, m.dir.z)); g.golfer.backswing(m.power); g.golfer.stroke();
 }
-function dropGhost(id: string): void { const g = ghosts.get(id); if (g) { g.mesh.dispose(); g.tag.remove(); ghosts.delete(id); } }
+function dropGhost(id: string): void { const g = ghosts.get(id); if (g) { g.mesh.dispose(); g.tag.remove(); g.golfer.dispose(); ghosts.delete(id); } }
+/** Put a golfer at a ball, facing the cup if there's a clear line. */
+function standAt(gf: Golfer, h: Hole, at: Vec2): void { gf.place(at.x, at.z, aimAtCup(h, at) ?? Math.atan2(h.cup.x - at.x, h.cup.z - at.z)); }
 
 const keys = new Set<string>();
 window.addEventListener('keydown', (e) => {
@@ -384,29 +404,40 @@ engine.runRenderLoop(() => {
     if (ev === 'sunk') {
       sink = { from: pre, at: now };
       say(strokes === 1 ? 'HOLE IN ONE!  一発' : `IN!  ${scoreName(strokes - h.par)} · ${strokes} strokes`, 3);
+      if (strokes <= h.par) me.cheer(); else me.slump();
       finishHole(strokes, true);
     }
     if (ev === 'water') {
       say('INTO THE POND · +1 stroke', 1.6); strokes++;
+      me.slump();
       const b = ball;
-      window.setTimeout(() => { if (ball === b) { fromWater(b); if (strokes >= MAX_STROKES) finishHole(MAX_STROKES, false); } }, 700);
+      window.setTimeout(() => { if (ball === b) { fromWater(b); me.ready(); if (strokes >= MAX_STROKES) finishHole(MAX_STROKES, false); } }, 700);
     }
     // Ghosts step on their owner's clock, so they end exactly where the owner's ball did.
     for (const g of ghosts.values()) {
       if (g.ball.state !== 'rolling') continue;
       const gev = stepBall(g.ball, h, g.tick++);
       if (g.ball.state !== 'rolling') shotLog.push({ id: [...ghosts].find(([, x]) => x === g)![0], hole: holeK, n: g.n, x: g.ball.pos.x, z: g.ball.pos.z, state: g.ball.state });
-      if (gev === 'sunk') g.sinkAt = now;
-      if (gev === 'water') { const gb = g.ball; window.setTimeout(() => { if (g.ball === gb) fromWater(gb); }, 700); }
+      if (gev === 'sunk') { g.sinkAt = now; g.golfer.cheer(); }
+      if (gev === 'water') { const gb = g.ball; g.golfer.slump(); window.setTimeout(() => { if (g.ball === gb) { fromWater(gb); g.golfer.ready(); standAt(g.golfer, h, gb.pos); } }, 700); }
+      if ((g.ball.state as Ball['state']) === 'stopped') { const gf = g.golfer, gb = g.ball; window.setTimeout(() => { if (g.ball === gb && gb.state === 'stopped') { gf.ready(); standAt(gf, h, gb.pos); } }, 600); }
     }
   }
-  if (wasRolling && ball.state === 'stopped' && strokes >= MAX_STROKES) finishHole(MAX_STROKES, false);
+  if (wasRolling && ball.state === 'stopped') { if (strokes >= MAX_STROKES) { finishHole(MAX_STROKES, false); me.slump(); } else readyAt = now + 450; }
+  // The samurai: walks up to the ball once it stops (a short beat to watch it), aims with the player.
+  if (readyAt && now > readyAt && ball.state === 'stopped') { readyAt = 0; me.ready(); }
+  if (ball.state === 'stopped' && !readyAt && !pendingShot && !holeDone) me.place(ball.pos.x, ball.pos.z, aim);
+  if (charging) me.backswing(meter());
+  me.update(dt);
+  // Ghost samurai leave the green a few seconds after holing out.
+  for (const g of ghosts.values()) { g.golfer.setVisible(!(g.ball.state === 'sunk' && now - g.sinkAt > 3200)); g.golfer.update(dt); }
   // Bot (dev/tests): a short think, then the best shot it can find from here at this moment of the hole clock.
   if (BOT && ball.state === 'stopped' && !holeDone && playing() && fly <= 0 && now > botNext) {
     plan ??= distanceField(h);
-    const s = bestShot(h, ball.pos, tick, plan, undefined, 10);
+    const s = bestShot(h, ball.pos, tick + 19, plan, undefined, 10);   // planned for the moment the blade hits (80 ms)
     aim = Math.atan2(s.dir.x, s.dir.z);
-    doShot(s.dir, s.power);
+    me.place(ball.pos.x, ball.pos.z, aim);
+    swingThen(s.dir, s.power);
     botNext = now + 1800;
   }
   // Came to rest: aim at the cup when there's a clear line (the camera swings round behind it).
@@ -434,20 +465,29 @@ engine.runRenderLoop(() => {
   camTilt = Math.max(0.6, Math.min(1.4, camTilt - tilt * dt * 0.8));
   if (fly > 0) fly = Math.max(0, fly - dt);
   const bb = holeBox(h);
-  let want: { x: number; z: number; radius: number; beta: number; alpha: number | null; rate: number };
+  let want: { x: number; z: number; y?: number; radius: number; beta: number; alpha: number | null; rate: number };
   if (fly > 0) {
     const t = 1 - fly / FLY, e = t * t * (3 - 2 * t);
     want = { x: h.cup.x + (ball.pos.x - h.cup.x) * e, z: h.cup.z + (ball.pos.z - h.cup.z) * e, radius: 3.6, beta: 0.95, alpha: -Math.PI / 2 - aim, rate: 8 };
   } else if (overhead) {
     want = { x: (bb.x0 + bb.x1) / 2, z: (bb.z0 + bb.z1) / 2, radius: Math.max(bb.x1 - bb.x0, bb.z1 - bb.z0) * 1.25 + 1.5, beta: 0.12, alpha: -Math.PI / 2, rate: 5 };
+  } else if (ball.state === 'sunk' && sink && now - sink.at > 900) {
+    // Holed: back to the samurai for their reaction.
+    const r = me.puppet.root.position;
+    // Their front, three-quarter (the camera's alpha for "in front of them" is -aim; +0.5 turns it a bit).
+    want = { x: r.x, z: r.z, y: 0.5, radius: 2.1 * zoom, beta: 1.2, alpha: -aim + 0.5, rate: 2.5 };
   } else {
     // Pull back a little while it rolls, to see where it's going; close in again for the putt.
-    want = { x: ball.pos.x, z: ball.pos.z, radius: (ball.state === 'rolling' ? 3.4 : 2.6) * zoom, beta: camTilt, alpha: showAim ? -Math.PI / 2 - aim : null, rate: ball.state === 'rolling' ? 3 : 4 };
+    // Putting: look a little ahead of the ball and from just right of the line, so the samurai (standing
+    // on its left) doesn't hide the green.
+    const ax = Math.sin(aim), az = Math.cos(aim), side = showAim ? 0.22 : 0, ahead = showAim ? 0.45 : 0;
+    want = { x: ball.pos.x + ax * ahead + az * side, z: ball.pos.z + az * ahead - ax * side, radius: (ball.state === 'rolling' ? 3.4 : 2.6) * zoom, beta: camTilt, alpha: showAim ? -Math.PI / 2 - aim + 0.18 : null, rate: ball.state === 'rolling' ? 3 : 4 };
   }
   // Moved in place: assigning camera.target would keep the camera where it is and only turn it.
   const k = Math.min(1, dt * want.rate);
   camera.target.x += (want.x - camera.target.x) * k;
   camera.target.z += (want.z - camera.target.z) * k;
+  camera.target.y += ((want.y ?? 0) - camera.target.y) * k;
   camera.radius += (want.radius - camera.radius) * Math.min(1, dt * (overhead ? 5 : 2.5));
   camera.beta += (want.beta - camera.beta) * Math.min(1, dt * 5);
   if (want.alpha !== null) camera.alpha += (nearestTurn(camera.alpha, want.alpha) - camera.alpha) * Math.min(1, dt * 6);
@@ -474,6 +514,7 @@ engine.runRenderLoop(() => {
 // ---- start: the lobby (solo or a room), or straight into a hole for dev links (?hole=N, ?test=1) ----
 const q = new URLSearchParams(location.search);
 const online = new GolfOnline({
+  lookChanged: () => { me.dispose(); me = new Golfer(scene, golferLook(localStorage.getItem('chanbara.look'))); },
   holes: HOLES,
   startHole: (k) => startHole(k),
   ghostShot, gone: dropGhost,
@@ -485,4 +526,4 @@ startHole(Number(q.get('hole') ?? 1) - 1);
 if (q.get('hole') || q.get('test') === '1') document.getElementById('lobby')!.style.display = 'none';
 else if (q.get('host')) { online.autoStart = Math.max(1, Number(q.get('players') ?? 2)); void online.host(q.get('host')!.toUpperCase()); }   // dev: fixed room, starts once N are in
 else if (q.get('room')) void online.join(q.get('room')!);
-(globalThis as unknown as { __golf: object }).__golf = { get shots() { return shotLog; }, get online() { return { me: online.me, playing: online.round.playing, hole: online.round.hole, card: online.round.card, members: online.ids() }; }, get cam() { return { x: camera.target.x, z: camera.target.z, alpha: camera.alpha }; }, get aim() { return aim; }, get ball() { return ball; }, get hole() { return holeK; }, shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; } };
+(globalThis as unknown as { __golf: object }).__golf = { get ghosts() { return [...ghosts].map(([id, g]) => ({ id, ball: { ...g.ball.pos }, state: g.ball.state, at: { x: g.golfer.puppet.root.position.x, z: g.golfer.puppet.root.position.z }, on: g.golfer.puppet.root.isEnabled(), vis: g.golfer.puppet.meshes.filter((m) => m.isVisible).length })); }, get shots() { return shotLog; }, get online() { return { me: online.me, playing: online.round.playing, hole: online.round.hole, card: online.round.card, members: online.ids() }; }, get cam() { return { x: camera.target.x, z: camera.target.z, alpha: camera.alpha }; }, get aim() { return aim; }, get ball() { return ball; }, get hole() { return holeK; }, shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; } };

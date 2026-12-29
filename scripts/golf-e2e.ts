@@ -30,7 +30,7 @@ try {
   for (let i = 1; i < N; i++) { await pages[i]!.goto(`${BASE}?room=${code}&bot=1`, { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(2); }
   console.log(`room ${code}: ${N} players, up to ${MAX_S}s…`);
   const read = (p: Page) => p.evaluate(() => { const g = (globalThis as any).__golf; return { shots: g.shots, online: g.online } as Snap; });
-  let snaps: Snap[] = [], started = false;
+  let snaps: Snap[] = [], started = false, midShots = 0;
   const t0 = Date.now();
   for (;;) {
     await sleep(5);
@@ -39,6 +39,7 @@ try {
     if (h.playing) started = true;
     const holesDone = Math.min(...snaps.map((s) => Object.values(s.online.card)[0]?.filter((v) => v !== null).length ?? 0));
     process.stdout.write(`\r${Math.round((Date.now() - t0) / 1000)}s: hole ${h.hole + 1}, playing ${h.playing}, holes finished ${holesDone}   `);
+    if (midShots < 4 && Date.now() - t0 > 12000 + midShots * 9000) await pages[1]!.screenshot({ path: `logs/golf-e2e-mid${midShots++}.png` });   // ghosts mid-round
     if (started && !h.playing) break;
     if (Date.now() - t0 > MAX_S * 1000) break;
   }

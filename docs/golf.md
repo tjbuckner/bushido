@@ -16,9 +16,13 @@ Everything else (power-ups, characters, more holes, hazards that move) waits unt
    putt feels good. Numbers live in `BALL` (src/golf/physics.ts); `tests/golf.ts` checks the holes are makeable.
 2. **Pick 6 holes** from the shortlist below; sketch each from above (shape, one idea, par).
 3. **Grey-box all 6** in src/golf/holes.ts, adding only the mechanics they need.
-4. **Online:** the party room (src/net/party.ts) already does rooms, chat and up to 8 players. A shot is
+4. **Online (done 2026-12-29):** the party room (src/net/party.ts) already does rooms, chat and up to 8 players. A shot is
    just (start, direction, power); every screen replays it with the same physics (pure maths, + - * / sqrt,
-   so it ends in the same place everywhere). No rollback needed.
+   so it ends in the same place everywhere). No rollback needed. Everyone plays the hole at once; the host
+   moves on when all have holed out or picked up (8 strokes). `scripts/golf-e2e.ts` checks it in N browsers.
+   The samurai (src/golf/golfer.ts, done): stands side-on at the ball, putts with the sheathed sword, the
+   backswing follows the power meter; arms up when holed at par or better, slumps otherwise. Others show
+   as see-through ghosts at their own balls. Fighter choice in the lobby (Musashi, Yojimbo, the ninja).
 5. **Art pass:** scenery from the Chanbara stages, the film look (red flags), sounds, a samurai putting.
 6. **Dry run, then Friday.**
 

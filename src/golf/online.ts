@@ -2,6 +2,7 @@ import { Party } from '../net/party';
 import { newRoomCode, normalizeCode } from '../net/link';
 import type { Hole } from './physics';
 import { Round, type GolfMsg } from './round';
+import { GOLFERS, golferLook } from './golfer';
 
 /**
  * Online mini-golf: the lobby (create / join a room, start), the scoreboard, the scorecard between
@@ -19,6 +20,8 @@ export interface GolfHooks {
   name(): string;
   look(): string;
   solo(): void;
+  /** The fighter choice changed (localStorage 'chanbara.look'). */
+  lookChanged(): void;
 }
 
 const NAME_KEY = 'chanbara.name';
@@ -141,6 +144,7 @@ export class GolfOnline {
     if (!p) {
       L.innerHTML = `<h1>侍ゴルフ <small>SAMURAI MINI-GOLF</small></h1>
         <label>Your name <input id="g-name" maxlength="12" value="${esc(localStorage.getItem(NAME_KEY) ?? '')}" placeholder="Player"></label>
+        <button id="g-look">◀ ${esc(golferLook(localStorage.getItem('chanbara.look')).name)} ▶</button>
         <button id="g-solo">PLAY SOLO</button>
         <button id="g-host">CREATE ROOM</button>
         <div class="row"><input id="g-code" maxlength="4" placeholder="CODE"><button id="g-join">JOIN</button></div>
@@ -149,6 +153,11 @@ export class GolfOnline {
       const name = byId('g-name') as HTMLInputElement;
       name.onchange = () => { const v = name.value.trim().slice(0, 12); if (v) localStorage.setItem(NAME_KEY, v); else localStorage.removeItem(NAME_KEY); };
       byId('g-solo').onclick = () => { L.style.display = 'none'; this.hooks.solo(); };
+      byId('g-look').onclick = () => {
+        const i = GOLFERS.indexOf(golferLook(localStorage.getItem('chanbara.look')));
+        localStorage.setItem('chanbara.look', GOLFERS[(i + 1) % GOLFERS.length]!.id);
+        this.hooks.lookChanged(); this.renderLobby();
+      };
       byId('g-host').onclick = () => { void this.host(); };
       const code = byId('g-code') as HTMLInputElement;
       code.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') void this.join(code.value); };
