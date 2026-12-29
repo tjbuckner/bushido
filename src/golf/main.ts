@@ -31,7 +31,8 @@ attach(camera);
 
 // ---- the hole on screen ----
 const CELL = 0.2;
-const PREVIEW_LEN = 1.6, PREVIEW_DOTS = 14;   // the aim line: at most this many metres (full meter), in this many dots
+const CUP_DEPTH = 0.15;   // deeper than the ball, so it disappears into the cup
+const PREVIEW_LEN = 2.6, PREVIEW_DOTS = 10;   // the aim line: at most this many metres (full meter), in this many dots
 let built: TransformNode[] = [];
 let ballMesh: Mesh, aimDots: Mesh[] = [];
 
@@ -61,15 +62,26 @@ function buildHole(h: Hole): void {
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
   // Felt: one quad per grid cell inside the walls, coloured by its ground (a checker, like mown grass).
   const pos: number[] = [], col: number[] = [], idx: number[] = [];
+  const quad = (x: number, z: number, s: number, rgb: Color3) => {
+    const k = pos.length / 3;
+    pos.push(x, 0, z, x + s, 0, z, x + s, 0, z + s, x, 0, z + s);
+    for (let i = 0; i < 4; i++) col.push(rgb.r, rgb.g, rgb.b, 1);
+    idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  };
+  const SUB = 8, cr = BALL.cupR;
   for (let x = x0; x < x1 - 1e-6; x += CELL) for (let z = z0; z < z1 - 1e-6; z += CELL) {
     const c = { x: x + CELL / 2, z: z + CELL / 2 };
     if (!inside(h, c)) continue;
     const odd = (Math.round((x - x0) / CELL) + Math.round((z - z0) / CELL)) % 2 === 1;
     const rgb = Color3.FromHexString(cellColour(h, c, odd));
-    const k = pos.length / 3;
-    pos.push(x, 0, z, x + CELL, 0, z, x + CELL, 0, z + CELL, x, 0, z + CELL);
-    for (let i = 0; i < 4; i++) col.push(rgb.r, rgb.g, rgb.b, 1);
-    idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+    // The cup: cells it touches are cut into small squares, leaving out those over the hole (a chunky PS1 circle).
+    if (h.cup.x + cr > x && h.cup.x - cr < x + CELL && h.cup.z + cr > z && h.cup.z - cr < z + CELL) {
+      const s = CELL / SUB;
+      for (let i = 0; i < SUB; i++) for (let j = 0; j < SUB; j++) {
+        const sx = x + i * s, sz = z + j * s, dx = sx + s / 2 - h.cup.x, dz = sz + s / 2 - h.cup.z;
+        if (dx * dx + dz * dz > cr * cr) quad(sx - 0.002, sz - 0.002, s + 0.004, rgb);   // overlap a hair: PS1 vertex snapping opens cracks
+      }
+    } else quad(x, z, CELL, rgb);
   }
   const felt = new Mesh('felt', scene);
   const vd = new VertexData();
@@ -81,7 +93,7 @@ function buildHole(h: Hole): void {
   built.push(felt);
   // A dark plinth under it all, so the course floats in the night.
   const base = MeshBuilder.CreateBox('base', { width: x1 - x0 + 1.2, depth: z1 - z0 + 1.2, height: 0.3 }, scene);
-  base.position.set((x0 + x1) / 2, -0.2, (z0 + z1) / 2);   // top 5 cm below the felt (closer z-fights at a distance)
+  base.position.set((x0 + x1) / 2, -0.31, (z0 + z1) / 2);   // top 16 cm below the felt: room for the cup underneath
   base.material = flat(scene, '#17120e');
   built.push(base);
   // Downhill chevrons on ramps.
@@ -100,8 +112,9 @@ function buildHole(h: Hole): void {
   // Walls: dark wooden rails.
   for (const w of h.walls) {
     const dx = w.b.x - w.a.x, dz = w.b.z - w.a.z, len = Math.sqrt(dx * dx + dz * dz);
-    const rail = MeshBuilder.CreateBox('rail', { width: 0.08, height: 0.12, depth: len + 0.08 }, scene);
-    rail.position.set((w.a.x + w.b.x) / 2, 0.06, (w.a.z + w.b.z) / 2);
+    // 6 cm above the felt, down to the plinth (so the felt's edge never shows).
+    const rail = MeshBuilder.CreateBox('rail', { width: 0.08, height: 0.22, depth: len + 0.08 }, scene);
+    rail.position.set((w.a.x + w.b.x) / 2, -0.05, (w.a.z + w.b.z) / 2);
     rail.rotation.y = Math.atan2(dx, dz);
     rail.material = flat(scene, '#5a3a24');
     built.push(rail);
@@ -114,13 +127,18 @@ function buildHole(h: Hole): void {
     built.push(s);
   }
   // The cup and its flag (red: the one colour the film look keeps).
-  const cup = MeshBuilder.CreateDisc('cup', { radius: BALL.cupR, tessellation: 10 }, scene);
-  cup.rotation.x = Math.PI / 2; cup.position.set(h.cup.x, 0.003, h.cup.z);
-  cup.material = flat(scene, '#050505');
+  // A real cup: an open tube seen from inside, and a floor, 15 cm down (the flag stands at its back edge).
+  const cup = MeshBuilder.CreateCylinder('cup', { diameter: BALL.cupR * 2, height: CUP_DEPTH, tessellation: 12, cap: Mesh.NO_CAP, sideOrientation: Mesh.BACKSIDE }, scene);
+  cup.position.set(h.cup.x, -CUP_DEPTH / 2, h.cup.z);
+  cup.material = flat(scene, '#2a2622');
+  const floor = MeshBuilder.CreateDisc('cupfloor', { radius: BALL.cupR, tessellation: 12 }, scene);
+  floor.rotation.x = Math.PI / 2; floor.position.set(h.cup.x, -CUP_DEPTH + 0.001, h.cup.z);
+  floor.material = flat(scene, '#080706');
+  built.push(floor);
   const pole = MeshBuilder.CreateCylinder('pole', { diameter: 0.02, height: 0.9, tessellation: 4 }, scene);
-  pole.position.set(h.cup.x, 0.45, h.cup.z); pole.material = flat(scene, '#e8e2d0');
+  pole.position.set(h.cup.x, 0.45, h.cup.z + BALL.cupR * 0.75); pole.material = flat(scene, '#e8e2d0');
   const flag = MeshBuilder.CreatePlane('flag', { width: 0.28, height: 0.18, sideOrientation: Mesh.DOUBLESIDE }, scene);
-  flag.position.set(h.cup.x + 0.14, 0.8, h.cup.z); flag.material = flat(scene, '#d0101a');
+  flag.position.set(h.cup.x + 0.14, 0.8, h.cup.z + BALL.cupR * 0.75); flag.material = flat(scene, '#d0101a');
   built.push(cup, pole, flag);
 }
 
@@ -145,7 +163,10 @@ function startHole(k: number): void {
   strokes = 0;
   aim = aimAtCup(h, ball.pos) ?? 0;   // at the cup if there's a clear line, else straight down the first stretch
   camera.alpha = -Math.PI / 2 - aim;
-  camera.target.set(h.tee.x, 0, h.tee.z);
+  // The flyover starts over the cup and glides back to the tee (any key or tap skips it).
+  camera.target.set(h.cup.x, 0, h.cup.z);
+  camera.radius = 3.6; camera.beta = 0.95;
+  fly = FLY; sink = null;
   buildHole(h);
   say(`${h.jp}  ${h.name.toUpperCase()} · PAR ${h.par}`, 2.5);
 }
@@ -165,6 +186,14 @@ const say = (text: string, secs: number) => { message = text; messageUntil = per
 const meter = () => { const t = (chargeT % METER_PERIOD) / METER_PERIOD; return t < 0.5 ? t * 2 : 2 - t * 2; };
 /** `to`, plus or minus whole turns, so it's the shortest way round from `from` (the camera doesn't spin). */
 const nearestTurn = (from: number, to: number) => to + Math.round((from - to) / (2 * Math.PI)) * 2 * Math.PI;
+let sink: { from: Vec2; at: number } | null = null;
+// Camera controls: the start-of-hole flyover (seconds left), overhead map, zoom and tilt.
+const FLY = 2.4;
+let fly = 0, overhead = false, overheadToggle = false, zoom = 1, camTilt = 1.12;
+const holeBox = (h: Hole) => {
+  const xs = h.walls.flatMap((w) => [w.a.x, w.b.x]), zs = h.walls.flatMap((w) => [w.a.z, w.b.z]);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
+};
 const scoreName = (d: number) => (d <= -3 ? 'ALBATROSS' : d === -2 ? 'EAGLE' : d === -1 ? 'BIRDIE' : d === 0 ? 'PAR' : d === 1 ? 'BOGEY' : d === 2 ? 'DOUBLE BOGEY' : `+${d}`);
 
 function release(): void {
@@ -179,8 +208,13 @@ function release(): void {
 
 const keys = new Set<string>();
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'Tab') e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
+  fly = 0;
+  if (e.code === 'Tab' || e.code === 'KeyV') overhead = true;
+  if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoom = Math.min(2.2, zoom * 1.15);
+  if (e.code === 'Equal' || e.code === 'NumpadAdd') zoom = Math.max(0.55, zoom / 1.15);
   if (e.code === 'Space' && ball.state === 'stopped') { charging = true; chargeT = 0; }
   if (e.code === 'KeyR') startHole(holeK);
   if (e.code === 'KeyN') startHole(holeK + 1);
@@ -188,11 +222,13 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyP') togglePs1();
   if (e.code === 'KeyC') toggleCrt();
 });
-window.addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'Space') release(); });
+window.addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'Space') release(); if ((e.code === 'Tab' || e.code === 'KeyV') && !overheadToggle) overhead = false; });
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); fly = 0; zoom = Math.max(0.55, Math.min(2.2, zoom * (e.deltaY > 0 ? 1.1 : 1 / 1.1))); }, { passive: false });
 // Mouse: press and hold the button to charge. Touch: drag across the screen to aim; the PUTT button charges.
 const startCharge = () => { if (ball.state === 'stopped' && !charging) { charging = true; chargeT = 0; } };
 let touchAim: { id: number; x: number } | null = null;
 canvas.addEventListener('pointerdown', (e) => {
+  if (fly > 0) { fly = 0; return; }
   if (e.pointerType === 'touch') { showTouch(true); touchAim = { id: e.pointerId, x: e.clientX }; return; }
   startCharge();
 });
@@ -210,10 +246,11 @@ putt.addEventListener('pointerup', () => release());
 putt.addEventListener('pointercancel', () => { charging = false; });
 document.getElementById('t-restart')!.addEventListener('click', () => startHole(holeK));
 document.getElementById('t-next')!.addEventListener('click', () => startHole(holeK + 1));
+document.getElementById('t-view')!.addEventListener('click', () => { fly = 0; overheadToggle = overhead = !overhead; });
 function showTouch(on: boolean): void {
   touchUi.style.display = on ? 'block' : 'none';
   document.body.classList.toggle('touch', on);
-  document.getElementById('help')!.textContent = on ? 'Drag across the screen to aim · hold PUTT, let go to putt'
+  document.getElementById('help')!.textContent = on ? 'Drag across the screen to aim · hold PUTT, let go to putt · 👁 overhead view'
     : document.getElementById('help')!.dataset.keys ?? '';
 }
 document.getElementById('help')!.dataset.keys = document.getElementById('help')!.textContent ?? '';
@@ -235,8 +272,10 @@ engine.runRenderLoop(() => {
   const wasRolling = ball.state === 'rolling';
   while (acc >= BALL.dt) {
     acc -= BALL.dt;
+    const pre = { ...ball.pos };
     const ev = stepBall(ball, h);
     if (ev === 'sunk') {
+      sink = { from: pre, at: now };
       card[holeK] = strokes;
       say(strokes === 1 ? 'HOLE IN ONE!  一発' : `IN!  ${scoreName(strokes - h.par)} · ${strokes} strokes`, 3);
       window.setTimeout(() => { if (ball.state === 'sunk') startHole(holeK + 1); }, 2600);
@@ -246,8 +285,12 @@ engine.runRenderLoop(() => {
   // Came to rest: aim at the cup when there's a clear line (the camera swings round behind it).
   if (wasRolling && ball.state === 'stopped') { const a = aimAtCup(h, ball.pos); if (a !== null) aim = nearestTurn(aim, a); }
   // Ball, aim dots, camera behind the aim.
-  ballMesh.position.set(ball.pos.x, BALL.r, ball.pos.z);
-  ballMesh.isVisible = ball.state !== 'sunk' && ball.state !== 'water';
+  // Sunk: the ball slides to the middle and drops to the bottom of the cup (looks only; the physics has it in already).
+  if (ball.state === 'sunk' && sink) {
+    const t = Math.min(1, (now - sink.at) / 220), e = t * t;
+    ballMesh.position.set(sink.from.x + (h.cup.x - sink.from.x) * Math.min(1, t * 2), BALL.r - e * (CUP_DEPTH - 0.002), sink.from.z + (h.cup.z - sink.from.z) * Math.min(1, t * 2));
+  } else ballMesh.position.set(ball.pos.x, BALL.r, ball.pos.z);
+  ballMesh.isVisible = ball.state !== 'water';
   const showAim = ball.state === 'stopped';
   // The preview: where the ball heads, straight and off the walls, for a short way only (slopes and sand
   // aren't shown: reading the green is the player's job). It grows with the meter while charging.
@@ -257,14 +300,29 @@ engine.runRenderLoop(() => {
     d.isVisible = !!p;
     if (p) d.position.set(p.x, 0.03, p.z);
   });
-  const wantAlpha = -Math.PI / 2 - aim;
-  if (showAim) camera.alpha += (wantAlpha - camera.alpha) * Math.min(1, dt * 6);
-  // Follow the ball (in place: assigning camera.target would keep the camera where it is and only turn it).
-  const k = Math.min(1, dt * (ball.state === 'rolling' ? 3 : 4));
-  camera.target.x += (ball.pos.x - camera.target.x) * k;
-  camera.target.z += (ball.pos.z - camera.target.z) * k;
-  // Pull back a little while it rolls, to see where it's going; close in again for the putt.
-  camera.radius += ((ball.state === 'rolling' ? 3.4 : 2.6) - camera.radius) * Math.min(1, dt * 2);
+  // Camera. Three views: the flyover at the start of a hole (cup to tee), the overhead map (hold Tab / the
+  // eye button), and the normal one behind the ball (zoom with the wheel or -/+, tilt with Up/Down or W/S).
+  const tilt = (keys.has('ArrowUp') || keys.has('KeyW') ? 1 : 0) - (keys.has('ArrowDown') || keys.has('KeyS') ? 1 : 0);
+  camTilt = Math.max(0.6, Math.min(1.4, camTilt - tilt * dt * 0.8));
+  if (fly > 0) fly = Math.max(0, fly - dt);
+  const bb = holeBox(h);
+  let want: { x: number; z: number; radius: number; beta: number; alpha: number | null; rate: number };
+  if (fly > 0) {
+    const t = 1 - fly / FLY, e = t * t * (3 - 2 * t);
+    want = { x: h.cup.x + (ball.pos.x - h.cup.x) * e, z: h.cup.z + (ball.pos.z - h.cup.z) * e, radius: 3.6, beta: 0.95, alpha: -Math.PI / 2 - aim, rate: 8 };
+  } else if (overhead) {
+    want = { x: (bb.x0 + bb.x1) / 2, z: (bb.z0 + bb.z1) / 2, radius: Math.max(bb.x1 - bb.x0, bb.z1 - bb.z0) * 1.25 + 1.5, beta: 0.12, alpha: -Math.PI / 2, rate: 5 };
+  } else {
+    // Pull back a little while it rolls, to see where it's going; close in again for the putt.
+    want = { x: ball.pos.x, z: ball.pos.z, radius: (ball.state === 'rolling' ? 3.4 : 2.6) * zoom, beta: camTilt, alpha: showAim ? -Math.PI / 2 - aim : null, rate: ball.state === 'rolling' ? 3 : 4 };
+  }
+  // Moved in place: assigning camera.target would keep the camera where it is and only turn it.
+  const k = Math.min(1, dt * want.rate);
+  camera.target.x += (want.x - camera.target.x) * k;
+  camera.target.z += (want.z - camera.target.z) * k;
+  camera.radius += (want.radius - camera.radius) * Math.min(1, dt * (overhead ? 5 : 2.5));
+  camera.beta += (want.beta - camera.beta) * Math.min(1, dt * 5);
+  if (want.alpha !== null) camera.alpha += (nearestTurn(camera.alpha, want.alpha) - camera.alpha) * Math.min(1, dt * 6);
   // HUD.
   const total = card.reduce<number>((s, v) => s + (v ?? 0), 0), parSum = HOLES.reduce((s, x, i) => s + (card[i] !== null ? x.par : 0), 0);
   hud.textContent = `HOLE ${holeK + 1}/${HOLES.length} · ${h.name} · PAR ${h.par} · STROKES ${strokes}   ·   CARD ${total}${parSum ? ` (${total - parSum >= 0 ? '+' : ''}${total - parSum})` : ''}`;

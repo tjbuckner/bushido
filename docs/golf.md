@@ -23,13 +23,39 @@ Everything else (power-ups, characters, more holes, hazards that move) waits unt
 6. **Dry run, then Friday.**
 
 ## Controls and camera (decided for the prototype)
-- **Camera:** behind the ball, low (third person), turning with your aim. Later: hold a key to see the
-  whole hole from above, to plan a bank shot.
+- **Camera:** behind the ball, low (third person), turning with your aim, with an overhead map to plan
+  bank shots (see Camera below).
 - **Aim:** left/right (arrows, A/D, mouse, stick); Shift for fine aim.
 - **Power:** hold, watch the meter rise and fall, release (Space, mouse button, pad button). Later idea:
   a perfect "kiai" release, like the quick-draw.
-- **Aim line:** dotted, short (up to 1.6 m at full power), follows the ball off walls, and does NOT bend
+- **Aim line:** dotted, short (up to 2.6 m at full power, 10 dots), follows the ball off walls, and does NOT bend
   for slopes, sand or ice: it helps with angles; reading the green is still the player's job.
+
+## Camera (in the prototype)
+- A flyover at the start of each hole, from the cup back to the tee (any key or tap skips it).
+- Hold Tab (or V; the eye button on phones) for the overhead map of the whole hole.
+- Mouse wheel or -/+ to zoom; Up/Down (W/S) to raise or lower the camera.
+- Later, if people want it: pinch to zoom on phones; turning the camera with the right stick.
+
+## Hazards to build (cheapest first)
+Done: walls, bamboo posts, ramps (slopes), sand, ice, water (+1 stroke, back to where you putted).
+
+| Hazard | What it does | Work |
+|---|---|---|
+| Stream | A current that carries the ball sideways (a slope zone, drawn as moving water) | tiny |
+| Cliff edge | A side with no rail: roll off and it's +1, like water | tiny |
+| Taiko drum bumper | A drum that bounces the ball off faster than it hit | small |
+| Humps and bowls | Real bumps in the felt (a mound, a dip around the cup) | medium: the felt gets heights |
+| Secret passage | Drop into a hole, pop out of another one further on | small |
+| Shoji doors | Paper doors that slide open and shut across the path: time it | medium (moving) |
+| Water wheel | Paddles turning through a gap | medium (moving) |
+| Swinging lantern | A pendulum that knocks the ball away | medium (moving) |
+| Wind | Gusts that push the ball (shown by blowing leaves), like Sunset Field | small |
+| Falling bamboo | A stalk you hit sways and drops across the lane for the next shot | medium |
+| Sleeping guard | Roll past too close and he wakes and kicks your ball back (a stealth hole) | medium-large |
+| Crumbling bridge | Planks fall away after a ball rolls over them | medium |
+
+Moving hazards run on the hole's clock, so every player online sees them in the same place.
 
 ## Hole shortlist (pick 6)
 | # | Hole | Idea | Par | New mechanic |

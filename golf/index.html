@@ -20,7 +20,7 @@
         background: #d0101acc; color: #fff; font: bold 20px ui-monospace, Consolas, monospace; letter-spacing: 1px; touch-action: none; }
       #putt:active { background: #8a0a12; }
       .tbtn { position: fixed; top: 34px; width: 52px; height: 40px; border: 2px solid #f0e8d8; background: #0008; color: #f0e8d8; font: 18px ui-monospace, Consolas, monospace; }
-      #t-restart { right: 76px; } #t-next { right: 16px; }
+      #t-view { right: 136px; } #t-restart { right: 76px; } #t-next { right: 16px; }
       body.touch #bar { right: 156px; }
     </style>
   </head>
@@ -28,9 +28,9 @@
     <canvas id="c"></canvas>
     <div id="hud"></div>
     <div id="msg"></div>
-    <div id="touch"><button id="putt">PUTT</button><button class="tbtn" id="t-restart" title="Restart hole">↺</button><button class="tbtn" id="t-next" title="Next hole">⇥</button></div>
+    <div id="touch"><button id="putt">PUTT</button><button class="tbtn" id="t-view" title="Overhead view">👁</button><button class="tbtn" id="t-restart" title="Restart hole">↺</button><button class="tbtn" id="t-next" title="Next hole">⇥</button></div>
     <div id="bar"><div id="fill"></div></div>
-    <div id="help">←/→ or mouse: aim (Shift: fine) · hold Space or the mouse button, release to putt · R restart hole · N next hole · L look · P PS1 · C CRT · <a href="../tools.html">tools</a></div>
+    <div id="help">←/→ or mouse: aim (Shift: fine) · hold Space or the mouse button, release to putt · hold Tab: overhead · wheel or −/+: zoom · ↑/↓: camera height · R restart · N next hole · L look · <a href="../tools.html">tools</a></div>
     <script type="module" src="/src/golf/main.ts"></script>
   </body>
 </html>
