@@ -57,7 +57,17 @@ Done: walls, bamboo posts, ramps (slopes), sand, ice, water (+1 stroke, back to 
 
 Moving hazards run on the hole's clock, so every player online sees them in the same place.
 
-## Hole shortlist (pick 6)
+## The course (picked 2026-12-29, grey-boxed in src/golf/holes.ts)
+1. Dojo floor (par 2): fast polished wood, two pillars.
+2. Bamboo grove (par 3): S-bend through the stalks.
+3. Koi pond bridge (par 3): narrow arched bridge, no rails, pond both sides.
+4. Castle gate (par 3): uphill ramp, a narrow gate, a stone lantern by the cup.
+5. Water wheel (par 3): the wheel's paddles block the channel; time the putt. The tail race nudges toward the cup.
+6. Ganryū Island (par 4): long beach hole, sand along the shore, tide pools, a beached boat.
+
+`tests/golf.ts` searches for the best score on each (a good player can make par on all of them).
+
+## Hole shortlist (the 9 we picked from)
 | # | Hole | Idea | Par | New mechanic |
 |---|---|---|---|---|
 | 1 | Dojo floor 道場 | Straight, polished wood: learn power | 2 | none |

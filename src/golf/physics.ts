@@ -10,14 +10,29 @@ export interface Vec2 { x: number; z: number }
 /** A wall from a to b (the ball bounces off either side). */
 export interface Wall { a: Vec2; b: Vec2 }
 /** A round bumper (bamboo stalk, rock, lantern). */
-export interface Post { at: Vec2; r: number }
+export interface Post { at: Vec2; r: number; kind?: 'bamboo' | 'pillar' | 'lantern' }   // kind: how the page draws it
+/** A solid block the page draws (a tower, a boat); its walls are listed in the hole's walls too. */
+export interface Block { x0: number; z0: number; x1: number; z1: number; height: number; colour: string }
 /** A rectangle of special ground. slope: the downhill pull (m/s², x and z); friction: multiplies rolling friction; water: ball is lost. */
-export interface Zone { x0: number; z0: number; x1: number; z1: number; slope?: Vec2; friction?: number; water?: boolean; name?: string }
+export interface Zone { x0: number; z0: number; x1: number; z1: number; slope?: Vec2; friction?: number; water?: boolean; name?: string; colour?: string }   // colour: the page's, presentation only
+
+/**
+ * A wall that is only there part of the time (a water wheel's paddle, a sliding door). Closed while
+ * (tick + offset) mod period < closed, in ticks of the hole's 240 Hz clock: whole numbers, so every
+ * screen agrees on exactly when it's shut.
+ */
+export interface Gate { wall: Wall; period: number; closed: number; offset?: number; name?: string }
+export const gateClosed = (g: Gate, tick: number): boolean => (tick + (g.offset ?? 0)) % g.period < g.closed;
 
 export interface Hole {
   name: string; jp: string; par: number;
   tee: Vec2; cup: Vec2;
   walls: Wall[]; posts: Post[]; zones: Zone[];
+  gates?: Gate[];
+  blocks?: Block[];
+  roll?: number;            // the whole hole's rolling friction, x BALL.roll (polished wood < 1)
+  /** Page colours: the checkered ground, the rails, the plinth (presentation only). */
+  look?: { ground: [string, string]; rail?: string; base?: string };
 }
 
 export const BALL = {
@@ -79,9 +94,10 @@ function bounceOff(b: Ball, cx: number, cz: number, reach: number): void {
 }
 
 /** One physics step. Returns events for sound and effects. */
-export function stepBall(b: Ball, h: Hole): 'wall' | 'sunk' | 'water' | null {
+export function stepBall(b: Ball, h: Hole, tick = 0): 'wall' | 'sunk' | 'water' | null {
   if (b.state !== 'rolling') return null;
   const dt = BALL.dt, g = ground(h, b.pos);
+  g.f *= h.roll ?? 1;
   // Slope pulls; friction slows it along its direction of travel.
   b.vel.x += g.sx * dt; b.vel.z += g.sz * dt;
   const sp = Math.sqrt(b.vel.x * b.vel.x + b.vel.z * b.vel.z);
@@ -92,6 +108,7 @@ export function stepBall(b: Ball, h: Hole): 'wall' | 'sunk' | 'water' | null {
   const before = b.vel.x * b.vel.x + b.vel.z * b.vel.z;
   for (const w of h.walls) collideWall(b, w);
   for (const p of h.posts) bounceOff(b, p.at.x, p.at.z, p.r + BALL.r);
+  if (h.gates) for (const gt of h.gates) if (gateClosed(gt, tick)) collideWall(b, gt.wall);
   const after = b.vel.x * b.vel.x + b.vel.z * b.vel.z;
   if (after < before * 0.9 && before > 0.2) ev = 'wall';
   // The cup: slow enough over it = in.
@@ -109,11 +126,11 @@ export function stepBall(b: Ball, h: Hole): 'wall' | 'sunk' | 'water' | null {
 export function fromWater(b: Ball): void { b.pos = { ...b.last }; b.vel = { x: 0, z: 0 }; b.state = 'stopped'; }
 
 /** Run a whole shot to the end (tests, ghost replays). Returns the end state and how many steps it took. */
-export function simulateShot(h: Hole, from: Vec2, dir: Vec2, power: number, maxSteps = 240 * 30): { ball: Ball; steps: number } {
+export function simulateShot(h: Hole, from: Vec2, dir: Vec2, power: number, maxSteps = 240 * 30, startTick = 0): { ball: Ball; steps: number } {
   const b = newBall(from);
   shoot(b, dir, power);
   let steps = 0;
-  while (b.state === 'rolling' && steps < maxSteps) { stepBall(b, h); steps++; }
+  while (b.state === 'rolling' && steps < maxSteps) { stepBall(b, h, startTick + steps); steps++; }
   return { ball: b, steps };
 }
 

@@ -25,7 +25,8 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 
 ## Samurai mini-golf (second game, prototype)
 - `golf/index.html` (page `golf/`), `src/golf/`: `physics.ts` (pure ball physics, same rules as src/sim: no DOM, random or trig),
-  `holes.ts` (holes as data), `preview.ts` (aim line), `main.ts` (page). Plan + hole shortlist: `docs/golf.md`. `tests/golf.ts`.
+  `holes.ts` (the 6-hole course + test holes as data; moving hazards are `Gate`s on the hole's 240 Hz tick clock), `preview.ts` (aim line),
+  `main.ts` (page; `?hole=N`, `?test=1`, `&look=game`). Plan, course, hazard list: `docs/golf.md`. `tests/golf.ts` (also checks each hole is makeable in par).
 
 ## Layout
 - `src/sim`: the game. Pure, deterministic, renderer-free. `stepWorld(world, intents[])` = one 60 Hz tick.

@@ -9,7 +9,10 @@ import { createScene } from '../render/setup';
 import { LOOK, LOOKS, flat, ps1Material, type LookId } from '../render/ps1';
 import { BALL, fromWater, newBall, shoot, stepBall, type Ball, type Hole, type Vec2 } from './physics';
 import { previewPath } from './preview';
-import { HOLES } from './holes';
+import { COURSE, TEST_HOLES, WHEEL } from './holes';
+import { TransformNode as TNode } from '@babylonjs/core/Meshes/transformNode';
+
+const HOLES = new URLSearchParams(location.search).get('test') === '1' ? TEST_HOLES : COURSE;   // ?test=1: the feel-test holes
 
 /**
  * Samurai mini-golf, grey-box prototype (golf/index.html). One player, the test holes, to tune the
@@ -31,6 +34,8 @@ attach(camera);
 
 // ---- the hole on screen ----
 const CELL = 0.2;
+let wheels: { node: TNode; g: NonNullable<Hole['gates']>[number] }[] = [];
+let tick = 0;   // the hole's clock (240 Hz physics steps since the hole began): moving hazards follow it
 const CUP_DEPTH = 0.15;   // deeper than the ball, so it disappears into the cup
 const PREVIEW_LEN = 2.6, PREVIEW_DOTS = 10;   // the aim line: at most this many metres (full meter), in this many dots
 let built: TransformNode[] = [];
@@ -38,10 +43,10 @@ let ballMesh: Mesh, aimDots: Mesh[] = [];
 
 const GROUND: Record<string, string> = { felt: '#2f6b3a', felt2: '#2a6234', sand: '#c9b27a', ice: '#bfe0ea', water: '#24486a', ramp: '#4f8a52' };
 function cellColour(h: Hole, p: Vec2, odd: boolean): string {
-  let c = odd ? GROUND.felt2! : GROUND.felt!;
+  let c = h.look ? h.look.ground[odd ? 1 : 0] : odd ? GROUND.felt2! : GROUND.felt!;
   for (const z of h.zones) {
     if (p.x < Math.min(z.x0, z.x1) || p.x > Math.max(z.x0, z.x1) || p.z < Math.min(z.z0, z.z1) || p.z > Math.max(z.z0, z.z1)) continue;
-    c = z.water ? GROUND.water! : z.friction !== undefined && z.friction > 1 ? GROUND.sand! : z.friction !== undefined ? GROUND.ice! : z.slope ? GROUND.ramp! : c;
+    c = z.colour ?? (z.water ? GROUND.water! : z.friction !== undefined && z.friction > 1 ? GROUND.sand! : z.friction !== undefined ? GROUND.ice! : z.slope ? GROUND.ramp! : c);
   }
   return c;
 }
@@ -94,7 +99,7 @@ function buildHole(h: Hole): void {
   // A dark plinth under it all, so the course floats in the night.
   const base = MeshBuilder.CreateBox('base', { width: x1 - x0 + 1.2, depth: z1 - z0 + 1.2, height: 0.3 }, scene);
   base.position.set((x0 + x1) / 2, -0.31, (z0 + z1) / 2);   // top 16 cm below the felt: room for the cup underneath
-  base.material = flat(scene, '#17120e');
+  base.material = flat(scene, h.look?.base ?? '#17120e');
   built.push(base);
   // Downhill chevrons on ramps.
   for (const z of h.zones) if (z.slope) {
@@ -116,15 +121,49 @@ function buildHole(h: Hole): void {
     const rail = MeshBuilder.CreateBox('rail', { width: 0.08, height: 0.22, depth: len + 0.08 }, scene);
     rail.position.set((w.a.x + w.b.x) / 2, -0.05, (w.a.z + w.b.z) / 2);
     rail.rotation.y = Math.atan2(dx, dz);
-    rail.material = flat(scene, '#5a3a24');
+    rail.material = flat(scene, h.look?.rail ?? '#5a3a24');
     built.push(rail);
   }
-  // Posts: bamboo stalks.
+  // Posts: bamboo stalks (tall, thin, green), dojo pillars (tall, dark wood), stone lanterns (short, with a cap).
   for (const p of h.posts) {
-    const s = MeshBuilder.CreateCylinder('post', { diameter: p.r * 2, height: 1.6, tessellation: 6 }, scene);
-    s.position.set(p.at.x, 0.8, p.at.z);
-    s.material = flat(scene, '#8fa85a');
+    const kind = p.kind ?? 'bamboo', tall = kind === 'lantern' ? 0.45 : kind === 'pillar' ? 1.4 : 1.6;
+    const s = MeshBuilder.CreateCylinder('post', { diameter: p.r * 2, height: tall, tessellation: kind === 'lantern' ? 4 : 6 }, scene);
+    s.position.set(p.at.x, tall / 2, p.at.z);
+    s.material = flat(scene, kind === 'lantern' ? '#9a9486' : kind === 'pillar' ? '#4a2c18' : '#8fa85a');
     built.push(s);
+    if (kind === 'lantern') {
+      const cap = MeshBuilder.CreateCylinder('cap', { diameterTop: 0.04, diameterBottom: p.r * 3.2, height: 0.16, tessellation: 4 }, scene);
+      cap.position.set(p.at.x, tall + 0.08, p.at.z); cap.material = flat(scene, '#7a7468');
+      built.push(cap);
+    }
+  }
+  // Blocks: gate towers, the boat.
+  for (const k of h.blocks ?? []) {
+    const bx = MeshBuilder.CreateBox('block', { width: k.x1 - k.x0, depth: k.z1 - k.z0, height: k.height + 0.16 }, scene);
+    bx.position.set((k.x0 + k.x1) / 2, (k.height - 0.16) / 2, (k.z0 + k.z1) / 2);
+    bx.material = flat(scene, k.colour);
+    built.push(bx);
+  }
+  // The water wheel(s): 8 paddles on a wheel whose axle runs across the channel; a paddle is at the
+  // bottom in the middle of each closed window (the physics only knows the gate is shut).
+  wheels = [];
+  for (const g of h.gates ?? []) {
+    const node = new TNode('wheel', scene);
+    const cx = (g.wall.a.x + g.wall.b.x) / 2, cz = (g.wall.a.z + g.wall.b.z) / 2, w = Math.abs(g.wall.b.x - g.wall.a.x) || 1;
+    node.position.set(cx, WHEEL.height, cz);
+    for (let k = 0; k < WHEEL.paddles; k++) {
+      const a = (k / WHEEL.paddles) * Math.PI * 2;
+      const p = MeshBuilder.CreateBox('paddle', { width: w - 0.04, height: 0.34, depth: 0.04 }, scene);
+      p.parent = node; p.position.set(0, -Math.cos(a) * (WHEEL.radius - 0.17), Math.sin(a) * (WHEEL.radius - 0.17)); p.rotation.x = a;
+      p.material = flat(scene, '#6a4a2c');
+      const spoke = MeshBuilder.CreateBox('spoke', { width: 0.05, height: WHEEL.radius, depth: 0.05 }, scene);
+      spoke.parent = node; spoke.position.set(0, -Math.cos(a) * WHEEL.radius / 2, Math.sin(a) * WHEEL.radius / 2); spoke.rotation.x = a;
+      spoke.material = flat(scene, '#4a3220');
+    }
+    const axle = MeshBuilder.CreateCylinder('axle', { diameter: 0.1, height: w + 0.5, tessellation: 6 }, scene);
+    axle.parent = node; axle.rotation.z = Math.PI / 2; axle.material = flat(scene, '#2e2016');
+    built.push(node);
+    wheels.push({ node, g });
   }
   // The cup and its flag (red: the one colour the film look keeps).
   // A real cup: an open tube seen from inside, and a floor, 15 cm down (the flag stands at its back edge).
@@ -166,7 +205,7 @@ function startHole(k: number): void {
   // The flyover starts over the cup and glides back to the tee (any key or tap skips it).
   camera.target.set(h.cup.x, 0, h.cup.z);
   camera.radius = 3.6; camera.beta = 0.95;
-  fly = FLY; sink = null;
+  fly = FLY; sink = null; tick = 0;
   buildHole(h);
   say(`${h.jp}  ${h.name.toUpperCase()} · PAR ${h.par}`, 2.5);
 }
@@ -273,7 +312,8 @@ engine.runRenderLoop(() => {
   while (acc >= BALL.dt) {
     acc -= BALL.dt;
     const pre = { ...ball.pos };
-    const ev = stepBall(ball, h);
+    const ev = stepBall(ball, h, tick);
+    tick++;
     if (ev === 'sunk') {
       sink = { from: pre, at: now };
       card[holeK] = strokes;
@@ -294,6 +334,7 @@ engine.runRenderLoop(() => {
   const showAim = ball.state === 'stopped';
   // The preview: where the ball heads, straight and off the walls, for a short way only (slopes and sand
   // aren't shown: reading the green is the player's job). It grows with the meter while charging.
+  for (const { node, g } of wheels) node.rotation.x = ((Math.PI * 2) / WHEEL.paddles) * ((tick + (g.offset ?? 0)) / g.period - g.closed / g.period / 2);
   const path = showAim ? previewPath(h, ball.pos, { x: Math.sin(aim), z: Math.cos(aim) }, PREVIEW_LEN * (charging ? 0.5 + meter() * 0.5 : 0.6), PREVIEW_DOTS) : [];
   aimDots.forEach((d, i) => {
     const p = path[i];
