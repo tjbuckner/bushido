@@ -143,12 +143,28 @@ function startHole(k: number): void {
   const h = HOLES[holeK]!;
   ball = newBall(h.tee);
   strokes = 0;
-  aim = 0;   // straight down the first stretch
+  aim = aimAtCup(h, ball.pos) ?? 0;   // at the cup if there's a clear line, else straight down the first stretch
+  camera.alpha = -Math.PI / 2 - aim;
+  camera.target.set(h.tee.x, 0, h.tee.z);
   buildHole(h);
   say(`${h.jp}  ${h.name.toUpperCase()} · PAR ${h.par}`, 2.5);
 }
+/** The aim straight at the cup, if no wall is in the way (a helpful start; the player still adjusts). */
+function aimAtCup(h: Hole, from: Vec2): number | null {
+  const dx = h.cup.x - from.x, dz = h.cup.z - from.z;
+  const cross = (ax: number, az: number, bx: number, bz: number) => ax * bz - az * bx;
+  for (const w of h.walls) {
+    const ex = w.b.x - w.a.x, ez = w.b.z - w.a.z, den = cross(dx, dz, ex, ez);
+    if (Math.abs(den) < 1e-9) continue;
+    const t = cross(w.a.x - from.x, w.a.z - from.z, ex, ez) / den, u = cross(w.a.x - from.x, w.a.z - from.z, dx, dz) / den;
+    if (t > 0 && t < 1 && u >= 0 && u <= 1) return null;
+  }
+  return Math.atan2(dx, dz);
+}
 const say = (text: string, secs: number) => { message = text; messageUntil = performance.now() + secs * 1000; };
 const meter = () => { const t = (chargeT % METER_PERIOD) / METER_PERIOD; return t < 0.5 ? t * 2 : 2 - t * 2; };
+/** `to`, plus or minus whole turns, so it's the shortest way round from `from` (the camera doesn't spin). */
+const nearestTurn = (from: number, to: number) => to + Math.round((from - to) / (2 * Math.PI)) * 2 * Math.PI;
 const scoreName = (d: number) => (d <= -3 ? 'ALBATROSS' : d === -2 ? 'EAGLE' : d === -1 ? 'BIRDIE' : d === 0 ? 'PAR' : d === 1 ? 'BOGEY' : d === 2 ? 'DOUBLE BOGEY' : `+${d}`);
 
 function release(): void {
@@ -173,10 +189,37 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyC') toggleCrt();
 });
 window.addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'Space') release(); });
-canvas.addEventListener('pointerdown', () => { if (ball.state === 'stopped') { charging = true; chargeT = 0; } });
-window.addEventListener('pointerup', () => release());
+// Mouse: press and hold the button to charge. Touch: drag across the screen to aim; the PUTT button charges.
+const startCharge = () => { if (ball.state === 'stopped' && !charging) { charging = true; chargeT = 0; } };
+let touchAim: { id: number; x: number } | null = null;
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') { showTouch(true); touchAim = { id: e.pointerId, x: e.clientX }; return; }
+  startCharge();
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (touchAim?.id !== e.pointerId || charging || ball.state !== 'stopped') return;
+  aim += (e.clientX - touchAim.x) * (2.2 / innerWidth);   // a full swipe across the screen turns about 125°
+  touchAim.x = e.clientX;
+});
+window.addEventListener('pointerup', (e) => { if (touchAim?.id === e.pointerId) { touchAim = null; return; } if (e.pointerType !== 'touch') release(); });
+window.addEventListener('pointercancel', (e) => { if (touchAim?.id === e.pointerId) touchAim = null; });
+// On-screen buttons for phones and tablets (shown when the device's main pointer is a finger, or on the first touch).
+const putt = document.getElementById('putt')!, touchUi = document.getElementById('touch')!;
+putt.addEventListener('pointerdown', (e) => { e.preventDefault(); putt.setPointerCapture(e.pointerId); startCharge(); });
+putt.addEventListener('pointerup', () => release());
+putt.addEventListener('pointercancel', () => { charging = false; });
+document.getElementById('t-restart')!.addEventListener('click', () => startHole(holeK));
+document.getElementById('t-next')!.addEventListener('click', () => startHole(holeK + 1));
+function showTouch(on: boolean): void {
+  touchUi.style.display = on ? 'block' : 'none';
+  document.body.classList.toggle('touch', on);
+  document.getElementById('help')!.textContent = on ? 'Drag across the screen to aim · hold PUTT, let go to putt'
+    : document.getElementById('help')!.dataset.keys ?? '';
+}
+document.getElementById('help')!.dataset.keys = document.getElementById('help')!.textContent ?? '';
+showTouch(matchMedia('(pointer: coarse)').matches);
 // Mouse: move left/right while not charging to aim.
-canvas.addEventListener('pointermove', (e) => { if (!charging && e.buttons === 0 && document.pointerLockElement !== canvas) aim += e.movementX * 0.004; });
+canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !charging && e.buttons === 0 && ball.state === 'stopped') aim += e.movementX * 0.004; });
 
 const hud = document.getElementById('hud')!, msg = document.getElementById('msg')!, bar = document.getElementById('bar')!, fill = document.getElementById('fill')!;
 let acc = 0, last = performance.now();
@@ -189,6 +232,7 @@ engine.runRenderLoop(() => {
   if (ball.state === 'stopped' && !charging) aim += turn * dt * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 0.25 : 1.4);
   if (charging) chargeT += dt;
   acc += dt;
+  const wasRolling = ball.state === 'rolling';
   while (acc >= BALL.dt) {
     acc -= BALL.dt;
     const ev = stepBall(ball, h);
@@ -199,6 +243,8 @@ engine.runRenderLoop(() => {
     }
     if (ev === 'water') { say('INTO THE POND · +1 stroke', 1.6); strokes++; window.setTimeout(() => fromWater(ball), 700); }
   }
+  // Came to rest: aim at the cup when there's a clear line (the camera swings round behind it).
+  if (wasRolling && ball.state === 'stopped') { const a = aimAtCup(h, ball.pos); if (a !== null) aim = nearestTurn(aim, a); }
   // Ball, aim dots, camera behind the aim.
   ballMesh.position.set(ball.pos.x, BALL.r, ball.pos.z);
   ballMesh.isVisible = ball.state !== 'sunk' && ball.state !== 'water';
@@ -213,7 +259,12 @@ engine.runRenderLoop(() => {
   });
   const wantAlpha = -Math.PI / 2 - aim;
   if (showAim) camera.alpha += (wantAlpha - camera.alpha) * Math.min(1, dt * 6);
-  camera.target = Vector3.Lerp(camera.target, new Vector3(ball.pos.x, 0, ball.pos.z), Math.min(1, dt * 4));
+  // Follow the ball (in place: assigning camera.target would keep the camera where it is and only turn it).
+  const k = Math.min(1, dt * (ball.state === 'rolling' ? 3 : 4));
+  camera.target.x += (ball.pos.x - camera.target.x) * k;
+  camera.target.z += (ball.pos.z - camera.target.z) * k;
+  // Pull back a little while it rolls, to see where it's going; close in again for the putt.
+  camera.radius += ((ball.state === 'rolling' ? 3.4 : 2.6) - camera.radius) * Math.min(1, dt * 2);
   // HUD.
   const total = card.reduce<number>((s, v) => s + (v ?? 0), 0), parSum = HOLES.reduce((s, x, i) => s + (card[i] !== null ? x.par : 0), 0);
   hud.textContent = `HOLE ${holeK + 1}/${HOLES.length} · ${h.name} · PAR ${h.par} · STROKES ${strokes}   ·   CARD ${total}${parSum ? ` (${total - parSum >= 0 ? '+' : ''}${total - parSum})` : ''}`;
@@ -224,4 +275,4 @@ engine.runRenderLoop(() => {
 });
 
 startHole(Number(new URLSearchParams(location.search).get('hole') ?? 1) - 1);
-(globalThis as unknown as { __golf: object }).__golf = { get ball() { return ball; }, get hole() { return holeK; }, shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; } };
+(globalThis as unknown as { __golf: object }).__golf = { get cam() { return { x: camera.target.x, z: camera.target.z, alpha: camera.alpha }; }, get aim() { return aim; }, get ball() { return ball; }, get hole() { return holeK; }, shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; } };
