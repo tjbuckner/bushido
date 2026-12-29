@@ -9,6 +9,11 @@ import { createScene } from '../render/setup';
 import { LOOK, LOOKS, flat, ps1Material, type LookId } from '../render/ps1';
 import { BALL, fromWater, newBall, shoot, stepBall, type Ball, type Hole, type Vec2 } from './physics';
 import { previewPath } from './preview';
+import { GolfOnline, type ShotMsg } from './online';
+import { MAX_STROKES } from './round';
+import { bestShot, distanceField } from './plan';
+import { flatOwn } from '../render/ps1';
+import { Matrix } from '@babylonjs/core/Maths/math.vector';
 import { COURSE, TEST_HOLES, WHEEL } from './holes';
 import { TransformNode as TNode } from '@babylonjs/core/Meshes/transformNode';
 
@@ -199,7 +204,8 @@ function startHole(k: number): void {
   holeK = (k + HOLES.length) % HOLES.length;
   const h = HOLES[holeK]!;
   ball = newBall(h.tee);
-  strokes = 0;
+  strokes = 0; holeDone = false; botNext = performance.now() + 3200; plan = null;
+  resetGhosts(h);
   aim = aimAtCup(h, ball.pos) ?? 0;   // at the cup if there's a clear line, else straight down the first stretch
   camera.alpha = -Math.PI / 2 - aim;
   // The flyover starts over the cup and glides back to the tee (any key or tap skips it).
@@ -238,12 +244,72 @@ const scoreName = (d: number) => (d <= -3 ? 'ALBATROSS' : d === -2 ? 'EAGLE' : d
 function release(): void {
   if (!charging) return;
   charging = false;
-  if (ball.state !== 'stopped') return;
   const p = meter();
   if (p < 0.03) return;   // a tap: cancelled
-  shoot(ball, { x: Math.sin(aim), z: Math.cos(aim) }, p);
-  strokes++;
+  doShot({ x: Math.sin(aim), z: Math.cos(aim) }, p);
 }
+/** Putt (the player or the bot). Online, everyone else replays the same shot from the same hole tick. */
+function doShot(dir: Vec2, power: number): void {
+  if (ball.state !== 'stopped' || holeDone || !playing() || document.getElementById('lobby')!.style.display !== 'none') return;
+  const from = { ...ball.pos };
+  shoot(ball, dir, power);
+  strokes++;
+  online.shot({ t: 'shot', hole: holeK, n: strokes, from, dir, power, tick });
+}
+/** Holed out, or picked up after MAX_STROKES. Solo: on to the next hole. Online: wait for everyone. */
+function finishHole(n: number, sunk: boolean): void {
+  if (holeDone) return;
+  holeDone = true;
+  const h = HOLES[holeK]!;
+  if (!sunk) say(`PICKED UP · ${n}`, 2.5);
+  if (online.party) {
+    online.done(holeK, n);
+    window.setTimeout(() => { const w = online.waitingFor(); if (holeDone && w.length && online.round.hole === holeK) say(`Waiting for ${w.join(', ')}…`, 30); }, 2400);
+    return;
+  }
+  card[holeK] = n;
+  void h;
+  window.setTimeout(() => { if (holeDone) startHole(holeK + 1); }, 2600);
+}
+/** Is there a hole to play? (Online: only during a round. Solo: always.) */
+const playing = () => !online.party || online.round.playing;
+let holeDone = false, botNext = 0, plan: ReturnType<typeof distanceField> | null = null;
+const BOT = new URLSearchParams(location.search).get('bot') === '1';   // dev/tests: a bot putts for you
+
+// ---- other players: ghost balls (each replays its owner's shots exactly) with name tags ----
+interface Ghost { ball: Ball; tick: number; mesh: Mesh; tag: HTMLElement; sinkAt: number; n: number }
+/** Where every shot ended, mine and the ghosts' (tests compare them across browsers: they must match exactly). */
+type ShotEnd = { id: string; hole: number; n: number; x: number; z: number; state: string };
+const shotLog: ShotEnd[] = [];
+const ghosts = new Map<string, Ghost>();
+const GHOST_COLOURS = ['#d0101a', '#6fa0ff', '#7ccf6a', '#e0a040', '#e07ab8', '#9be0e0', '#c0a0ff'];
+const tags = document.getElementById('tags')!;
+function ghostOf(id: string): Ghost {
+  let g = ghosts.get(id);
+  if (!g) {
+    const mesh = MeshBuilder.CreateSphere(`ghost-${id}`, { diameter: BALL.r * 2, segments: 6 }, scene);
+    const mat = flatOwn(scene, GHOST_COLOURS[ghosts.size % GHOST_COLOURS.length]!, `ghost-${id}`);
+    mat.alpha = 0.6;
+    mesh.material = mat;
+    const tag = document.createElement('div');
+    tag.className = 'tag';
+    tags.appendChild(tag);
+    g = { ball: newBall(HOLES[holeK]!.tee), tick: 0, mesh, tag, sinkAt: 0, n: 0 };
+    ghosts.set(id, g);
+  }
+  return g;
+}
+function resetGhosts(h: Hole): void {
+  for (const id of online.ids()) if (id !== online.me) { const g = ghostOf(id); g.ball = newBall(h.tee); g.sinkAt = 0; }
+}
+function ghostShot(id: string, m: ShotMsg): void {
+  if (m.hole !== holeK) return;
+  const g = ghostOf(id);
+  g.ball = newBall(m.from);
+  shoot(g.ball, m.dir, m.power);
+  g.tick = m.tick; g.n = m.n;
+}
+function dropGhost(id: string): void { const g = ghosts.get(id); if (g) { g.mesh.dispose(); g.tag.remove(); ghosts.delete(id); } }
 
 const keys = new Set<string>();
 window.addEventListener('keydown', (e) => {
@@ -255,8 +321,8 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoom = Math.min(2.2, zoom * 1.15);
   if (e.code === 'Equal' || e.code === 'NumpadAdd') zoom = Math.max(0.55, zoom / 1.15);
   if (e.code === 'Space' && ball.state === 'stopped') { charging = true; chargeT = 0; }
-  if (e.code === 'KeyR') startHole(holeK);
-  if (e.code === 'KeyN') startHole(holeK + 1);
+  if (e.code === 'KeyR' && !online.party) startHole(holeK);
+  if (e.code === 'KeyN' && !online.party) startHole(holeK + 1);
   if (e.code === 'KeyL') setLook(lookK + 1);
   if (e.code === 'KeyP') togglePs1();
   if (e.code === 'KeyC') toggleCrt();
@@ -283,8 +349,8 @@ const putt = document.getElementById('putt')!, touchUi = document.getElementById
 putt.addEventListener('pointerdown', (e) => { e.preventDefault(); putt.setPointerCapture(e.pointerId); startCharge(); });
 putt.addEventListener('pointerup', () => release());
 putt.addEventListener('pointercancel', () => { charging = false; });
-document.getElementById('t-restart')!.addEventListener('click', () => startHole(holeK));
-document.getElementById('t-next')!.addEventListener('click', () => startHole(holeK + 1));
+document.getElementById('t-restart')!.addEventListener('click', () => { if (!online.party) startHole(holeK); });
+document.getElementById('t-next')!.addEventListener('click', () => { if (!online.party) startHole(holeK + 1); });
 document.getElementById('t-view')!.addEventListener('click', () => { fly = 0; overheadToggle = overhead = !overhead; });
 function showTouch(on: boolean): void {
   touchUi.style.display = on ? 'block' : 'none';
@@ -311,16 +377,37 @@ engine.runRenderLoop(() => {
   const wasRolling = ball.state === 'rolling';
   while (acc >= BALL.dt) {
     acc -= BALL.dt;
-    const pre = { ...ball.pos };
+    const pre = { ...ball.pos }, wasRollingNow = ball.state === 'rolling';
     const ev = stepBall(ball, h, tick);
     tick++;
+    if (wasRollingNow && ball.state !== 'rolling') shotLog.push({ id: online.me || 'me', hole: holeK, n: strokes, x: ball.pos.x, z: ball.pos.z, state: ball.state });
     if (ev === 'sunk') {
       sink = { from: pre, at: now };
-      card[holeK] = strokes;
       say(strokes === 1 ? 'HOLE IN ONE!  一発' : `IN!  ${scoreName(strokes - h.par)} · ${strokes} strokes`, 3);
-      window.setTimeout(() => { if (ball.state === 'sunk') startHole(holeK + 1); }, 2600);
+      finishHole(strokes, true);
     }
-    if (ev === 'water') { say('INTO THE POND · +1 stroke', 1.6); strokes++; window.setTimeout(() => fromWater(ball), 700); }
+    if (ev === 'water') {
+      say('INTO THE POND · +1 stroke', 1.6); strokes++;
+      const b = ball;
+      window.setTimeout(() => { if (ball === b) { fromWater(b); if (strokes >= MAX_STROKES) finishHole(MAX_STROKES, false); } }, 700);
+    }
+    // Ghosts step on their owner's clock, so they end exactly where the owner's ball did.
+    for (const g of ghosts.values()) {
+      if (g.ball.state !== 'rolling') continue;
+      const gev = stepBall(g.ball, h, g.tick++);
+      if (g.ball.state !== 'rolling') shotLog.push({ id: [...ghosts].find(([, x]) => x === g)![0], hole: holeK, n: g.n, x: g.ball.pos.x, z: g.ball.pos.z, state: g.ball.state });
+      if (gev === 'sunk') g.sinkAt = now;
+      if (gev === 'water') { const gb = g.ball; window.setTimeout(() => { if (g.ball === gb) fromWater(gb); }, 700); }
+    }
+  }
+  if (wasRolling && ball.state === 'stopped' && strokes >= MAX_STROKES) finishHole(MAX_STROKES, false);
+  // Bot (dev/tests): a short think, then the best shot it can find from here at this moment of the hole clock.
+  if (BOT && ball.state === 'stopped' && !holeDone && playing() && fly <= 0 && now > botNext) {
+    plan ??= distanceField(h);
+    const s = bestShot(h, ball.pos, tick, plan, undefined, 10);
+    aim = Math.atan2(s.dir.x, s.dir.z);
+    doShot(s.dir, s.power);
+    botNext = now + 1800;
   }
   // Came to rest: aim at the cup when there's a clear line (the camera swings round behind it).
   if (wasRolling && ball.state === 'stopped') { const a = aimAtCup(h, ball.pos); if (a !== null) aim = nearestTurn(aim, a); }
@@ -364,14 +451,38 @@ engine.runRenderLoop(() => {
   camera.radius += (want.radius - camera.radius) * Math.min(1, dt * (overhead ? 5 : 2.5));
   camera.beta += (want.beta - camera.beta) * Math.min(1, dt * 5);
   if (want.alpha !== null) camera.alpha += (nearestTurn(camera.alpha, want.alpha) - camera.alpha) * Math.min(1, dt * 6);
+  // Ghosts and their name tags (projected to the screen).
+  const vp = camera.viewport.toGlobal(canvas.clientWidth, canvas.clientHeight), tm = scene.getTransformMatrix();
+  for (const [id, g] of ghosts) {
+    const sunkFor = g.ball.state === 'sunk' ? now - g.sinkAt : -1;
+    g.mesh.isVisible = g.ball.state !== 'water' && sunkFor < 300;
+    g.mesh.position.set(g.ball.pos.x, sunkFor >= 0 ? BALL.r - Math.min(1, sunkFor / 220) * CUP_DEPTH : BALL.r, g.ball.pos.z);
+    const sp = Vector3.Project(new Vector3(g.ball.pos.x, 0.22, g.ball.pos.z), Matrix.Identity(), tm, vp);
+    const show = g.mesh.isVisible && sp.z > 0 && sp.z < 1;
+    g.tag.style.display = show ? 'block' : 'none';
+    if (show) { g.tag.textContent = online.nameOf(id); g.tag.style.transform = `translate(${Math.round(sp.x)}px, ${Math.round(sp.y)}px) translate(-50%, -100%)`; }
+  }
   // HUD.
   const total = card.reduce<number>((s, v) => s + (v ?? 0), 0), parSum = HOLES.reduce((s, x, i) => s + (card[i] !== null ? x.par : 0), 0);
-  hud.textContent = `HOLE ${holeK + 1}/${HOLES.length} · ${h.name} · PAR ${h.par} · STROKES ${strokes}   ·   CARD ${total}${parSum ? ` (${total - parSum >= 0 ? '+' : ''}${total - parSum})` : ''}`;
+  hud.textContent = `HOLE ${holeK + 1}/${HOLES.length} · ${h.name} · PAR ${h.par} · STROKES ${strokes}` + (online.party ? '' : `   ·   CARD ${total}${parSum ? ` (${total - parSum >= 0 ? '+' : ''}${total - parSum})` : ''}`);
   msg.textContent = now < messageUntil ? message : '';
   bar.style.visibility = charging ? 'visible' : 'hidden';
   fill.style.height = `${Math.round(meter() * 100)}%`;
   scene.render();
 });
 
-startHole(Number(new URLSearchParams(location.search).get('hole') ?? 1) - 1);
-(globalThis as unknown as { __golf: object }).__golf = { get cam() { return { x: camera.target.x, z: camera.target.z, alpha: camera.alpha }; }, get aim() { return aim; }, get ball() { return ball; }, get hole() { return holeK; }, shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; } };
+// ---- start: the lobby (solo or a room), or straight into a hole for dev links (?hole=N, ?test=1) ----
+const q = new URLSearchParams(location.search);
+const online = new GolfOnline({
+  holes: HOLES,
+  startHole: (k) => startHole(k),
+  ghostShot, gone: dropGhost,
+  name: () => localStorage.getItem('chanbara.name') ?? 'Player',
+  look: () => localStorage.getItem('chanbara.look') ?? 'musashi',
+  solo: () => startHole(0),
+});
+startHole(Number(q.get('hole') ?? 1) - 1);
+if (q.get('hole') || q.get('test') === '1') document.getElementById('lobby')!.style.display = 'none';
+else if (q.get('host')) { online.autoStart = Math.max(1, Number(q.get('players') ?? 2)); void online.host(q.get('host')!.toUpperCase()); }   // dev: fixed room, starts once N are in
+else if (q.get('room')) void online.join(q.get('room')!);
+(globalThis as unknown as { __golf: object }).__golf = { get shots() { return shotLog; }, get online() { return { me: online.me, playing: online.round.playing, hole: online.round.hole, card: online.round.card, members: online.ids() }; }, get cam() { return { x: camera.target.x, z: camera.target.z, alpha: camera.alpha }; }, get aim() { return aim; }, get ball() { return ball; }, get hole() { return holeK; }, shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; } };

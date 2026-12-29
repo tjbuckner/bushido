@@ -30,7 +30,8 @@ export async function iceConfig(): Promise<{ iceServers: RTCIceServer[] } | unde
 const ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
 export const newRoomCode = () => Array.from({ length: 4 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
 export const normalizeCode = (s: string) => s.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
-export const peerId = (code: string) => `chanbara-clash-room-${code}`;
+/** The PeerJS id behind a room code. Each game has its own namespace, so a golf code never finds a duel room. */
+export const peerId = (code: string, game = 'chanbara') => (game === 'chanbara' ? `chanbara-clash-room-${code}` : `chanbara-${game}-room-${code}`);
 
 export interface StartSettings { seed: number; stage: string; variant?: 'normal' | 'sil'; rules: Ruleset; costumes: number[]; firstTo: number; structure?: Structure; teamSize?: number; queue?: number; teams?: boolean }
 

@@ -61,6 +61,7 @@ export type PartyMsg =
   | { k: 'feed'; start: number; ins: number[] }                               // host -> spectators: confirmed frames' inputs, flattened
   | { k: 'end' }                                                               // host -> all: back to the lobby
   | { k: 'call'; ids: string[]; secs: number | null }                         // host -> all: "get ready", these two are up next (secs: auto-start)
+  | { k: 'app'; d: unknown; from?: string }                                   // another game's own message (golf): guest -> host (from filled in) -> all
   | { k: 'ping'; t: number } | { k: 'pong'; t: number }
   | { k: 'bye'; why?: string };
 
@@ -146,9 +147,9 @@ export class Party {
   member(id: string): Member | undefined { return this.members.find((m) => m.id === id); }
 
   /** Create a room. Resolves once the room exists. */
-  static async host(code: string, me: { name: string; look: string }): Promise<Party> {
+  static async host(code: string, me: { name: string; look: string }, game = 'chanbara'): Promise<Party> {
     const config = await iceConfig();
-    const peer = new Peer(peerId(code), config ? { config } : {});
+    const peer = new Peer(peerId(code, game), config ? { config } : {});
     return new Promise((resolve, reject) => {
       const p = new Party(peer, 'host', code);
       p.me = 'H';
@@ -168,7 +169,7 @@ export class Party {
   }
 
   /** Join a room. Resolves once connected (the host's welcome and roster follow). */
-  static async join(code: string, me: { name: string; look: string }): Promise<Party> {
+  static async join(code: string, me: { name: string; look: string }, game = 'chanbara'): Promise<Party> {
     const config = await iceConfig();
     const peer = new Peer(config ? { config } : {});
     return new Promise((resolve, reject) => {
@@ -177,7 +178,7 @@ export class Party {
       const timer = setTimeout(() => fail('Could not reach that room. Check the code, or the host may have left.'), 12000);
       peer.on('error', (e) => { clearTimeout(timer); fail(e.type === 'peer-unavailable' ? `No room called ${code}.` : `Network error: ${e.type}`); });
       peer.on('open', () => {
-        const conn = peer.connect(peerId(code), { reliable: true, serialization: 'json' });
+        const conn = peer.connect(peerId(code, game), { reliable: true, serialization: 'json' });
         p.attach('H', conn);
         conn.on('open', () => { clearTimeout(timer); p.toHost({ k: 'hello', name: me.name, look: me.look, v: BUILD_ID }); resolve(p); });
       });
@@ -237,6 +238,7 @@ export class Party {
       return;
     }
     if (w.k === 'net') { this.relayNet(c.id, w.m); return; }
+    if (w.k === 'app') { this.broadcast({ k: 'app', d: w.d, from: c.id }); return; }
     if (w.k === 'bye') { this.lost(c.id); c.conn.close(); }
   }
 
@@ -295,6 +297,12 @@ export class Party {
   sendNet(m: NetMsg): void {
     if (this.isHost) this.relayNet(this.me, m);
     else this.toHost({ k: 'net', m });
+  }
+
+  /** Another game's message to everyone in the room (the sender included, as with chat). */
+  sendApp(d: unknown): void {
+    if (this.isHost) this.broadcast({ k: 'app', d, from: this.me });
+    else this.toHost({ k: 'app', d });
   }
 
   say(text: string): void {

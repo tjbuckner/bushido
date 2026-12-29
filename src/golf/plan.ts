@@ -1,0 +1,75 @@
+import { BALL, simulateShot, type Hole, type Vec2 } from './physics';
+
+/**
+ * Shot planning, for the putting bot (online tests, solo practice partner) and tests/golf.ts:
+ * a walking-distance map to the cup and a search over shots. Pure, like physics.ts.
+ */
+
+/** Even-odd inside test over all walls (inner loops such as towers and the boat count as outside). */
+export function insideWalls(h: Hole, p: Vec2): boolean {
+  let n = false;
+  for (const { a, b } of h.walls) if ((a.z > p.z) !== (b.z > p.z) && p.x < a.x + ((p.z - a.z) / (b.z - a.z)) * (b.x - a.x)) n = !n;
+  return n;
+}
+
+export function holeBounds(h: Hole): { x0: number; x1: number; z0: number; z1: number } {
+  const xs = h.walls.flatMap((w) => [w.a.x, w.b.x]), zs = h.walls.flatMap((w) => [w.a.z, w.b.z]);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
+}
+
+/** Walking distance to the cup on a 10 cm grid, around walls, posts and water: "how far is this from holing out". */
+export function distanceField(h: Hole): (p: Vec2) => number {
+  const bb = holeBounds(h), G = 0.1, nx = Math.ceil((bb.x1 - bb.x0) / G), nz = Math.ceil((bb.z1 - bb.z0) / G);
+  const at = (i: number, j: number) => ({ x: bb.x0 + (i + 0.5) * G, z: bb.z0 + (j + 0.5) * G });
+  const segD = (p: Vec2, a: Vec2, b: Vec2) => {
+    const ex = b.x - a.x, ez = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * ex + (p.z - a.z) * ez) / (ex * ex + ez * ez || 1)));
+    const dx = p.x - a.x - ex * t, dz = p.z - a.z - ez * t;
+    return Math.sqrt(dx * dx + dz * dz);
+  };
+  const open = (p: Vec2) => insideWalls(h, p)
+    && !h.zones.some((z) => z.water && p.x >= Math.min(z.x0, z.x1) && p.x <= Math.max(z.x0, z.x1) && p.z >= Math.min(z.z0, z.z1) && p.z <= Math.max(z.z0, z.z1))
+    && h.walls.every((w) => segD(p, w.a, w.b) > BALL.r * 0.8)
+    && h.posts.every((q) => { const dx = p.x - q.at.x, dz = p.z - q.at.z; return Math.sqrt(dx * dx + dz * dz) > q.r + BALL.r * 0.8; });
+  const d = new Float64Array(nx * nz).fill(Infinity), ok = new Uint8Array(nx * nz);
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) ok[i * nz + j] = open(at(i, j)) ? 1 : 0;
+  const ci = Math.floor((h.cup.x - bb.x0) / G), cj = Math.floor((h.cup.z - bb.z0) / G);
+  let q: number[] = [ci * nz + cj];
+  d[ci * nz + cj] = 0;
+  while (q.length) {
+    const next: number[] = [];
+    for (const c of q) {
+      const i = Math.floor(c / nz), j = c % nz;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const a = i + di, b = j + dj, n = a * nz + b;
+        if (a < 0 || b < 0 || a >= nx || b >= nz || !ok[n] || d[n]! <= d[c]! + G) continue;
+        d[n] = d[c]! + G; next.push(n);
+      }
+    }
+    q = next;
+  }
+  return (p) => { const i = Math.floor((p.x - bb.x0) / G), j = Math.floor((p.z - bb.z0) / G); return i < 0 || j < 0 || i >= nx || j >= nz ? Infinity : d[i * nz + j]!; };
+}
+
+/** Directions all the way round (unit vectors from points on a square: no trig). */
+export function ringDirs(n: number): Vec2[] {
+  const out: Vec2[] = [];
+  for (let k = 0; k < n; k++) {
+    const t = (k / n) * 8, s = (t % 2) - 1;
+    const p = t < 2 ? { x: 1, z: s } : t < 4 ? { x: -s, z: 1 } : t < 6 ? { x: -1, z: -s } : { x: s, z: -1 };
+    const l = Math.sqrt(p.x * p.x + p.z * p.z);
+    out.push({ x: p.x / l, z: p.z / l });
+  }
+  return out;
+}
+
+/** The best single shot from `from` at hole time `tick`: holes it if it can, else ends closest (walking distance). */
+export function bestShot(h: Hole, from: Vec2, tick: number, dist = distanceField(h), dirs = ringDirs(48), powers = 12): { dir: Vec2; power: number; sinks: boolean } {
+  let best = { dir: { x: 0, z: 1 }, power: 0.3, sinks: false }, bestD = Infinity;
+  for (const dir of dirs) for (let i = 1; i <= powers; i++) {
+    const power = i / powers, b = simulateShot(h, from, dir, power, 240 * 30, tick).ball;
+    if (b.state === 'sunk') return { dir, power, sinks: true };
+    const d = b.state === 'stopped' ? dist(b.pos) : Infinity;
+    if (d < bestD) { bestD = d; best = { dir, power, sinks: false }; }
+  }
+  return best;
+}

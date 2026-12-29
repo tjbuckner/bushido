@@ -22,15 +22,40 @@
       .tbtn { position: fixed; top: 34px; width: 52px; height: 40px; border: 2px solid #f0e8d8; background: #0008; color: #f0e8d8; font: 18px ui-monospace, Consolas, monospace; }
       #t-view { right: 136px; } #t-restart { right: 76px; } #t-next { right: 16px; }
       body.touch #bar { right: 156px; }
+      /* Lobby, scoreboard, scorecard: a lacquer panel like the duel game's menus. */
+      #lobby, #card { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 340px; max-width: 92vw; padding: 18px 22px;
+        background: #120e0cee; border: 2px solid #d0101a; box-shadow: 0 0 0 4px #120e0c, 0 0 0 6px #6a5a48; text-align: center; }
+      #lobby h1 { margin: 0 0 12px; font-size: 26px; letter-spacing: 2px; } #lobby h1 small { display: block; font-size: 12px; color: #b8ae9c; letter-spacing: 3px; }
+      #lobby label { display: block; margin: 8px 0; color: #b8ae9c; }
+      #lobby input { font: inherit; background: #0008; color: #f0e8d8; border: 1px solid #6a5a48; padding: 6px 8px; width: 150px; text-transform: none; }
+      #g-code { width: 90px; text-transform: uppercase; letter-spacing: 3px; }
+      #lobby button, #card button { display: block; width: 100%; margin: 8px 0; padding: 10px; font: bold 15px ui-monospace, Consolas, monospace; letter-spacing: 2px;
+        background: #2a1c16; color: #f0e8d8; border: 1px solid #6a5a48; cursor: pointer; }
+      #lobby button:hover, #lobby button:focus { background: #d0101a; border-color: #f0e8d8; outline: none; }
+      #lobby .row { display: flex; gap: 8px; align-items: center; } #lobby .row input { flex: 0 0 auto; } #lobby .row button { margin: 0; }
+      #lobby .code { font-size: 52px; letter-spacing: 10px; margin: 4px 0 10px; }
+      #lobby .members { list-style: none; padding: 0; margin: 0 0 10px; text-align: left; } #lobby .members li { padding: 4px 8px; border-bottom: 1px solid #3a2e26; }
+      #lobby .status { color: #f0c64e; min-height: 1em; } #lobby .note, #card .note { color: #8a8273; font-size: 12px; }
+      #board { position: fixed; right: 12px; top: 84px; display: none; background: #120e0ccc; border: 1px solid #6a5a48; padding: 6px 8px; }
+      #board table, #card table { border-collapse: collapse; } #board td, #board th { padding: 2px 8px; text-align: left; } #board th { color: #b8ae9c; font-weight: normal; }
+      #board tr.me td, #card tr.me td { color: #f0c64e; }
+      #card { display: none; } #card h2 { margin: 0 0 10px; letter-spacing: 2px; }
+      #card td, #card th { padding: 3px 7px; border: 1px solid #3a2e26; } #card tr.par td { color: #8a8273; } #card td:first-child { text-align: left; }
+      #tags { position: fixed; inset: 0; pointer-events: none; }
+      .tag { position: absolute; left: 0; top: 0; padding: 1px 5px; background: #000a; font-size: 12px; white-space: nowrap; }
     </style>
   </head>
   <body>
     <canvas id="c"></canvas>
+    <div id="tags"></div>
     <div id="hud"></div>
+    <div id="board"></div>
     <div id="msg"></div>
     <div id="touch"><button id="putt">PUTT</button><button class="tbtn" id="t-view" title="Overhead view">👁</button><button class="tbtn" id="t-restart" title="Restart hole">↺</button><button class="tbtn" id="t-next" title="Next hole">⇥</button></div>
     <div id="bar"><div id="fill"></div></div>
     <div id="help">←/→ or mouse: aim (Shift: fine) · hold Space or the mouse button, release to putt · hold Tab: overhead · wheel or −/+: zoom · ↑/↓: camera height · R restart · N next hole · L look · <a href="../tools.html">tools</a></div>
+    <div id="card"></div>
+    <div id="lobby"></div>
     <script type="module" src="/src/golf/main.ts"></script>
   </body>
 </html>

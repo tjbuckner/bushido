@@ -1,6 +1,8 @@
 // Samurai mini-golf: balls stay in bounds and stop, every course hole can be made in par, ground types and the wheel work.
 import { simulateShot, gateClosed, BALL, type Hole, type Vec2 } from '../src/golf/physics';
 import { COURSE, TEST_HOLES } from '../src/golf/holes';
+import { distanceField, ringDirs } from '../src/golf/plan';
+import { Round, MAX_STROKES } from '../src/golf/round';
 
 let fails = 0;
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) fails++; };
@@ -8,48 +10,10 @@ const bounds = (h: Hole) => {
   const xs = h.walls.flatMap((w) => [w.a.x, w.b.x]), zs = h.walls.flatMap((w) => [w.a.z, w.b.z]);
   return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
 };
-// Directions all the way round (unit vectors from points on a square: no trig needed).
-const ring: Vec2[] = [];
-for (let k = 0; k < 48; k++) {
-  const t = (k / 48) * 8, s = t % 2 - 1;
-  const p = t < 2 ? { x: 1, z: s } : t < 4 ? { x: -s, z: 1 } : t < 6 ? { x: -1, z: -s } : { x: s, z: -1 };
-  const l = Math.sqrt(p.x * p.x + p.z * p.z); ring.push({ x: p.x / l, z: p.z / l });
-}
+const ring = ringDirs(48);
 const fan: Vec2[] = [];
 for (let k = -40; k <= 40; k++) { const x = k / 40; fan.push({ x, z: Math.sqrt(Math.max(0, 1 - x * x)) || 0.001 }); }
 
-/** Even-odd inside test over all walls (inner loops such as towers and the boat count as outside). */
-function inside(h: Hole, p: Vec2): boolean {
-  let n = false;
-  for (const { a, b } of h.walls) if ((a.z > p.z) !== (b.z > p.z) && p.x < a.x + ((p.z - a.z) / (b.z - a.z)) * (b.x - a.x)) n = !n;
-  return n;
-}
-/** Walking distance to the cup on a 10 cm grid, around walls, posts and water: the search's sense of "closer". */
-function distanceField(h: Hole): (p: Vec2) => number {
-  const bb = bounds(h), G = 0.1, nx = Math.ceil((bb.x1 - bb.x0) / G), nz = Math.ceil((bb.z1 - bb.z0) / G);
-  const at = (i: number, j: number) => ({ x: bb.x0 + (i + 0.5) * G, z: bb.z0 + (j + 0.5) * G });
-  const segD = (p: Vec2, a: Vec2, b: Vec2) => { const ex = b.x - a.x, ez = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * ex + (p.z - a.z) * ez) / (ex * ex + ez * ez || 1))); const dx = p.x - a.x - ex * t, dz = p.z - a.z - ez * t; return Math.sqrt(dx * dx + dz * dz); };
-  const open = (p: Vec2) => inside(h, p) && !h.zones.some((z) => z.water && p.x >= Math.min(z.x0, z.x1) && p.x <= Math.max(z.x0, z.x1) && p.z >= Math.min(z.z0, z.z1) && p.z <= Math.max(z.z0, z.z1))
-    && h.walls.every((w) => segD(p, w.a, w.b) > BALL.r * 0.8) && h.posts.every((q) => Math.sqrt((p.x - q.at.x) ** 2 + (p.z - q.at.z) ** 2) > q.r + BALL.r * 0.8);
-  const d = new Float64Array(nx * nz).fill(Infinity), ok = new Uint8Array(nx * nz);
-  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) ok[i * nz + j] = open(at(i, j)) ? 1 : 0;
-  const ci = Math.floor((h.cup.x - bb.x0) / G), cj = Math.floor((h.cup.z - bb.z0) / G);
-  let q: number[] = [ci * nz + cj];
-  d[ci * nz + cj] = 0;
-  while (q.length) {
-    const next: number[] = [];
-    for (const c of q) {
-      const i = Math.floor(c / nz), j = c % nz;
-      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const a = i + di, b = j + dj, n = a * nz + b;
-        if (a < 0 || b < 0 || a >= nx || b >= nz || !ok[n] || d[n]! <= d[c]! + G) continue;
-        d[n] = d[c]! + G; next.push(n);
-      }
-    }
-    q = next;
-  }
-  return (p) => { const i = Math.floor((p.x - bb.x0) / G), j = Math.floor((p.z - bb.z0) / G); return i < 0 || j < 0 || i >= nx || j >= nz ? Infinity : d[i * nz + j]!; };
-}
 /** Can a good player make par? A small beam search: each stroke, try shots all round, keep the few that end closest. */
 function bestScore(h: Hole): number | null {
   const dist = distanceField(h);
@@ -100,6 +64,24 @@ const shut = Array.from({ length: g.period }, (_, k) => k).find((k) => gateClose
 const open = Array.from({ length: g.period }, (_, k) => k).find((k) => !gateClosed(g, k) && !gateClosed(g, k + 200))!;
 const blocked = simulateShot(wh, { x: 0, z: 3.6 }, { x: 0, z: 1 }, 0.5, 240 * 30, shut).ball, through = simulateShot(wh, { x: 0, z: 3.6 }, { x: 0, z: 1 }, 0.5, 240 * 30, open).ball;
 check(blocked.pos.z < 4.5 && through.pos.z > 4.5, `the wheel blocks a putt when a paddle is down and lets it through between (z ${blocked.pos.z.toFixed(2)} / ${through.pos.z.toFixed(2)})`);
+
+// The online round: everyone finishes a hole before the next; leavers don't hold it up; standings.
+{
+  const r = new Round(3);
+  r.apply({ t: 'start' }, 'H');
+  r.apply({ t: 'done', hole: 0, strokes: 2 }, 'H');
+  const waiting = !r.allDone(['H', 'G1']);
+  r.apply({ t: 'done', hole: 0, strokes: 12 }, 'G1');
+  check(waiting && r.allDone(['H', 'G1']) && r.row('G1')[0] === MAX_STROKES, `a hole ends when everyone is done; strokes cap at ${MAX_STROKES}`);
+  r.apply({ t: 'hole', hole: 1 }, 'H');
+  r.apply({ t: 'done', hole: 1, strokes: 3 }, 'H');
+  check(r.allDone(['H']) && !r.allDone(['H', 'G1']), 'someone who left stops counting (the host passes only who is here)');
+  check(r.apply({ t: 'shot', hole: 0, n: 1, from: { x: 0, z: 0 }, dir: { x: 0, z: 1 }, power: 1, tick: 0 }, 'G1') === null, 'a late shot from the last hole is ignored');
+  r.apply({ t: 'done', hole: 1, strokes: 2 }, 'G1');
+  const st = r.standings(['H', 'G1']);
+  check(st[0]!.id === 'H' && st[0]!.total === 5 && st[1]!.total === 10, 'standings: lowest total first');
+  check(r.apply({ t: 'hole', hole: 3 }, 'H') === 'over' && !r.playing, 'past the last hole the round is over');
+}
 
 if (fails) { console.log(`${fails} FAILED`); process.exit(1); }
 console.log('golf: all passed');
