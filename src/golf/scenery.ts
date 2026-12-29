@@ -1,0 +1,216 @@
+import type { Scene } from '@babylonjs/core/scene';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
+import { flat, flatOwn } from '../render/ps1';
+import type { Hole } from './physics';
+
+/**
+ * Scenery round each hole (presentation only): the ground the course stands on, a ring of props in
+ * the hole's theme, sky and fog. The camera circles the hole, so props surround it on every side
+ * (the duel stages are built for a side-on camera and only dress the back).
+ *
+ * Scale: the course is drawn about 2.5x life size and the samurai at 0.55, so props use S = 0.6
+ * (a 3.2 m torii stands about 1.9 m here). One red thing per hole, as in the duel stages: in the film
+ * look only red keeps its colour.
+ */
+
+export type SceneryId = 'dojo' | 'bamboo' | 'pond' | 'castle' | 'mill' | 'beach' | 'night';
+export interface Scenery { root: TransformNode; update(t: number): void; dispose(): void }
+
+const S = 0.6;
+const FLOOR = -0.46;   // the bottom of the course's plinth
+const SHU = '#c4201a';
+/** Seeded random (the same scenery every time a hole loads; looks only). */
+function rng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => { s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0; return s / 4294967296; };
+}
+
+export function buildScenery(scene: Scene, h: Hole): Scenery {
+  const id: SceneryId = h.look?.scenery ?? 'night';
+  const root = new TransformNode(`scenery-${id}`, scene);
+  root.position.y = FLOOR;
+  const xs = h.walls.flatMap((w) => [w.a.x, w.b.x]), zs = h.walls.flatMap((w) => [w.a.z, w.b.z]);
+  const b = { x0: Math.min(...xs) - 0.6, x1: Math.max(...xs) + 0.6, z0: Math.min(...zs) - 0.6, z1: Math.max(...zs) + 0.6 };
+  const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+  const r = rng(h.name.length * 7919 + h.par);
+  const own: Mesh[] = [];
+  const add = <M extends Mesh>(m: M): M => { m.parent = root; m.isPickable = false; own.push(m); return m; };
+  const box = (w: number, hh: number, d: number, x: number, y: number, z: number, col: string, name = 'prop') => {
+    const m = add(MeshBuilder.CreateBox(name, { width: w, height: hh, depth: d }, scene));
+    m.position.set(x, y + hh / 2, z); m.material = flat(scene, col); return m;
+  };
+  const cyl = (hh: number, dt: number, db: number, x: number, y: number, z: number, col: string, tess = 6) => {
+    const m = add(MeshBuilder.CreateCylinder('prop', { height: hh, diameterTop: dt, diameterBottom: db, tessellation: tess }, scene));
+    m.position.set(x, y + hh / 2, z); m.material = flat(scene, col); return m;
+  };
+  /** A point in the band `inner`..`outer` metres outside the course's edge. */
+  const around = (inner: number, outer: number): { x: number; z: number } => {
+    for (;;) {
+      const x = b.x0 - outer + r() * (b.x1 - b.x0 + outer * 2), z = b.z0 - outer + r() * (b.z1 - b.z0 + outer * 2);
+      const dx = Math.max(b.x0 - x, 0, x - b.x1), dz = Math.max(b.z0 - z, 0, z - b.z1);
+      const d = Math.sqrt(dx * dx + dz * dz);
+      if (d >= inner && d <= outer) return { x, z };
+    }
+  };
+  const ground = (col: string, size = 70) => {
+    // ~2 m tiles, not one huge quad: the PS1 vertex snap makes giant triangles wobble (see stages.ts ground()).
+    const g = add(MeshBuilder.CreateGround('scenery-ground', { width: size, height: size, subdivisions: Math.ceil(size / 2) }, scene));
+    g.position.set(cx, 0, cz); g.material = flat(scene, col); return g;
+  };
+  const water = (col: string, x0: number, z0: number, x1: number, z1: number, y = 0.02) => {
+    const g = add(MeshBuilder.CreateGround('water', { width: x1 - x0, height: z1 - z0, subdivisions: Math.max(2, Math.ceil(Math.max(x1 - x0, z1 - z0) / 2)) }, scene));
+    g.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); g.material = flat(scene, col); return g;
+  };
+  const torii = (x: number, z: number, s: number, turn = 0) => {
+    const red = flatOwn(scene, SHU, 'torii'); red.fogEnabled = false;   // out of the fog, so it stays red in the film look
+    const node = new TransformNode('torii', scene); node.parent = root; node.position.set(x, 0, z); node.rotation.y = turn;
+    const part = (m: Mesh, px: number, py: number, mat: StandardMaterial) => { m.parent = node; m.position.set(px, py, 0); m.material = mat; m.isPickable = false; own.push(m); };
+    for (const dx of [-1, 1]) part(MeshBuilder.CreateCylinder('torii', { height: 2.9 * s, diameterTop: 0.2 * s, diameterBottom: 0.26 * s, tessellation: 8 }, scene), dx * 0.95 * s, 1.45 * s, red);
+    part(MeshBuilder.CreateBox('torii', { width: 2.5 * s, height: 0.14 * s, depth: 0.16 * s }, scene), 0, 2.35 * s, red);
+    part(MeshBuilder.CreateBox('torii', { width: 2.9 * s, height: 0.18 * s, depth: 0.24 * s }, scene), 0, 2.86 * s, red);
+    part(MeshBuilder.CreateBox('torii-top', { width: 3.1 * s, height: 0.12 * s, depth: 0.28 * s }, scene), 0, 3.0 * s, flat(scene, '#141010'));
+  };
+  const toro = (x: number, z: number, s: number) => {
+    const stone = '#7d7f80';
+    box(0.5 * s, 0.14 * s, 0.5 * s, x, 0, z, stone); box(0.18 * s, 0.6 * s, 0.18 * s, x, 0.14 * s, z, stone);
+    box(0.4 * s, 0.08 * s, 0.4 * s, x, 0.74 * s, z, stone);
+    const lit = box(0.3 * s, 0.28 * s, 0.3 * s, x, 0.82 * s, z, '#ffc070');
+    const lm = new StandardMaterial('toro-light', scene); lm.emissiveColor = Color3.FromHexString('#ffc070'); lm.disableLighting = true; lit.material = lm;
+    const roof = cyl(0.2 * s, 0.08 * s, 0.62 * s, x, 1.1 * s, z, '#6d6f72', 4); roof.rotation.y = Math.PI / 4;
+  };
+  const pine = (x: number, z: number, s: number) => {
+    cyl(0.9 * s, 0.12 * s, 0.18 * s, x, 0, z, '#3a2a1e', 5);
+    for (let i = 0; i < 3; i++) { const c = cyl(0.9 * s, 0, (1.5 - i * 0.35) * s, x, (0.7 + i * 0.55) * s, z, ['#2c3e2a', '#334a30', '#2a3a26'][i]!, 6); c.rotation.y = r() * 3; }
+  };
+  const rock = (x: number, z: number, s: number, col = '#5a5852') => {
+    const m = add(MeshBuilder.CreatePolyhedron('rock', { type: 1, size: s }, scene));
+    m.position.set(x, s * 0.4, z); m.rotation.set(r() * 3, r() * 3, r() * 3); m.scaling.y = 0.6; m.material = flat(scene, col);
+  };
+  let update: (t: number) => void = () => {};
+  let env = { clear: '#101014', fog: [14, 40] as [number, number] };
+
+  switch (id) {
+    case 'dojo': {
+      // Inside the dojo: a plank floor, shoji walls on four sides with dark posts, a red kamidana (shrine shelf).
+      ground('#3a2a1e', 40);
+      for (let x = b.x0 - 3; x < b.x1 + 3; x += 0.5) box(0.02, 0.005, 40, x, 0, cz, '#2e2118', 'seam');
+      const wx0 = b.x0 - 2.4, wx1 = b.x1 + 2.4, wz0 = b.z0 - 2.4, wz1 = b.z1 + 2.4, H = 2.2;
+      const wall = (ax: number, az: number, bx: number, bz: number) => {
+        const len = Math.sqrt((bx - ax) ** 2 + (bz - az) ** 2), n = Math.max(1, Math.round(len / 1.1));
+        for (let i = 0; i <= n; i++) { const t = i / n; box(0.12, H + 0.3, 0.12, ax + (bx - ax) * t, 0, az + (bz - az) * t, '#2e2018', 'post'); }
+        for (let i = 0; i < n; i++) {
+          const t = (i + 0.5) / n, px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
+          const p = box(ax === bx ? 0.04 : len / n - 0.12, H * 0.8, ax === bx ? len / n - 0.12 : 0.04, px, 0.25, pz, '#e8e0c8', 'shoji');
+          void p;
+          box(ax === bx ? 0.05 : len / n - 0.12, 0.05, ax === bx ? len / n - 0.12 : 0.05, px, 0.25 + H * 0.4, pz, '#2e2018', 'kumiko');
+        }
+        box(ax === bx ? 0.14 : len, 0.14, ax === bx ? len : 0.14, (ax + bx) / 2, H + 0.3, (az + bz) / 2, '#2e2018', 'beam');
+      };
+      wall(wx0, wz0, wx1, wz0); wall(wx0, wz1, wx1, wz1); wall(wx0, wz0, wx0, wz1); wall(wx1, wz0, wx1, wz1);
+      const shrine = box(0.9, 0.35, 0.3, cx, 1.6, wz1 - 0.2, SHU, 'kamidana');
+      shrine.material = flatOwn(scene, SHU, 'kamidana');
+      box(1.1, 0.06, 0.4, cx, 1.95, wz1 - 0.2, '#141010');
+      for (const dx of [-1.6, 1.6]) box(0.5, 0.9, 0.04, cx + dx, 1.0, wz1 - 0.08, '#d8d0b8', 'scroll');   // hanging scrolls
+      env = { clear: '#141216', fog: [10, 30] };
+      break;
+    }
+    case 'bamboo': {
+      ground('#3a3a26', 50);
+      for (let i = 0; i < 170; i++) {
+        const p = around(0.35, 6), hh = (5 + r() * 4) * S, rr = (0.05 + r() * 0.04);
+        cyl(hh, rr * 2, rr * 2, p.x, 0, p.z, ['#6f8f46', '#7b9a4c', '#5f7f3c', '#2f4a2a'][Math.floor(r() * 4)]!, 6);
+      }
+      torii(cx, b.z1 + 2.2, S * 0.9);
+      env = { clear: '#1c2420', fog: [6, 20] };
+      break;
+    }
+    case 'pond': {
+      // A garden pond all round, stone lanterns, pines, and koi (red: they stay in colour) under the bridge.
+      ground('#33402c', 50);
+      water('#0e1a22', b.x0 - 3, b.z0 + 1.5, b.x1 + 3, b.z1 - 1.5, 0.04);
+      for (const [x, z] of [[b.x0 - 0.6, b.z0 + 0.5], [b.x1 + 0.6, b.z0 + 0.5], [b.x0 - 0.6, b.z1 - 0.5], [b.x1 + 0.6, b.z1 - 0.5]] as const) toro(x, z, S * 0.9);
+      for (let i = 0; i < 14; i++) { const p = around(3.4, 8); pine(p.x, p.z, S * (0.9 + r() * 0.5)); }
+      const koiMat = flatOwn(scene, '#c81e16', 'koi');
+      const pond = h.zones.filter((z) => z.water);
+      const koi = Array.from({ length: 6 }, (_, i) => {
+        const zn = pond[i % Math.max(1, pond.length)];
+        const m = add(MeshBuilder.CreateSphere('koi', { diameterX: 0.08, diameterY: 0.02, diameterZ: 0.2, segments: 3 }, scene));
+        m.material = koiMat;
+        const zx = zn ? (zn.x0 + zn.x1) / 2 : cx, zz = zn ? (zn.z0 + zn.z1) / 2 : cz;
+        return { m, x: zx - FLOOR * 0, z: zz, rx: zn ? Math.abs(zn.x1 - zn.x0) * 0.3 : 0.5, rz: zn ? Math.abs(zn.z1 - zn.z0) * 0.3 : 0.5, ph: r() * 6, sp: 0.25 + r() * 0.3 };
+      });
+      // The koi swim in the hole's own pond (it's part of the course, at felt height).
+      update = (t) => {
+        for (const k of koi) {
+          const a = k.ph + t * k.sp, x = k.x + Math.cos(a) * k.rx, z = k.z + Math.sin(a) * k.rz;
+          k.m.position.set(x, -FLOOR + 0.006, z);   // just above the felt
+          k.m.rotation.y = Math.atan2(-Math.sin(a) * k.rx, Math.cos(a) * k.rz);
+        }
+      };
+      env = { clear: '#121a1c', fog: [10, 32] };
+      break;
+    }
+    case 'castle': {
+      // Gravel, the castle's sloped stone base behind the cup with a white keep on top, pines either side.
+      ground('#4a463c', 60);
+      const z = b.z1 + 2.6, w = b.x1 - b.x0 + 5;
+      for (let i = 0; i < 5; i++) box(w - i * 0.5, 0.45, 1.6 - i * 0.25, cx, i * 0.45, z + i * 0.12, ['#6a675e', '#625f57', '#6e6b62'][i % 3]!, 'ishigaki');
+      box(3.2, 1.3, 1.2, cx, 2.25, z + 0.5, '#d8d4c8', 'keep');
+      for (let i = 0; i < 2; i++) { const roof = cyl(0.55, 0.4 - i * 0.2, 4.2 - i * 1.4, cx, 3.55 + i * 0.9, z + 0.5, '#2a2a2c', 4); roof.rotation.y = Math.PI / 4; roof.scaling.z = 0.45; }
+      box(2.2, 0.9, 1.0, cx, 4.0, z + 0.5, '#d8d4c8', 'keep2');
+      const flag = box(0.04, 0.5, 0.35, cx + 1.4, 3.55, z + 0.1, SHU, 'nobori'); flag.material = flatOwn(scene, SHU, 'nobori');
+      for (let i = 0; i < 16; i++) { const p = around(1.2, 7); if (p.z < b.z1 + 1) pine(p.x, p.z, S * (0.9 + r() * 0.6)); }
+      env = { clear: '#16161a', fog: [12, 40] };
+      break;
+    }
+    case 'mill': {
+      // A mill house by the wheel, the stream running on past the cup, fields and a few pines.
+      ground('#3a4a2c', 60);
+      water('#30566e', cx - 0.6, b.z1 - 0.2, cx + 0.6, b.z1 + 12, 0.03);
+      const wheel = h.gates?.[0]?.wall;
+      const mz = wheel ? (wheel.a.z + wheel.b.z) / 2 : cz;
+      const mx = b.x0 - 1.6;
+      box(2.0, 1.2, 1.8, mx, 0, mz, '#6a5440', 'mill');
+      const roof = cyl(0.9, 0.05, 3.0, mx, 1.2, mz, '#2e2620', 4); roof.rotation.y = Math.PI / 4; roof.scaling.z = 0.75;
+      box(0.5, 0.8, 0.05, mx + 1.0, 0, mz, '#2a1e16', 'door');
+      const sign = box(0.6, 0.18, 0.04, mx + 1.0, 0.9, mz, SHU, 'noren'); sign.material = flatOwn(scene, SHU, 'noren');
+      for (let i = 0; i < 14; i++) { const p = around(1.5, 8); pine(p.x, p.z, S * (0.8 + r() * 0.6)); }
+
+      env = { clear: '#141a18', fog: [12, 38] };
+      break;
+    }
+    case 'beach': {
+      // Ganryū Island at sunset: sand, the sea all round, rocks, and a low red sun.
+      // The island: a sand strip a few metres round the course, then the sea.
+      water('#a89878', b.x0 - 2.5, b.z0 - 2.5, b.x1 + 2.5, b.z1 + 2.5, 0);
+      water('#8a7c62', b.x0 - 3.2, b.z0 - 3.2, b.x1 + 3.2, b.z1 + 3.2, -0.03);   // wet sand at the edge
+      water('#1c2c36', b.x0 - 40, b.z0 - 40, b.x1 + 40, b.z1 + 40, -0.08);
+      for (let i = 0; i < 14; i++) { const p = around(0.6, 3); rock(p.x, p.z, 0.15 + r() * 0.35); }
+      for (let i = 0; i < 5; i++) { const p = around(6, 14); rock(p.x, p.z, 0.4 + r() * 0.6, '#3a3a38'); }   // rocks out at sea
+      const sun = add(MeshBuilder.CreateDisc('sun', { radius: 2.4, tessellation: 20 }, scene));
+      const sm = new StandardMaterial('sun', scene); sm.emissiveColor = Color3.FromHexString('#e02a18'); sm.disableLighting = true; sm.fogEnabled = false;
+      sun.material = sm; sun.position.set(cx, 2.2, b.z1 + 32);
+      env = { clear: '#2a2024', fog: [14, 46] };
+      break;
+    }
+    default: env = { clear: '#101014', fog: [14, 40] };
+  }
+  scene.clearColor = Color4.FromColor3(Color3.FromHexString(env.clear));
+  scene.fogColor = Color3.FromHexString(env.clear);
+  scene.fogStart = env.fog[0]; scene.fogEnd = env.fog[1];
+  // Static props: merged into one mesh per material (each separate mesh costs CPU every frame, and the
+  // grove alone has ~170 stalks), then frozen. The koi swim, so they stay as they are.
+  const groups = new Map<unknown, Mesh[]>();
+  for (const m of own) if (m.name !== 'koi') { const g = groups.get(m.material) ?? []; g.push(m); groups.set(m.material, g); }
+  for (const g of groups.values()) {
+    const merged = g.length > 1 ? Mesh.MergeMeshes(g, true, true) : g[0]!;
+    if (!merged) continue;
+    if (merged !== g[0]) { merged.name = 'scenery'; merged.setParent(root); merged.isPickable = false; }
+    merged.freezeWorldMatrix();
+  }
+  return { root, update, dispose: () => root.dispose(false, true) };
+}

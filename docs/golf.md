@@ -23,7 +23,9 @@ Everything else (power-ups, characters, more holes, hazards that move) waits unt
    The samurai (src/golf/golfer.ts, done): stands side-on at the ball, putts with the sheathed sword, the
    backswing follows the power meter; arms up when holed at par or better, slumps otherwise. Others show
    as see-through ghosts at their own balls. Fighter choice in the lobby (Musashi, Yojimbo, the ninja).
-5. **Art pass:** scenery from the Chanbara stages, the film look (red flags), sounds, a samurai putting.
+5. **Art pass (first version done 2026-12-29):** scenery round each hole in src/golf/scenery.ts (dojo room,
+   bamboo grove + torii, garden pond with koi, castle keep, mill house, Ganryū at sunset: one red thing
+   each for the film look), synthesised sounds in src/golf/sfx.ts (putt, rails, cup, splash, clappers).
 6. **Dry run, then Friday.**
 
 ## Controls and camera (decided for the prototype)

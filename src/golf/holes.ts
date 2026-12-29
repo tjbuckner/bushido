@@ -24,7 +24,7 @@ export const COURSE: Hole[] = [
     walls: loop([-0.6, -0.6], [0.6, -0.6], [0.6, 9], [-0.6, 9]),
     posts: [{ at: { x: -0.3, z: 3.8 }, r: 0.11, kind: 'pillar' }, { at: { x: 0.33, z: 5.8 }, r: 0.11, kind: 'pillar' }],
     zones: [], roll: 0.75,
-    look: { ground: ['#9a6a3a', '#8e6036'], rail: '#3a2414' },
+    look: { ground: ['#9a6a3a', '#8e6036'], rail: '#3a2414', scenery: 'dojo' },
   },
   {
     // 2. An S-bend through the grove: thread the stalks or bank round them.
@@ -33,7 +33,7 @@ export const COURSE: Hole[] = [
     walls: loop([-0.7, -0.6], [0.7, -0.6], [0.7, 4.6], [-1.3, 4.6], [-1.3, 9.5], [-2.7, 9.5], [-2.7, 3.4], [-0.7, 3.4]),
     posts: [[-0.1, 4.05], [-0.95, 4.25], [-1.75, 3.8], [-2.25, 5.4], [-1.65, 6.2], [-2.35, 7.0], [-1.7, 7.7]].map(([x, z]) => ({ at: { x: x!, z: z! }, r: 0.06 })),
     zones: [],
-    look: { ground: ['#4d6b34', '#466230'] },
+    look: { ground: ['#4d6b34', '#466230'], scenery: 'bamboo' },
   },
   {
     // 3. A narrow arched bridge over the koi pond, no rails: too soft and it rolls back, off the side and it's wet.
@@ -47,7 +47,7 @@ export const COURSE: Hole[] = [
       { name: 'bridge', x0: -0.26, z0: 2.5, x1: 0.26, z1: 4.75, slope: { x: 0, z: -1.3 }, colour: '#b0242a' },   // up the arch
       { name: 'bridge', x0: -0.26, z0: 4.75, x1: 0.26, z1: 7, slope: { x: 0, z: 1.3 }, colour: '#9c1f25' },     // and down
     ],
-    look: { ground: ['#4f7a3e', '#48713a'] },
+    look: { ground: ['#4f7a3e', '#48713a'], scenery: 'pond' },
   },
   {
     // 4. Up the castle ramp and through the gate; a stone lantern guards the cup.
@@ -60,7 +60,7 @@ export const COURSE: Hole[] = [
     blocks: [towerL.block, towerR.block],
     posts: [{ at: { x: -0.35, z: 8.6 }, r: 0.16, kind: 'lantern' }],
     zones: [{ name: 'ramp', x0: -1.5, z0: 3, x1: 1.5, z1: 6.5, slope: { x: 0, z: -1.5 }, colour: '#857f6e' }],
-    look: { ground: ['#6f6a5c', '#666154'], rail: '#2c2a26' },
+    look: { ground: ['#6f6a5c', '#666154'], rail: '#2c2a26', scenery: 'castle' },
   },
   {
     // 5. The mill channel: a turning water wheel blocks it most of the time. Time your putt.
@@ -70,7 +70,7 @@ export const COURSE: Hole[] = [
     posts: [],
     gates: [wheelGate({ a: { x: -0.5, z: 4.5 }, b: { x: 0.5, z: 4.5 } })],
     zones: [{ name: 'stream', x0: -0.5, z0: 6.5, x1: 0.5, z1: 10, slope: { x: 0.5, z: 0 }, colour: '#3f6f8a' }],   // the tail race nudges toward the cup
-    look: { ground: ['#55753f', '#4e6c3a'] },
+    look: { ground: ['#55753f', '#4e6c3a'], scenery: 'mill' },
   },
   {
     // 6. Ganryū Island, the finale: a long beach hole. Sand along the shore, tide pools, a beached boat.
@@ -88,7 +88,7 @@ export const COURSE: Hole[] = [
       { name: 'tide pool', x0: -0.6, z0: 5, x1: 0.8, z1: 6.4, water: true },
       { name: 'tide pool', x0: -1.5, z0: 9, x1: -0.4, z1: 10, water: true },
     ],
-    look: { ground: ['#6d8a4a', '#658044'] },
+    look: { ground: ['#6d8a4a', '#658044'], scenery: 'beach' },
   },
 ];
 

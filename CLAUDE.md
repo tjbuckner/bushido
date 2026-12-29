@@ -26,7 +26,7 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 ## Samurai mini-golf (second game, prototype)
 - `golf/index.html` (page `golf/`), `src/golf/`: `physics.ts` (pure ball physics, same rules as src/sim: no DOM, random or trig),
   `holes.ts` (the 6-hole course + test holes as data; moving hazards are `Gate`s on the hole's 240 Hz tick clock), `preview.ts` (aim line),
-  `golfer.ts` (the samurai at the ball, presentation only), `main.ts` (page; `?hole=N`, `?test=1`, `&look=game`; online: `?host=CODE&players=N`, `?room=CODE`, `&bot=1` = a bot putts).
+  `golfer.ts` (the samurai at the ball, presentation only), `scenery.ts` (props round each hole, `&orbit=0` circles it), `sfx.ts` (synthesised sounds), `main.ts` (page; `?hole=N`, `?test=1`, `&look=game`; online: `?host=CODE&players=N`, `?room=CODE`, `&bot=1` = a bot putts).
   Online (`online.ts` lobby/scoreboard, `round.ts` messages): party rooms in the 'golf' namespace, golf messages in party `app` messages;
   each screen replays every shot from its owner's hole tick, so ghosts end exactly where their owner's ball did.
   `npx tsx scripts/golf-e2e.ts [players] [secs]` plays a whole round in N browsers and checks that (GPU=1 for the real GPU). Plan, course, hazard list: `docs/golf.md`. `tests/golf.ts` (also checks each hole is makeable in par).

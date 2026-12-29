@@ -32,7 +32,8 @@ export interface Hole {
   blocks?: Block[];
   roll?: number;            // the whole hole's rolling friction, x BALL.roll (polished wood < 1)
   /** Page colours: the checkered ground, the rails, the plinth (presentation only). */
-  look?: { ground: [string, string]; rail?: string; base?: string };
+  /** Looks only. scenery: the props round the hole (src/golf/scenery.ts). */
+  look?: { ground: [string, string]; rail?: string; base?: string; scenery?: 'dojo' | 'bamboo' | 'pond' | 'castle' | 'mill' | 'beach' };
 }
 
 export const BALL = {

@@ -15,6 +15,8 @@ import { bestShot, distanceField } from './plan';
 import { flatOwn } from '../render/ps1';
 import { Matrix } from '@babylonjs/core/Maths/math.vector';
 import { Golfer, golferLook, preloadGolfers } from './golfer';
+import { buildScenery, type Scenery } from './scenery';
+import { sfx } from './sfx';
 import { COURSE, TEST_HOLES, WHEEL } from './holes';
 import { TransformNode as TNode } from '@babylonjs/core/Meshes/transformNode';
 
@@ -66,9 +68,12 @@ function inside(h: Hole, p: Vec2): boolean {
   return n;
 }
 
+let scenery: Scenery | null = null;
 function buildHole(h: Hole): void {
   for (const n of built) n.dispose();
   built = [];
+  scenery?.dispose();
+  scenery = buildScenery(scene, h);
   const xs = h.walls.flatMap((w) => [w.a.x, w.b.x]), zs = h.walls.flatMap((w) => [w.a.z, w.b.z]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
   // Felt: one quad per grid cell inside the walls, coloured by its ground (a checker, like mown grass).
@@ -212,6 +217,7 @@ function startHole(k: number): void {
   ball = newBall(h.tee);
   strokes = 0; holeDone = false; botNext = performance.now() + 3200; plan = null; pendingShot = false;
   me.ready();
+  sfx.clappers(0.8);
   resetGhosts(h);
   aim = aimAtCup(h, ball.pos) ?? 0;   // at the cup if there's a clear line, else straight down the first stretch
   camera.alpha = -Math.PI / 2 - aim;
@@ -269,6 +275,7 @@ function doShot(dir: Vec2, power: number): void {
   if (ball.state !== 'stopped' || holeDone || !playing() || document.getElementById('lobby')!.style.display !== 'none') return;
   const from = { ...ball.pos };
   shoot(ball, dir, power);
+  sfx.putt(power);
   strokes++;
   online.shot({ t: 'shot', hole: holeK, n: strokes, from, dir, power, tick });
 }
@@ -289,6 +296,7 @@ function finishHole(n: number, sunk: boolean): void {
 }
 /** Is there a hole to play? (Online: only during a round. Solo: always.) */
 const playing = () => !online.party || online.round.playing;
+const ORBIT = new URLSearchParams(location.search).has('orbit') ? Number(new URLSearchParams(location.search).get('orbit') || 0) : null;
 let holeDone = false, botNext = 0, plan: ReturnType<typeof distanceField> | null = null;
 const BOT = new URLSearchParams(location.search).get('bot') === '1';   // dev/tests: a bot putts for you
 
@@ -324,6 +332,7 @@ function ghostShot(id: string, m: ShotMsg): void {
   const g = ghostOf(id);
   g.ball = newBall(m.from);
   shoot(g.ball, m.dir, m.power);
+  sfx.putt(m.power, 0.35);
   g.tick = m.tick; g.n = m.n;
   g.golfer.ready(); g.golfer.place(m.from.x, m.from.z, Math.atan2(m.dir.x, m.dir.z)); g.golfer.backswing(m.power); g.golfer.stroke();
 }
@@ -400,15 +409,18 @@ engine.runRenderLoop(() => {
     const pre = { ...ball.pos }, wasRollingNow = ball.state === 'rolling';
     const ev = stepBall(ball, h, tick);
     tick++;
+    if (ev === 'wall') sfx.wall(Math.hypot(ball.vel.x, ball.vel.z));
     if (wasRollingNow && ball.state !== 'rolling') shotLog.push({ id: online.me || 'me', hole: holeK, n: strokes, x: ball.pos.x, z: ball.pos.z, state: ball.state });
     if (ev === 'sunk') {
       sink = { from: pre, at: now };
       say(strokes === 1 ? 'HOLE IN ONE!  一発' : `IN!  ${scoreName(strokes - h.par)} · ${strokes} strokes`, 3);
-      if (strokes <= h.par) me.cheer(); else me.slump();
+      if (strokes <= h.par) { me.cheer(); sfx.chime(); } else me.slump();
+      sfx.cup();
       finishHole(strokes, true);
     }
     if (ev === 'water') {
       say('INTO THE POND · +1 stroke', 1.6); strokes++;
+      sfx.splash();
       me.slump();
       const b = ball;
       window.setTimeout(() => { if (ball === b) { fromWater(b); me.ready(); if (strokes >= MAX_STROKES) finishHole(MAX_STROKES, false); } }, 700);
@@ -418,8 +430,9 @@ engine.runRenderLoop(() => {
       if (g.ball.state !== 'rolling') continue;
       const gev = stepBall(g.ball, h, g.tick++);
       if (g.ball.state !== 'rolling') shotLog.push({ id: [...ghosts].find(([, x]) => x === g)![0], hole: holeK, n: g.n, x: g.ball.pos.x, z: g.ball.pos.z, state: g.ball.state });
-      if (gev === 'sunk') { g.sinkAt = now; g.golfer.cheer(); }
-      if (gev === 'water') { const gb = g.ball; g.golfer.slump(); window.setTimeout(() => { if (g.ball === gb) { fromWater(gb); g.golfer.ready(); standAt(g.golfer, h, gb.pos); } }, 700); }
+      if (gev === 'wall') sfx.wall(Math.hypot(g.ball.vel.x, g.ball.vel.z), 0.3);
+      if (gev === 'sunk') { g.sinkAt = now; g.golfer.cheer(); sfx.cup(0.5); }
+      if (gev === 'water') { const gb = g.ball; g.golfer.slump(); sfx.splash(0.4); window.setTimeout(() => { if (g.ball === gb) { fromWater(gb); g.golfer.ready(); standAt(g.golfer, h, gb.pos); } }, 700); }
       if ((g.ball.state as Ball['state']) === 'stopped') { const gf = g.golfer, gb = g.ball; window.setTimeout(() => { if (g.ball === gb && gb.state === 'stopped') { gf.ready(); standAt(gf, h, gb.pos); } }, 600); }
     }
   }
@@ -429,6 +442,7 @@ engine.runRenderLoop(() => {
   if (ball.state === 'stopped' && !readyAt && !pendingShot && !holeDone) me.place(ball.pos.x, ball.pos.z, aim);
   if (charging) me.backswing(meter());
   me.update(dt);
+  scenery?.update(now / 1000);
   // Ghost samurai leave the green a few seconds after holing out.
   for (const g of ghosts.values()) { g.golfer.setVisible(!(g.ball.state === 'sunk' && now - g.sinkAt > 3200)); g.golfer.update(dt); }
   // Bot (dev/tests): a short think, then the best shot it can find from here at this moment of the hole clock.
@@ -466,7 +480,10 @@ engine.runRenderLoop(() => {
   if (fly > 0) fly = Math.max(0, fly - dt);
   const bb = holeBox(h);
   let want: { x: number; z: number; y?: number; radius: number; beta: number; alpha: number | null; rate: number };
-  if (fly > 0) {
+  if (ORBIT !== null) {
+    // Dev (&orbit=A): circle the hole from wide, starting at angle A (radians), to look at the scenery.
+    want = { x: (bb.x0 + bb.x1) / 2, z: (bb.z0 + bb.z1) / 2, y: 0.4, radius: Math.max(bb.x1 - bb.x0, bb.z1 - bb.z0) * 0.8 + 4, beta: 1.05, alpha: ORBIT + now / 1000 * 0.12, rate: 20 };
+  } else if (fly > 0) {
     const t = 1 - fly / FLY, e = t * t * (3 - 2 * t);
     want = { x: h.cup.x + (ball.pos.x - h.cup.x) * e, z: h.cup.z + (ball.pos.z - h.cup.z) * e, radius: 3.6, beta: 0.95, alpha: -Math.PI / 2 - aim, rate: 8 };
   } else if (overhead) {
@@ -488,7 +505,7 @@ engine.runRenderLoop(() => {
   camera.target.x += (want.x - camera.target.x) * k;
   camera.target.z += (want.z - camera.target.z) * k;
   camera.target.y += ((want.y ?? 0) - camera.target.y) * k;
-  camera.radius += (want.radius - camera.radius) * Math.min(1, dt * (overhead ? 5 : 2.5));
+  camera.radius += (want.radius - camera.radius) * Math.min(1, dt * (overhead || ORBIT !== null ? 5 : 2.5));
   camera.beta += (want.beta - camera.beta) * Math.min(1, dt * 5);
   if (want.alpha !== null) camera.alpha += (nearestTurn(camera.alpha, want.alpha) - camera.alpha) * Math.min(1, dt * 6);
   // Ghosts and their name tags (projected to the screen).
