@@ -22,6 +22,21 @@ function playLog(): Plugin {
           res.end();
         });
       });
+      // Mini-golf: every finished hole of a session (src/golf/main.ts), for scripts/golf-stats.ts.
+      server.middlewares.use('/__golflog', (req, res) => {
+        let body = '';
+        req.on('data', (c: Buffer) => { body += c; if (body.length > 1e6) req.destroy(); });
+        req.on('end', () => {
+          try {
+            const log = JSON.parse(body) as { id: string; holes: unknown[] };
+            const dir = resolve(import.meta.dirname, 'logs/golf');
+            mkdirSync(dir, { recursive: true });
+            writeFileSync(resolve(dir, `${String(log.id).replace(/[^\w-]/g, '')}.json`), JSON.stringify(log.holes, null, 1));
+            res.statusCode = 204;
+          } catch { res.statusCode = 400; }
+          res.end();
+        });
+      });
       server.middlewares.use('/__playlog', (req, res) => {
         let body = '';
         req.on('data', (c: Buffer) => { body += c; if (body.length > 5e6) req.destroy(); });

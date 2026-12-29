@@ -22,6 +22,9 @@ export interface GolfHooks {
   solo(): void;
   /** The fighter choice changed (localStorage 'chanbara.look'). */
   lookChanged(): void;
+  /** My result on the current hole, if I've finished it (re-sent after a host hand-over). */
+  myDone(): number | null;
+  say(text: string, secs: number): void;
 }
 
 const NAME_KEY = 'chanbara.name';
@@ -37,6 +40,9 @@ export class GolfOnline {
   private advanceTimer = 0;
   private cardUntil = 0;
   autoStart = 0;   // dev: the host starts once this many are in (?players=N)
+  /** After a host hand-over: the old scorecard by player name, until each player is back under a new id. */
+  private carried = new Map<string, (number | null)[]>();
+  migrating = false;
 
   constructor(private hooks: GolfHooks, private el = { lobby: byId('lobby'), board: byId('board'), card: byId('card') }) {
     this.round = new Round(hooks.holes.length);
@@ -67,6 +73,7 @@ export class GolfOnline {
   }
 
   leave(why = ''): void {
+    this.migrating = false;
     this.party?.close();
     this.party = null;
     this.round = new Round(this.hooks.holes.length);
@@ -79,10 +86,23 @@ export class GolfOnline {
 
   private wire(p: Party): void {
     this.party = p;
-    p.onClose = (why) => { if (this.party === p) this.leave(why); };
+    p.onClose = (why) => {
+      if (this.party !== p) return;
+      // The host vanished (closed the tab, lost the connection): carry on in the same room under a new host.
+      if (!p.isHost && why === 'The host closed the room.' && p.members.length > 1) { void this.migrate(p); return; }
+      this.leave(why);
+    };
     p.onChange = () => {
       // Host: whoever just joined gets the state; whoever left may have been the one everyone was waiting for.
       if (p.isHost) {
+        // Back after a hand-over: their old scores, merged into whatever row their new id already has.
+        for (const m of p.members) {
+          const row = this.carried.get(m.name);
+          if (!row || m.id === p.me) continue;
+          const cur = this.round.row(m.id);
+          row.forEach((v, i) => { if (cur[i] === null || cur[i] === undefined) cur[i] = v; });
+          this.carried.delete(m.name);
+        }
         if (this.round.playing) p.sendApp({ t: 'sync', hole: this.round.hole, card: this.round.card, playing: true } satisfies GolfMsg);
         this.checkHoleOver();
         if (this.autoStart && !this.round.playing && p.members.length >= this.autoStart) { this.autoStart = 0; this.start(); }
@@ -95,6 +115,44 @@ export class GolfOnline {
       if (w.k !== 'app') return;
       this.receive(w.d as GolfMsg, w.from ?? from);
     };
+  }
+
+  /**
+   * Host hand-over. Party ids are handed out by the host, so they change: the scorecard is carried by
+   * name. The guest who joined first becomes the host of the same code (the old host's peer id frees up
+   * a moment after it disconnects); the others rejoin it and re-send their result for this hole.
+   */
+  private async migrate(old: Party): Promise<void> {
+    this.migrating = true;
+    const code = old.code, me = old.me, myName = this.hooks.name();
+    const guests = old.members.filter((m) => m.id !== 'H').sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
+    const heir = guests[0]?.id === me;
+    this.carried = new Map(old.members.map((m) => [m.name, this.round.row(m.id)] as const));
+    for (const m of old.members) if (m.id !== me) this.hooks.gone(m.id);
+    this.live.clear();
+    this.party = null;
+    old.close(true);
+    this.hooks.say(heir ? 'The host left · you are the host now…' : 'The host left · reconnecting…', 4);
+    const card = this.round.card, hole = this.round.hole, playing = this.round.playing;
+    const deadline = performance.now() + 30000;
+    for (let attempt = 0; performance.now() < deadline && this.migrating; attempt++) {
+      await new Promise((r) => setTimeout(r, heir ? 1200 : 2500 + attempt * 500));
+      try {
+        const p = heir ? await Party.host(code, { name: myName, look: this.hooks.look() }, 'golf') : await Party.join(code, { name: myName, look: this.hooks.look() }, 'golf');
+        if (!this.migrating) { p.close(true); return; }
+        this.migrating = false;
+        this.round.card = {};
+        if (heir) { this.round.card.H = this.carried.get(myName) ?? card[me] ?? []; this.carried.delete(myName); this.round.hole = hole; this.round.playing = playing; }
+        this.wire(p);
+        // Back in: re-send my result for this hole (the new host may never have heard it).
+        window.setTimeout(() => { const n = this.hooks.myDone(); if (n !== null && this.party === p) this.done(this.round.hole, n); }, heir ? 0 : 800);
+        if (heir) this.checkHoleOver();
+        this.render();
+        return;
+      } catch { /* the old id isn't free yet, or the new host isn't up yet: try again */ }
+    }
+    this.migrating = false;
+    this.leave('The host left and the room could not be kept going.');
   }
 
   private receive(m: GolfMsg, from: string): void {

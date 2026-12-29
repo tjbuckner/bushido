@@ -29,7 +29,9 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   `golfer.ts` (the samurai at the ball, presentation only), `scenery.ts` (props round each hole, `&orbit=0` circles it), `sfx.ts` (synthesised sounds), `main.ts` (page; `?hole=N`, `?test=1`, `&look=game`; online: `?host=CODE&players=N`, `?room=CODE`, `&bot=1` = a bot putts).
   Online (`online.ts` lobby/scoreboard, `round.ts` messages): party rooms in the 'golf' namespace, golf messages in party `app` messages;
   each screen replays every shot from its owner's hole tick, so ghosts end exactly where their owner's ball did.
-  `npx tsx scripts/golf-e2e.ts [players] [secs]` plays a whole round in N browsers and checks that (GPU=1 for the real GPU). Plan, course, hazard list: `docs/golf.md`. `tests/golf.ts` (also checks each hole is makeable in par).
+  `npx tsx scripts/golf-e2e.ts [players] [secs]` plays a whole round in N browsers and checks that (GPU=1 for the real GPU;
+  `KILL_HOST=40` closes the host mid-round: the first guest takes over the same code, scores carried by name; `IDLE_LAST=1` tests the shot clock).
+  `npx tsx scripts/golf-stats.ts [rounds]`: per-hole difficulty from a bot that misses like a person, plus real play from `logs/golf/` (the dev server logs every finished hole). Plan, course, hazard list: `docs/golf.md`. `tests/golf.ts` (also checks each hole is makeable in par).
 
 ## Layout
 - `src/sim`: the game. Pure, deterministic, renderer-free. `stepWorld(world, intents[])` = one 60 Hz tick.

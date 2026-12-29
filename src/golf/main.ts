@@ -69,6 +69,19 @@ function inside(h: Hole, p: Vec2): boolean {
 }
 
 let scenery: Scenery | null = null;
+/** Slope chevrons: position in the zone as u (0..1 downhill) and v (0..1 across). */
+let flows: { mesh: Mesh; x0: number; x1: number; z0: number; z1: number; dx: number; dz: number; u: number; v: number; speed: number }[] = [];
+function updateFlows(dt: number): void {
+  for (const f of flows) {
+    f.u = (f.u + f.speed * dt) % 1;
+    const ax = Math.abs(f.dx) > Math.abs(f.dz);
+    // u runs downhill: from the uphill edge to the downhill edge of the zone.
+    const along = ax ? (f.dx > 0 ? f.x0 + (f.x1 - f.x0) * f.u : f.x1 - (f.x1 - f.x0) * f.u) : (f.dz > 0 ? f.z0 + (f.z1 - f.z0) * f.u : f.z1 - (f.z1 - f.z0) * f.u);
+    const across = ax ? f.z0 + (f.z1 - f.z0) * f.v : f.x0 + (f.x1 - f.x0) * f.v;
+    f.mesh.position.set(ax ? along : across, 0.004, ax ? across : along);
+    f.mesh.visibility = Math.min(1, f.u * 5, (1 - f.u) * 5);   // fade in and out at the ends
+  }
+}
 function buildHole(h: Hole): void {
   for (const n of built) n.dispose();
   built = [];
@@ -112,17 +125,26 @@ function buildHole(h: Hole): void {
   base.position.set((x0 + x1) / 2, -0.31, (z0 + z1) / 2);   // top 16 cm below the felt: room for the cup underneath
   base.material = flat(scene, h.look?.base ?? '#17120e');
   built.push(base);
-  // Downhill chevrons on ramps.
+  // Slopes: rows of chevrons that drift downhill, faster where it's steeper (like the moving dots golf
+  // games draw on greens). Placed in a grid over the zone; each slides along the slope and wraps round.
+  flows = [];
+  const chevMat = flatOwn(scene, '#f0f4e0', 'chev');
+  chevMat.alpha = 0.8; chevMat.disableLighting = true; chevMat.emissiveColor = Color3.FromHexString('#c8d0b8');
   for (const z of h.zones) if (z.slope) {
     const len = Math.sqrt(z.slope.x * z.slope.x + z.slope.z * z.slope.z) || 1, dx = z.slope.x / len, dz = z.slope.z / len;
-    for (let cx = Math.min(z.x0, z.x1) + 0.4; cx < Math.max(z.x0, z.x1); cx += 0.8) {
-      const cz = (z.z0 + z.z1) / 2;
-      const tri = MeshBuilder.CreateDisc('chev', { radius: 0.13, tessellation: 3 }, scene);
+    const x0 = Math.min(z.x0, z.x1), x1 = Math.max(z.x0, z.x1), z0 = Math.min(z.z0, z.z1), z1 = Math.max(z.z0, z.z1);
+    const GAP = 0.5;
+    // Lay chevrons in a grid in slope space: u along the slope, v across it.
+    const along = Math.abs(dx) > Math.abs(dz) ? x1 - x0 : z1 - z0, across = Math.abs(dx) > Math.abs(dz) ? z1 - z0 : x1 - x0;
+    const nv = Math.max(1, Math.floor(across / GAP)), nu = Math.max(1, Math.floor(along / GAP));
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+      const tri = MeshBuilder.CreateDisc('chev', { radius: 0.15, tessellation: 3 }, scene);
       tri.rotation.x = Math.PI / 2;
       tri.rotation.y = Math.atan2(dx, dz) - Math.PI / 2;
-      tri.position.set(cx, 0.004, cz);
-      tri.material = flat(scene, '#7fb87f');
+      tri.scaling.y = 0.6;   // flatter: reads as an arrowhead
+      tri.material = chevMat;
       built.push(tri);
+      flows.push({ mesh: tri, x0, x1, z0, z1, dx, dz, u: (i + (j % 2) * 0.5) / nu, v: (j + 0.5) / nv, speed: (0.12 + len * 0.12) / Math.max(0.5, along) });
     }
   }
   // Walls: dark wooden rails.
@@ -215,7 +237,7 @@ function startHole(k: number): void {
   holeK = (k + HOLES.length) % HOLES.length;
   const h = HOLES[holeK]!;
   ball = newBall(h.tee);
-  strokes = 0; holeDone = false; botNext = performance.now() + 3200; plan = null; pendingShot = false;
+  strokes = 0; holeDone = false; clockEnd = 0; watching = ''; botNext = performance.now() + 3200; plan = null; pendingShot = false;
   me.ready();
   sfx.clappers(0.8);
   resetGhosts(h);
@@ -279,11 +301,25 @@ function doShot(dir: Vec2, power: number): void {
   strokes++;
   online.shot({ t: 'shot', hole: holeK, n: strokes, from, dir, power, tick });
 }
+/** Every hole finished this session (bots excluded): localStorage, and logs/golf/ on the dev server (scripts/golf-stats.ts). */
+const sessionId = `${new Date().toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 6)}`;
+const holeLog: { hole: number; name: string; par: number; strokes: number; sunk: boolean; online: boolean; when: string }[] = [];
+function logHole(h: Hole, strokes: number, sunk: boolean): void {
+  if (BOT) return;
+  holeLog.push({ hole: holeK + 1, name: h.name, par: h.par, strokes, sunk, online: !!online.party, when: new Date().toISOString() });
+  try {
+    const all = JSON.parse(localStorage.getItem('chanbara.golf.log') ?? '[]') as unknown[];
+    all.push(holeLog[holeLog.length - 1]);
+    localStorage.setItem('chanbara.golf.log', JSON.stringify(all.slice(-500)));
+  } catch { /* private mode */ }
+  if (import.meta.env.DEV) void fetch('/__golflog', { method: 'POST', body: JSON.stringify({ id: sessionId, holes: holeLog }) }).catch(() => {});
+}
 /** Holed out, or picked up after MAX_STROKES. Solo: on to the next hole. Online: wait for everyone. */
 function finishHole(n: number, sunk: boolean): void {
   if (holeDone) return;
-  holeDone = true;
+  holeDone = true; finishedWith = n; finishedAt = performance.now(); clockEnd = 0;
   const h = HOLES[holeK]!;
+  logHole(h, n, sunk);
   if (!sunk) say(`PICKED UP · ${n}`, 2.5);
   if (online.party) {
     online.done(holeK, n);
@@ -297,6 +333,17 @@ function finishHole(n: number, sunk: boolean): void {
 /** Is there a hole to play? (Online: only during a round. Solo: always.) */
 const playing = () => !online.party || online.round.playing;
 const ORBIT = new URLSearchParams(location.search).has('orbit') ? Number(new URLSearchParams(location.search).get('orbit') || 0) : null;
+let finishedWith = 0, finishedAt = 0;
+/**
+ * Shot clock (online): once half the room has finished the hole, each putt of the rest has SHOT_CLOCK
+ * seconds; running out picks the ball up: 2 penalty strokes, at least par + 2, at most MAX_STROKES. One slow player
+ * can't hold everyone up.
+ */
+const SHOT_CLOCK = 20;
+let clockEnd = 0;
+/** Finished, the others still playing: whose ball the camera follows (←/→ switch). */
+let watching = '';
+function stillPlaying(): string[] { return online.ids().filter((id) => id !== online.me && online.round.row(id)[online.round.hole] === null && ghosts.has(id)); }
 let holeDone = false, botNext = 0, plan: ReturnType<typeof distanceField> | null = null;
 const BOT = new URLSearchParams(location.search).get('bot') === '1';   // dev/tests: a bot putts for you
 
@@ -350,6 +397,10 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoom = Math.min(2.2, zoom * 1.15);
   if (e.code === 'Equal' || e.code === 'NumpadAdd') zoom = Math.max(0.55, zoom / 1.15);
   if (e.code === 'Space' && ball.state === 'stopped') { charging = true; chargeT = 0; }
+  if (holeDone && online.party && (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'KeyA' || e.code === 'KeyD')) {
+    const ids = stillPlaying(), i = ids.indexOf(watching);
+    if (ids.length) watching = ids[(i + (e.code === 'ArrowLeft' || e.code === 'KeyA' ? ids.length - 1 : 1)) % ids.length]!;
+  }
   if (e.code === 'KeyR' && !online.party) startHole(holeK);
   if (e.code === 'KeyN' && !online.party) startHole(holeK + 1);
   if (e.code === 'KeyL') setLook(lookK + 1);
@@ -363,6 +414,7 @@ const startCharge = () => { if (ball.state === 'stopped' && !charging) { chargin
 let touchAim: { id: number; x: number } | null = null;
 canvas.addEventListener('pointerdown', (e) => {
   if (fly > 0) { fly = 0; return; }
+  if (holeDone && online.party) { const ids = stillPlaying(); if (ids.length) watching = ids[(ids.indexOf(watching) + 1) % ids.length]!; return; }   // tap: watch the next player
   if (e.pointerType === 'touch') { showTouch(true); touchAim = { id: e.pointerId, x: e.clientX }; return; }
   startCharge();
 });
@@ -443,8 +495,21 @@ engine.runRenderLoop(() => {
   if (charging) me.backswing(meter());
   me.update(dt);
   scenery?.update(now / 1000);
+  updateFlows(dt);
+  scenery?.occlude(camera.position, { x: camera.target.x, y: Math.max(0.1, camera.target.y), z: camera.target.z });
   // Ghost samurai leave the green a few seconds after holing out.
   for (const g of ghosts.values()) { g.golfer.setVisible(!(g.ball.state === 'sunk' && now - g.sinkAt > 3200)); g.golfer.update(dt); }
+  // Shot clock: runs while I'm at rest and it's my turn to be quick.
+  if (online.active && !holeDone && online.ids().length >= 2) {
+    const ids = online.ids(), done = ids.filter((id) => online.round.row(id)[online.round.hole] !== null).length;
+    if (done * 2 >= ids.length && ball.state === 'stopped' && !pendingShot) {
+      if (!clockEnd) clockEnd = now + SHOT_CLOCK * 1000;
+      const left = Math.ceil((clockEnd - now) / 1000);
+      if (left <= 10 && left > 0) say(`HURRY · ${left}`, 0.3);
+      // Out of time: 2 penalty strokes, and never better than a double bogey (idling must not pay).
+      if (now > clockEnd && !charging) { say('OUT OF TIME · picked up', 2.5); me.slump(); finishHole(Math.min(MAX_STROKES, Math.max(strokes + 2, h.par + 2)), false); }
+    } else if (ball.state === 'rolling') clockEnd = 0;
+  }
   // Bot (dev/tests): a short think, then the best shot it can find from here at this moment of the hole clock.
   if (BOT && ball.state === 'stopped' && !holeDone && playing() && fly <= 0 && now > botNext) {
     plan ??= distanceField(h);
@@ -488,6 +553,10 @@ engine.runRenderLoop(() => {
     want = { x: h.cup.x + (ball.pos.x - h.cup.x) * e, z: h.cup.z + (ball.pos.z - h.cup.z) * e, radius: 3.6, beta: 0.95, alpha: -Math.PI / 2 - aim, rate: 8 };
   } else if (overhead) {
     want = { x: (bb.x0 + bb.x1) / 2, z: (bb.z0 + bb.z1) / 2, radius: Math.max(bb.x1 - bb.x0, bb.z1 - bb.z0) * 1.25 + 1.5, beta: 0.12, alpha: -Math.PI / 2, rate: 5 };
+  } else if (holeDone && online.party && now - finishedAt > 3000 && (ghosts.get(watching) && stillPlaying().includes(watching) || (watching = stillPlaying()[0] ?? '')) && ghosts.get(watching)) {
+    // Done, others still playing: follow one of their balls (←/→ switch).
+    const g = ghosts.get(watching)!;
+    want = { x: g.ball.pos.x, z: g.ball.pos.z, radius: 3.2 * zoom, beta: camTilt, alpha: null, rate: 3 };
   } else if (ball.state === 'sunk' && sink && now - sink.at > 900) {
     // Holed: back to the samurai for their reaction.
     const r = me.puppet.root.position;
@@ -521,9 +590,15 @@ engine.runRenderLoop(() => {
   }
   // HUD.
   const total = card.reduce<number>((s, v) => s + (v ?? 0), 0), parSum = HOLES.reduce((s, x, i) => s + (card[i] !== null ? x.par : 0), 0);
-  hud.textContent = `HOLE ${holeK + 1}/${HOLES.length} · ${h.name} · PAR ${h.par} · STROKES ${strokes}` + (online.party ? '' : `   ·   CARD ${total}${parSum ? ` (${total - parSum >= 0 ? '+' : ''}${total - parSum})` : ''}`);
+  hud.textContent = (holeDone && online.party && watching && now - finishedAt > 3000 ? `WATCHING ${online.nameOf(watching)} (←/→ switch)   ·   ` : '') + `HOLE ${holeK + 1}/${HOLES.length} · ${h.name} · PAR ${h.par} · STROKES ${strokes}` + (online.party ? '' : `   ·   CARD ${total}${parSum ? ` (${total - parSum >= 0 ? '+' : ''}${total - parSum})` : ''}`);
   msg.textContent = now < messageUntil ? message : '';
   bar.style.visibility = charging ? 'visible' : 'hidden';
+  if (charging) {
+    // Beside the ball, on the open side (the samurai stands to its left on screen), clamped to the screen.
+    const sp = Vector3.Project(new Vector3(ball.pos.x, 0.12, ball.pos.z), Matrix.Identity(), tm, vp);
+    const x = Math.min(innerWidth - 30, Math.max(10, sp.x + 72)), y = Math.min(innerHeight - 130, Math.max(10, sp.y - 100));
+    bar.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }
   fill.style.height = `${Math.round(meter() * 100)}%`;
   scene.render();
 });
@@ -531,6 +606,8 @@ engine.runRenderLoop(() => {
 // ---- start: the lobby (solo or a room), or straight into a hole for dev links (?hole=N, ?test=1) ----
 const q = new URLSearchParams(location.search);
 const online = new GolfOnline({
+  myDone: () => (holeDone ? Math.min(MAX_STROKES, finishedWith) : null),
+  say: (text, secs) => say(text, secs),
   lookChanged: () => { me.dispose(); me = new Golfer(scene, golferLook(localStorage.getItem('chanbara.look'))); },
   holes: HOLES,
   startHole: (k) => startHole(k),
@@ -543,4 +620,4 @@ startHole(Number(q.get('hole') ?? 1) - 1);
 if (q.get('hole') || q.get('test') === '1') document.getElementById('lobby')!.style.display = 'none';
 else if (q.get('host')) { online.autoStart = Math.max(1, Number(q.get('players') ?? 2)); void online.host(q.get('host')!.toUpperCase()); }   // dev: fixed room, starts once N are in
 else if (q.get('room')) void online.join(q.get('room')!);
-(globalThis as unknown as { __golf: object }).__golf = { get ghosts() { return [...ghosts].map(([id, g]) => ({ id, ball: { ...g.ball.pos }, state: g.ball.state, at: { x: g.golfer.puppet.root.position.x, z: g.golfer.puppet.root.position.z }, on: g.golfer.puppet.root.isEnabled(), vis: g.golfer.puppet.meshes.filter((m) => m.isVisible).length })); }, get shots() { return shotLog; }, get online() { return { me: online.me, playing: online.round.playing, hole: online.round.hole, card: online.round.card, members: online.ids() }; }, get cam() { return { x: camera.target.x, z: camera.target.z, alpha: camera.alpha }; }, get aim() { return aim; }, get ball() { return ball; }, get hole() { return holeK; }, shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; } };
+(globalThis as unknown as { __golf: object }).__golf = { get meshes() { return scene.meshes.filter((m) => m.name === 'scenery' || m.name === 'keep').map((m) => { const b = m.getBoundingInfo().boundingBox; return { n: m.name, v: m.visibility, lo: b.minimumWorld.asArray().map((x) => +x.toFixed(2)), hi: b.maximumWorld.asArray().map((x) => +x.toFixed(2)) }; }); }, get campos() { return camera.position.asArray(); }, get ghosts() { return [...ghosts].map(([id, g]) => ({ id, ball: { ...g.ball.pos }, state: g.ball.state, at: { x: g.golfer.puppet.root.position.x, z: g.golfer.puppet.root.position.z }, on: g.golfer.puppet.root.isEnabled(), vis: g.golfer.puppet.meshes.filter((m) => m.isVisible).length })); }, get shots() { return shotLog; }, get online() { return { me: online.me, playing: online.round.playing, hole: online.round.hole, card: online.round.card, members: online.ids() }; }, get cam() { return { x: camera.target.x, z: camera.target.z, alpha: camera.alpha }; }, get aim() { return aim; }, get ball() { return ball; }, get hole() { return holeK; }, shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; } };

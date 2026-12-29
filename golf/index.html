@@ -10,7 +10,8 @@
       #hud { position: fixed; left: 12px; top: 10px; text-shadow: 0 1px 0 #000; }
       #help { position: fixed; left: 12px; bottom: 10px; color: #b8ae9c; text-shadow: 0 1px 0 #000; }
       #msg { position: fixed; left: 0; right: 0; top: 38%; text-align: center; font-size: 30px; font-weight: bold; letter-spacing: 2px; text-shadow: 0 2px 0 #000; }
-      #bar { position: fixed; right: 24px; bottom: 60px; width: 22px; height: 200px; border: 2px solid #f0e8d8; background: #0008; visibility: hidden; }
+      /* The power meter stands beside the ball (placed each frame by main.ts). */
+      #bar { position: fixed; left: 0; top: 0; width: 14px; height: 120px; border: 2px solid #f0e8d8; background: #0008; visibility: hidden; box-shadow: 0 0 0 2px #0008; }
       #fill { position: absolute; left: 0; right: 0; bottom: 0; background: #d0101a; }
       a { color: #d0101a; }
       body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -21,7 +22,7 @@
       #putt:active { background: #8a0a12; }
       .tbtn { position: fixed; top: 34px; width: 52px; height: 40px; border: 2px solid #f0e8d8; background: #0008; color: #f0e8d8; font: 18px ui-monospace, Consolas, monospace; }
       #t-view { right: 136px; } #t-restart { right: 76px; } #t-next { right: 16px; }
-      body.touch #bar { right: 156px; }
+
       /* Lobby, scoreboard, scorecard: a lacquer panel like the duel game's menus. */
       #lobby, #card { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 340px; max-width: 92vw; padding: 18px 22px;
         background: #120e0cee; border: 2px solid #d0101a; box-shadow: 0 0 0 4px #120e0c, 0 0 0 6px #6a5a48; text-align: center; }

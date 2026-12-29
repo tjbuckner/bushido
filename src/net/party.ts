@@ -113,6 +113,7 @@ export class FeedBuilder {
 }
 
 interface Conn { id: string; conn: DataConnection; rtt: number; lastHeard: number }
+const SILENT_MS = 10000;
 
 export class Party {
   /** My member id: 'H' for the host, 'G1'.. for guests (given by the host's welcome). */
@@ -133,7 +134,16 @@ export class Party {
 
   private constructor(private peer: Peer, readonly role: 'host' | 'guest', readonly code: string) {
     peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => { if (!peer.destroyed && peer.disconnected) peer.reconnect(); }, 1000); });
-    this.pingTimer = window.setInterval(() => { for (const c of this.conns.values()) this.sendConn(c, { k: 'ping', t: performance.now() }); }, 1000);
+    // Ping everyone each second. A connection silent for SILENT_MS is gone: a crashed or killed browser
+    // doesn't always close its data channel, and nothing else would notice. (Pings are answered from the
+    // message handler, which isn't throttled in background tabs, so a hidden tab still answers.)
+    this.pingTimer = window.setInterval(() => {
+      const now = performance.now();
+      for (const c of [...this.conns.values()]) {
+        if (now - c.lastHeard > SILENT_MS) { this.lost(c.id); continue; }
+        this.sendConn(c, { k: 'ping', t: now });
+      }
+    }, 1000);
   }
 
   get isHost(): boolean { return this.role === 'host'; }

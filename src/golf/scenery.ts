@@ -18,7 +18,13 @@ import type { Hole } from './physics';
  */
 
 export type SceneryId = 'dojo' | 'bamboo' | 'pond' | 'castle' | 'mill' | 'beach' | 'night';
-export interface Scenery { root: TransformNode; update(t: number): void; dispose(): void }
+export interface Scenery {
+  root: TransformNode;
+  update(t: number): void;
+  /** Fade scenery standing between the camera and what it looks at (so a bamboo stalk never hides the ball). */
+  occlude(cam: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }): void;
+  dispose(): void;
+}
 
 const S = 0.6;
 const FLOOR = -0.46;   // the bottom of the course's plinth
@@ -202,15 +208,51 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
   scene.clearColor = Color4.FromColor3(Color3.FromHexString(env.clear));
   scene.fogColor = Color3.FromHexString(env.clear);
   scene.fogStart = env.fog[0]; scene.fogEnd = env.fog[1];
-  // Static props: merged into one mesh per material (each separate mesh costs CPU every frame, and the
-  // grove alone has ~170 stalks), then frozen. The koi swim, so they stay as they are.
-  const groups = new Map<unknown, Mesh[]>();
-  for (const m of own) if (m.name !== 'koi') { const g = groups.get(m.material) ?? []; g.push(m); groups.set(m.material, g); }
-  for (const g of groups.values()) {
+  // Static props: merged per material and per 3 m patch (each separate mesh costs CPU every frame, and the
+  // grove alone has ~170 stalks; patches, not one mesh, so the ones in front of the camera can fade), then
+  // frozen. Ground and water never fade; the koi swim, so they stay as they are.
+  const PATCH = 3;
+  const groups = new Map<string, Mesh[]>();
+  const fadeable: Mesh[] = [];
+  const mats = new Map<unknown, number>();
+  for (const m of own) {
+    if (m.name === 'koi') continue;
+    const flatThing = m.name === 'scenery-ground' || m.name === 'water' || m.name === 'seam';
+    m.computeWorldMatrix(true);
+    const p = m.getAbsolutePosition();
+    const mi = mats.get(m.material) ?? mats.set(m.material, mats.size).get(m.material)!;
+    const key = flatThing ? `flat:${mi}` : `${mi}:${Math.floor(p.x / PATCH)}:${Math.floor(p.z / PATCH)}`;
+    const g = groups.get(key) ?? []; g.push(m); groups.set(key, g);
+  }
+  for (const [key, g] of groups) {
     const merged = g.length > 1 ? Mesh.MergeMeshes(g, true, true) : g[0]!;
     if (!merged) continue;
     if (merged !== g[0]) { merged.name = 'scenery'; merged.setParent(root); merged.isPickable = false; }
-    merged.freezeWorldMatrix();
+    merged.refreshBoundingInfo();
+    merged.freezeWorldMatrix();   // after the refresh: freezing is what updates the box's world corners
+    if (!key.startsWith('flat:')) fadeable.push(merged);
   }
-  return { root, update, dispose: () => root.dispose(false, true) };
+  /** Does the segment from cam to p pass through the box (grown 15 cm)? Slab test. */
+  const crosses = (cam: { x: number; y: number; z: number }, p: { x: number; y: number; z: number }, lo: { x: number; y: number; z: number }, hi: { x: number; y: number; z: number }) => {
+    let t0 = 0, t1 = 1;
+    for (const [o, dd, a, b] of [[cam.x, p.x - cam.x, lo.x, hi.x], [cam.y, p.y - cam.y, lo.y, hi.y], [cam.z, p.z - cam.z, lo.z, hi.z]] as const) {
+      const A = a - 0.15, B = b + 0.15;
+      if (Math.abs(dd) < 1e-9) { if (o < A || o > B) return false; continue; }
+      let ta = (A - o) / dd, tb = (B - o) / dd;
+      if (ta > tb) [ta, tb] = [tb, ta];
+      t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+      if (t0 > t1) return false;
+    }
+    return true;
+  };
+  const occlude: Scenery['occlude'] = (cam, at) => {
+    // Five sight lines: to the point looked at, and to the floor a metre round it (the ball, the samurai).
+    const pts = [at, { x: at.x, y: 0, z: at.z }, { x: at.x + 1, y: 0, z: at.z }, { x: at.x - 1, y: 0, z: at.z }, { x: at.x, y: 0, z: at.z + 1 }, { x: at.x, y: 0, z: at.z - 1 }];
+    for (const m of fadeable) {
+      const bb = m.getBoundingInfo().boundingBox, lo = bb.minimumWorld, hi = bb.maximumWorld;
+      const want = pts.some((p) => crosses(cam, p, lo, hi)) ? 0.2 : 1;
+      if (m.visibility !== want) m.visibility += (want - m.visibility) * 0.25 + (Math.abs(want - m.visibility) < 0.02 ? want - m.visibility : 0);
+    }
+  };
+  return { root, update, occlude, dispose: () => root.dispose(false, true) };
 }

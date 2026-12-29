@@ -85,3 +85,41 @@ Moving hazards run on the hole's clock, so every player online sees them in the 
 | 7 | Snow bridge 雪 | Ice, and a broken bridge to go around | 4 | ice (done) |
 | 8 | Torii path 鳥居 | A line of gates; banks through them are a shortcut | 3 | none |
 | 9 | Ganryū Island 巌流島 | Beach and tide pools, a long finale | 4 | none |
+
+## Room flow (done 2026-12-29)
+- **Shot clock:** once half the room has finished a hole, each putt of the rest has 20 s; out of time = picked
+  up at strokes + 2, never better than par + 2 (idling must not pay).
+- **Watching:** finished players follow someone still playing (←/→ or a tap switches).
+- **Host leaves:** the first guest re-hosts the same code, the rest rejoin, scores are carried by name, and
+  each player re-sends their result for the hole. Party connections silent for 10 s count as gone.
+- **Meter** beside the ball; **slopes** drawn as chevrons drifting downhill (faster = steeper).
+- **Scenery** fades where it stands between the camera and the ball.
+
+## Difficulty (scripts/golf-stats.ts, 40 rounds, aim ±2.5°, power ±6%, before tuning)
+| hole | par | bot avg | aces | pick-ups | notes |
+|---|---|---|---|---|---|
+| 1 Dojo floor | 2 | 1.73 | 45% | 0 | far too easy: 1020 ace lines |
+| 2 Bamboo grove | 3 | 4.85 | 0 | 8% | no ace possible |
+| 3 Koi pond bridge | 3 | 3.70 | 0 | 15% | 0.8 splashes a round |
+| 4 Castle gate | 3 | 5.67 | 0 | 25% | the uphill ramp rolls undershots back |
+| 5 Water wheel | 3 | 2.52 | 0 | 0 | a bit easy |
+| 6 Ganryū Island | 4 | 5.88 | 0 | 33% | too punishing (tide pools, sand) |
+The bot plans one putt at a time, so it overrates difficulty somewhat; real play from logs/golf/ settles it.
+
+## Hole design checklist (reference pass, 2026-12-29)
+Sources: Walkabout Mini Golf's course principles (UploadVR, Don Carson), Golftacular's design write-up
+(Xbox Wire), golf-architecture articles. Photos: `reference/golf/commons/` (Wikimedia Commons, free licences,
+credits in its sources.json; gitignored like all reference).
+- **An ace must be possible** (hard, but a real line exists). `tests/golf.ts` should check one exists.
+- **A choice:** a safe long route and a risky short one (risk sits next to the reward). Punishment is not fun.
+- **Readable from the tee:** the player sees the idea and where the cup is before the first putt.
+- **One question per hole:** each obstacle asks something the shot answers. Golftacular's toolbox:
+  *Thread the Needle* (precise aim = the direct route), *Wall Rides* (ramps: strength vs incline),
+  *The Mixers* (moving things: skill + timing + some luck).
+- **Steep uphills sparingly:** an undershot rolling back costs a turn and feels Sisyphean (we play at once,
+  so it stalls only that player, but still).
+- **Stroke limit** (real courses: 5 to 6; ours 8) keeps everyone moving.
+- **Place:** an opening view that says where you are, one detail that surprises, one red thing.
+- **Slopes:** golf games show them with moving dots/arrows on the green (PGA Tour grid, Shot Online's
+  moving white dots). Power meters: two-press (Mario Golf), swing (PGA Tour), aim-line length (indie);
+  players complain when the meter is hard to read or the line length doesn't map to power.
