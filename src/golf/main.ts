@@ -45,7 +45,7 @@ const CELL = 0.2;
 let wheels: { node: TNode; g: NonNullable<Hole['gates']>[number] }[] = [];
 let tick = 0;   // the hole's clock (240 Hz physics steps since the hole began): moving hazards follow it
 const CUP_DEPTH = 0.15;   // deeper than the ball, so it disappears into the cup
-const PREVIEW_LEN = 2.6, PREVIEW_DOTS = 10;   // the aim line: at most this many metres (full meter), in this many dots
+const PREVIEW_LEN = 3.6, PREVIEW_DOTS = 14;   // the aim line: at most this many metres (full meter), in this many dots
 let built: TransformNode[] = [];
 let ballMesh: Mesh, aimDots: Mesh[] = [];
 
