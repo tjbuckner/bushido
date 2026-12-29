@@ -64,14 +64,16 @@ Done: walls, bamboo posts, ramps (slopes), sand, ice, water (+1 stroke, back to 
 Moving hazards run on the hole's clock, so every player online sees them in the same place.
 
 ## The course (picked 2026-12-29, grey-boxed in src/golf/holes.ts)
-1. Dojo floor (par 2): fast polished wood, two pillars.
-2. Bamboo grove (par 3): S-bend through the stalks.
-3. Koi pond bridge (par 3): narrow arched bridge, no rails, pond both sides.
-4. Castle gate (par 3): uphill ramp, a narrow gate, a stone lantern by the cup.
-5. Water wheel (par 3): the wheel's paddles block the channel; time the putt. The tail race nudges toward the cup.
+1. Dojo floor (par 2): fast polished wood, two pillars; room behind the cup, so slamming it doesn't rattle in.
+2. Bamboo grove (par 3): S-bend round the stalks (safe), or thread the one straight gap through them (the ace).
+3. Koi pond bridge (par 3): narrow arched bridge, no rails, pond both sides; the cup sits in line with it.
+4. Castle gate (par 3): a gentle ramp, a narrow gate, a stone lantern in front of the cup.
+5. Water wheel (par 3): the wheel's paddles block the channel; time the putt. A hard bank off the angled
+   corner wall can drop in.
 6. Ganryū Island (par 4): long beach hole, sand along the shore, tide pools, a beached boat.
 
-`tests/golf.ts` searches for the best score on each (a good player can make par on all of them).
+`tests/golf.ts` searches for the best score on each (a good player can make par on all of them) and
+checks a hole-in-one line exists on every par 3 or less.
 
 ## Hole shortlist (the 9 we picked from)
 | # | Hole | Idea | Par | New mechanic |
@@ -95,7 +97,18 @@ Moving hazards run on the hole's clock, so every player online sees them in the 
 - **Meter** beside the ball; **slopes** drawn as chevrons drifting downhill (faster = steeper).
 - **Scenery** fades where it stands between the camera and the ball.
 
-## Difficulty (scripts/golf-stats.ts, 40 rounds, aim ±2.5°, power ±6%, before tuning)
+## Difficulty (scripts/golf-stats.ts, aim ±2.5°, power ±6%)
+After tuning (60 rounds; `hole=N` runs just one): course par 18, bot average 19.7 (was 24.3).
+| hole | par | bot avg | aces | pick-ups | change |
+|---|---|---|---|---|---|
+| 1 Dojo floor | 2 | 2.25 | 20% | 0 | 1.2 m more floor behind the cup |
+| 2 Bamboo grove | 3 | 3.57 | 5% | 7% | inner corners cut (a straight gap), second leg shortened |
+| 3 Koi pond bridge | 3 | 3.82 | 0 | 3% | bridge 0.52 → 0.6 m wide, cup in line with it |
+| 4 Castle gate | 3 | 3.75 | 0 | 7% | ramp 1.5 → 0.8 and shorter, hole 1 m shorter, gate 0.76 m, faster stone |
+| 5 Water wheel | 3 | 2.55 | 0 | 0 | bank wall in the corner, cup closer; the bot times the wheel perfectly, people won't |
+| 6 Ganryū Island | 4 | 4.05 | 0 | 3% | softer sand (4 → 2.5), smaller middle pool, the far pool moved toward the shore |
+
+Before tuning (40 rounds):
 | hole | par | bot avg | aces | pick-ups | notes |
 |---|---|---|---|---|---|
 | 1 Dojo floor | 2 | 1.73 | 45% | 0 | far too easy: 1020 ace lines |
@@ -110,7 +123,8 @@ The bot plans one putt at a time, so it overrates difficulty somewhat; real play
 Sources: Walkabout Mini Golf's course principles (UploadVR, Don Carson), Golftacular's design write-up
 (Xbox Wire), golf-architecture articles. Photos: `reference/golf/commons/` (Wikimedia Commons, free licences,
 credits in its sources.json; gitignored like all reference).
-- **An ace must be possible** (hard, but a real line exists). `tests/golf.ts` should check one exists.
+- **An ace must be possible** (hard, but a real line exists). `tests/golf.ts` checks one exists on every par 3.
+  Watch for full-power aces: power can't overshoot 1, so "slam it" aims have no power error at all.
 - **A choice:** a safe long route and a risky short one (risk sits next to the reward). Punishment is not fun.
 - **Readable from the tee:** the player sees the idea and where the cup is before the first putt.
 - **One question per hole:** each obstacle asks something the shot answers. Golftacular's toolbox:

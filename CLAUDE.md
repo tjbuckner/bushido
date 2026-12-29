@@ -10,6 +10,8 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - Historical figures, film-character homages and real people (e.g. famous directors as cameos) are
   allowed as stylised caricatures. Keep it affectionate; no defamatory or degrading portrayals.
 - Reference images live in `reference/` (gitignored, never published or committed).
+- Research notes (our own writing: takeaways, review themes, source links) live in `research/<genre>/README.md`
+  and are committed, so later projects can reuse them. Add to them after every research pass.
 
 ## Commands (PowerShell-friendly)
 - `npm run dev`: Vite dev server (`--host`, so other devices on the LAN can open it)
@@ -31,7 +33,7 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
   each screen replays every shot from its owner's hole tick, so ghosts end exactly where their owner's ball did.
   `npx tsx scripts/golf-e2e.ts [players] [secs]` plays a whole round in N browsers and checks that (GPU=1 for the real GPU;
   `KILL_HOST=40` closes the host mid-round: the first guest takes over the same code, scores carried by name; `IDLE_LAST=1` tests the shot clock).
-  `npx tsx scripts/golf-stats.ts [rounds]`: per-hole difficulty from a bot that misses like a person, plus real play from `logs/golf/` (the dev server logs every finished hole). Plan, course, hazard list: `docs/golf.md`. `tests/golf.ts` (also checks each hole is makeable in par).
+  `npx tsx scripts/golf-stats.ts [rounds] [hole=N]`: per-hole difficulty from a bot that misses like a person, plus real play from `logs/golf/` (the dev server logs every finished hole). Plan, course, hazard list: `docs/golf.md`. `tests/golf.ts` (also checks each hole is makeable in par).
 
 ## Layout
 - `src/sim`: the game. Pure, deterministic, renderer-free. `stepWorld(world, intents[])` = one 60 Hz tick.

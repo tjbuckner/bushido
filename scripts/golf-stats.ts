@@ -2,7 +2,7 @@
  * How hard is each hole? A bot that picks good shots but misses like a person (aim and power errors)
  * plays every hole many times. Prints average strokes vs par, hole-in-one and pick-up rates, the
  * spread, and whether an ace is possible at all from the tee (a dense search).
- *   npx tsx scripts/golf-stats.ts [rounds=40] [aimErrorDeg=2.5] [powerError=0.06] [?test]
+ *   npx tsx scripts/golf-stats.ts [rounds=40] [aimErrorDeg=2.5] [powerError=0.06] [test] [hole=1,4]
  * Real play: the golf page also logs every finished hole (localStorage 'chanbara.golf.log', and
  * logs/golf/ on the dev server); this script merges those in when it finds them.
  */
@@ -13,8 +13,10 @@ import { fromWater, simulateShot, type Hole, type Vec2 } from '../src/golf/physi
 import { bestShot, distanceField, ringDirs } from '../src/golf/plan';
 import { MAX_STROKES } from '../src/golf/round';
 
-const ROUNDS = Number(process.argv[2] ?? 40), AIM = (Number(process.argv[3] ?? 2.5) * Math.PI) / 180, POW = Number(process.argv[4] ?? 0.06);
-const HOLES = process.argv.includes('test') ? TEST_HOLES : COURSE;
+const args = process.argv.slice(2).filter((a) => !a.includes('=') && a !== 'test');
+const ROUNDS = Number(args[0] ?? 40), AIM = (Number(args[1] ?? 2.5) * Math.PI) / 180, POW = Number(args[2] ?? 0.06);
+const only = process.argv.find((a) => a.startsWith('hole='))?.slice(5).split(',').map(Number);   // hole=1,4: just those (1-based)
+const HOLES = (process.argv.includes('test') ? TEST_HOLES : COURSE).filter((_, k) => !only || only.includes(k + 1));
 let seed = 12345;
 const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
 const gauss = () => Math.sqrt(-2 * Math.log(rand() + 1e-12)) * Math.cos(2 * Math.PI * rand());

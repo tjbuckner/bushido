@@ -3,7 +3,7 @@ import { loop, type Block, type Gate, type Hole, type Wall } from './physics';
 /** A solid block: its four walls for the physics, and the block for the page to draw. */
 const block = (x0: number, z0: number, x1: number, z1: number, height: number, colour: string): { walls: Wall[]; block: Block } =>
   ({ walls: loop([x0, z0], [x1, z0], [x1, z1], [x0, z1]), block: { x0, z0, x1, z1, height, colour } });
-const towerL = block(-1.5, 6.5, -0.32, 6.8, 0.7, '#8a8070'), towerR = block(0.32, 6.5, 1.5, 6.8, 0.7, '#8a8070');
+const towerL = block(-1.5, 6.5, -0.38, 6.8, 0.7, '#8a8070'), towerR = block(0.38, 6.5, 1.5, 6.8, 0.7, '#8a8070');
 const boat = block(0.6, 8, 1.4, 10.4, 0.35, '#5a3e26');
 
 /**
@@ -21,52 +21,52 @@ export const COURSE: Hole[] = [
     // 1. Learn the power: a polished floor runs fast and straight, two pillars to keep it honest.
     name: 'Dojo floor', jp: '道場', par: 2,
     tee: { x: 0, z: 0 }, cup: { x: 0, z: 8.4 },
-    walls: loop([-0.6, -0.6], [0.6, -0.6], [0.6, 9], [-0.6, 9]),
+    walls: loop([-0.6, -0.6], [0.6, -0.6], [0.6, 10.2], [-0.6, 10.2]),
     posts: [{ at: { x: -0.3, z: 3.8 }, r: 0.11, kind: 'pillar' }, { at: { x: 0.33, z: 5.8 }, r: 0.11, kind: 'pillar' }],
     zones: [], roll: 0.75,
     look: { ground: ['#9a6a3a', '#8e6036'], rail: '#3a2414', scenery: 'dojo' },
   },
   {
-    // 2. An S-bend through the grove: thread the stalks or bank round them.
+    // 2. An S-bend through the grove: go round the stalks, or thread the one straight gap through them.
     name: 'Bamboo grove', jp: '竹林', par: 3,
-    tee: { x: 0, z: 0 }, cup: { x: -2, z: 8.8 },
-    walls: loop([-0.7, -0.6], [0.7, -0.6], [0.7, 4.6], [-1.3, 4.6], [-1.3, 9.5], [-2.7, 9.5], [-2.7, 3.4], [-0.7, 3.4]),
-    posts: [[-0.1, 4.05], [-0.95, 4.25], [-1.75, 3.8], [-2.25, 5.4], [-1.65, 6.2], [-2.35, 7.0], [-1.7, 7.7]].map(([x, z]) => ({ at: { x: x!, z: z! }, r: 0.06 })),
+    tee: { x: 0, z: 0 }, cup: { x: -2, z: 7.0 },
+    walls: loop([-0.7, -0.6], [0.7, -0.6], [0.7, 4.6], [-1.0, 4.6], [-1.3, 5.6], [-1.3, 7.8], [-2.7, 7.8], [-2.7, 3.4], [-1.5, 3.4], [-0.7, 2.3]),
+    posts: [[-0.1, 4.05], [-0.95, 4.25], [-1.75, 3.8], [-2.25, 5.2], [-1.65, 5.9], [-2.4, 6.45], [-1.6, 7.35]].map(([x, z]) => ({ at: { x: x!, z: z! }, r: 0.06 })),
     zones: [],
     look: { ground: ['#4d6b34', '#466230'], scenery: 'bamboo' },
   },
   {
     // 3. A narrow arched bridge over the koi pond, no rails: too soft and it rolls back, off the side and it's wet.
     name: 'Koi pond bridge', jp: '鯉', par: 3,
-    tee: { x: 0, z: 0 }, cup: { x: 0.9, z: 8.9 },
+    tee: { x: 0, z: 0 }, cup: { x: 0.25, z: 8.7 },
     walls: loop([-2, -0.6], [2, -0.6], [2, 10], [-2, 10]),
     posts: [],
     zones: [
-      { name: 'pond', x0: -2, z0: 2.5, x1: -0.26, z1: 7, water: true },
-      { name: 'pond', x0: 0.26, z0: 2.5, x1: 2, z1: 7, water: true },
-      { name: 'bridge', x0: -0.26, z0: 2.5, x1: 0.26, z1: 4.75, slope: { x: 0, z: -1.3 }, colour: '#b0242a' },   // up the arch
-      { name: 'bridge', x0: -0.26, z0: 4.75, x1: 0.26, z1: 7, slope: { x: 0, z: 1.3 }, colour: '#9c1f25' },     // and down
+      { name: 'pond', x0: -2, z0: 2.5, x1: -0.3, z1: 7, water: true },
+      { name: 'pond', x0: 0.3, z0: 2.5, x1: 2, z1: 7, water: true },
+      { name: 'bridge', x0: -0.3, z0: 2.5, x1: 0.3, z1: 4.75, slope: { x: 0, z: -1.3 }, colour: '#b0242a' },   // up the arch
+      { name: 'bridge', x0: -0.3, z0: 4.75, x1: 0.3, z1: 7, slope: { x: 0, z: 1.3 }, colour: '#9c1f25' },     // and down
     ],
     look: { ground: ['#4f7a3e', '#48713a'], scenery: 'pond' },
   },
   {
-    // 4. Up the castle ramp and through the gate; a stone lantern guards the cup.
+    // 4. Up the castle ramp and through the gate; a stone lantern guards the cup. Stone courtyard: a bit faster.
     name: 'Castle gate', jp: '城門', par: 3,
-    tee: { x: 0, z: 0 }, cup: { x: -0.8, z: 9.8 },
+    tee: { x: 0, z: 0 }, cup: { x: -0.4, z: 8.9 },
     walls: [
-      ...loop([-1.5, -0.6], [1.5, -0.6], [1.5, 11], [-1.5, 11]),
+      ...loop([-1.5, -0.6], [1.5, -0.6], [1.5, 10], [-1.5, 10]),
       ...towerL.walls, ...towerR.walls,   // the gate's towers
     ],
     blocks: [towerL.block, towerR.block],
-    posts: [{ at: { x: -0.35, z: 8.6 }, r: 0.16, kind: 'lantern' }],
-    zones: [{ name: 'ramp', x0: -1.5, z0: 3, x1: 1.5, z1: 6.5, slope: { x: 0, z: -1.5 }, colour: '#857f6e' }],
+    posts: [{ at: { x: 0.05, z: 7.75 }, r: 0.16, kind: 'lantern' }],
+    zones: [{ name: 'ramp', x0: -1.5, z0: 3, x1: 1.5, z1: 5.5, slope: { x: 0, z: -0.8 }, colour: '#857f6e' }], roll: 0.8,
     look: { ground: ['#6f6a5c', '#666154'], rail: '#2c2a26', scenery: 'castle' },
   },
   {
-    // 5. The mill channel: a turning water wheel blocks it most of the time. Time your putt.
+    // 5. The mill channel: a turning water wheel blocks it most of the time. Time your putt; a hard bank off the corner can drop in.
     name: 'Water wheel', jp: '水車', par: 3,
-    tee: { x: 0, z: 0 }, cup: { x: 1.8, z: 9.2 },
-    walls: loop([-0.5, -0.6], [0.5, -0.6], [0.5, 6.5], [2.5, 6.5], [2.5, 10], [-0.5, 10]),
+    tee: { x: 0, z: 0 }, cup: { x: 1.3, z: 9.2 },
+    walls: loop([-0.5, -0.6], [0.5, -0.6], [0.5, 6.5], [2.5, 6.5], [2.5, 10], [0.6, 10], [-0.5, 8.9]),
     posts: [],
     gates: [wheelGate({ a: { x: -0.5, z: 4.5 }, b: { x: 0.5, z: 4.5 } })],
     zones: [{ name: 'stream', x0: -0.5, z0: 6.5, x1: 0.5, z1: 10, slope: { x: 0.5, z: 0 }, colour: '#3f6f8a' }],   // the tail race nudges toward the cup
@@ -83,10 +83,10 @@ export const COURSE: Hole[] = [
     blocks: [boat.block],
     posts: [],
     zones: [
-      { name: 'sand', x0: -2.5, z0: -0.6, x1: -1.5, z1: 14, friction: 4 },
-      { name: 'sand', x0: 1.5, z0: -0.6, x1: 2.5, z1: 14, friction: 4 },
-      { name: 'tide pool', x0: -0.6, z0: 5, x1: 0.8, z1: 6.4, water: true },
-      { name: 'tide pool', x0: -1.5, z0: 9, x1: -0.4, z1: 10, water: true },
+      { name: 'sand', x0: -2.5, z0: -0.6, x1: -1.5, z1: 14, friction: 2.5 },
+      { name: 'sand', x0: 1.5, z0: -0.6, x1: 2.5, z1: 14, friction: 2.5 },
+      { name: 'tide pool', x0: -0.45, z0: 5.2, x1: 0.6, z1: 6.2, water: true },
+      { name: 'tide pool', x0: -1.9, z0: 9, x1: -0.9, z1: 10, water: true },
     ],
     look: { ground: ['#6d8a4a', '#658044'], scenery: 'beach' },
   },

@@ -1,4 +1,4 @@
-// Samurai mini-golf: balls stay in bounds and stop, every course hole can be made in par, ground types and the wheel work.
+// Samurai mini-golf: balls stay in bounds and stop, every course hole can be made in par (par 3s in one), ground types and the wheel work.
 import { simulateShot, gateClosed, BALL, type Hole, type Vec2 } from '../src/golf/physics';
 import { COURSE, TEST_HOLES } from '../src/golf/holes';
 import { distanceField, ringDirs } from '../src/golf/plan';
@@ -48,6 +48,12 @@ for (const h of COURSE) {
   const s = bestScore(h);
   check(s !== null, `${h.name} (par ${h.par}): makeable in par (best found: ${s ?? 'over par'})`);
 }
+/** A hole-in-one should always be possible, if hard (docs/golf.md checklist): any line from the tee, at a few moments of the hole clock. */
+function hasAce(h: Hole): boolean {
+  for (const tick of h.gates?.length ? [0, 120, 240, 360] : [0]) for (const dir of ringDirs(720)) for (let i = 1; i <= 40; i++) if (simulateShot(h, h.tee, dir, i / 40, 240 * 30, tick).ball.state === 'sunk') return true;
+  return false;
+}
+for (const h of COURSE.filter((h) => h.par <= 3)) check(hasAce(h), `${h.name}: a hole-in-one is possible`);
 
 // Ground types, on the test hole.
 const t = TEST_HOLES[1]!;
