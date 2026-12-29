@@ -14,7 +14,7 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 ## Commands (PowerShell-friendly)
 - `npm run dev`: Vite dev server (`--host`, so other devices on the LAN can open it)
 - `npm run check`: typecheck + smoke + bot-vs-bot + round-flow tests. Run before every commit.
-- `npm run build`: typecheck + static build to `dist/` (pages: `index.html`, `characters.html`, `mockups.html`, `anims.html`, `frames.html`, `experiment.html`, `voice.html`, `tools.html`, `paint.html`)
+- `npm run build`: typecheck + static build to `dist/` (pages: `index.html`, `characters.html`, `mockups.html`, `anims.html`, `frames.html`, `experiment.html`, `voice.html`, `tools.html`, `paint.html`, `golf/index.html`)
 - `tools.html`: index of every tool page and dev URL; add new tools and dev params there
 - `paint.html?m=<model>`: texture painter (`src/paint/main.ts`): paint on the model or the flat atlas, onion-skin the turnaround
   (flat views, A-pose). Save = new candidate in `art/textures/candidates/<model>/`; Use in game = the hand-painted override
@@ -22,6 +22,10 @@ online play (rollback netcode, room codes) is a core requirement, not a stretch 
 - `npm run experiment [-- rounds]`: bot-vs-bot under each rule variant in `src/experiment/core.ts`; writes `logs/*.csv|json` (gitignored). `experiment.html` runs the same in the browser
 - Deploy: push to `main` → GitHub Actions → https://tjbuckner.github.io/bushido/
   (`BASE_PATH` env sets Vite's `base`; a custom domain later means `BASE_PATH=/`)
+
+## Samurai mini-golf (second game, prototype)
+- `golf/index.html` (page `golf/`), `src/golf/`: `physics.ts` (pure ball physics, same rules as src/sim: no DOM, random or trig),
+  `holes.ts` (holes as data), `preview.ts` (aim line), `main.ts` (page). Plan + hole shortlist: `docs/golf.md`. `tests/golf.ts`.
 
 ## Layout
 - `src/sim`: the game. Pure, deterministic, renderer-free. `stepWorld(world, intents[])` = one 60 Hz tick.

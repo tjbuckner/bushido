@@ -1,0 +1,23 @@
+import { newBall, shoot, stepBall, type Hole, type Vec2 } from './physics';
+
+/**
+ * The aim line: the ball's path from `from` along `dir`, off walls and posts, for `len` metres,
+ * as `dots` evenly spaced points. Runs the real physics on flat felt (slopes, sand, ice and water
+ * left out on purpose: the line shows the line, the player reads the green).
+ */
+export function previewPath(h: Hole, from: Vec2, dir: Vec2, len: number, dots: number): Vec2[] {
+  const flat: Hole = { ...h, zones: [], cup: { x: 1e9, z: 1e9 } };   // no cup: the line runs over it
+  const b = newBall(from);
+  shoot(b, dir, 1);
+  const out: Vec2[] = [];
+  const gap = len / dots;
+  let run = 0, next = gap * 0.7, prev = { ...b.pos };
+  for (let i = 0; i < 240 * 4 && out.length < dots && b.state === 'rolling'; i++) {
+    stepBall(b, flat);
+    const dx = b.pos.x - prev.x, dz = b.pos.z - prev.z;
+    run += Math.sqrt(dx * dx + dz * dz);
+    prev = { ...b.pos };
+    if (run >= next) { out.push({ ...b.pos }); next += gap; }
+  }
+  return out;
+}

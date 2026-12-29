@@ -143,6 +143,7 @@ export default defineConfig({
         experiment: resolve(import.meta.dirname, 'experiment.html'),
         voice: resolve(import.meta.dirname, 'voice.html'),
         paint: resolve(import.meta.dirname, 'paint.html'),
+        golf: resolve(import.meta.dirname, 'golf/index.html'),
       },
     },
   },

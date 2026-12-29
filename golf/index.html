@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Samurai mini-golf · prototype</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #101014; overflow: hidden; color: #f0e8d8; font: 14px/1.3 ui-monospace, Consolas, monospace; }
+      #c { width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+      #hud { position: fixed; left: 12px; top: 10px; text-shadow: 0 1px 0 #000; }
+      #help { position: fixed; left: 12px; bottom: 10px; color: #b8ae9c; text-shadow: 0 1px 0 #000; }
+      #msg { position: fixed; left: 0; right: 0; top: 38%; text-align: center; font-size: 30px; font-weight: bold; letter-spacing: 2px; text-shadow: 0 2px 0 #000; }
+      #bar { position: fixed; right: 24px; bottom: 60px; width: 22px; height: 200px; border: 2px solid #f0e8d8; background: #0008; visibility: hidden; }
+      #fill { position: absolute; left: 0; right: 0; bottom: 0; background: #d0101a; }
+      a { color: #d0101a; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div id="hud"></div>
+    <div id="msg"></div>
+    <div id="bar"><div id="fill"></div></div>
+    <div id="help">←/→ or mouse: aim (Shift: fine) · hold Space or the mouse button, release to putt · R restart hole · N next hole · L look · P PS1 · C CRT · <a href="../tools.html">tools</a></div>
+    <script type="module" src="/src/golf/main.ts"></script>
+  </body>
+</html>
