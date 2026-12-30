@@ -88,6 +88,12 @@ checks a hole-in-one line exists on every par 3 or less.
 | 8 | Torii path 鳥居 | A line of gates; banks through them are a shortcut | 3 | none |
 | 9 | Ganryū Island 巌流島 | Beach and tide pools, a long finale | 4 | none |
 
+## The cup (2026-12-29)
+A real hole (`CUP` in physics.ts): over it, the ball falls and tips toward the middle; dropped 14 cm = in.
+Reaching the far side part-way down it hits the lip: straight on and fast = climbs out slowed, glancing =
+rides round and spins out sideways (horseshoe), otherwise knocked back in. Dead centre holds up to ~1.7 m/s,
+the very edge only dying putts. The ball visibly dips as it drops.
+
 ## Room flow (done 2026-12-29)
 - **Shot clock:** once half the room has finished a hole, each putt of the rest has 20 s; out of time = picked
   up at strokes + 2, never better than par + 2 (idling must not pay).

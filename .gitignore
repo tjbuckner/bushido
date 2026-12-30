@@ -13,3 +13,12 @@ docs/gpt-prompts/attach/
 # VOICEVOX clips: local until the voice terms are confirmed and the picks are compressed (scripts/voicevox.ts)
 public/voice/
 *.blend1
+
+# research/ is for our written notes; images belong in reference/ (never committed)
+research/**/*.png
+research/**/*.jpg
+research/**/*.jpeg
+research/**/*.webp
+research/**/*.gif
+research/**/*.mp4
+research/**/*.webm

@@ -62,7 +62,17 @@ check(soft.pos.z < 2.2, `a soft putt up the ramp rolls back down (ended at z ${s
 check(simulateShot(t, { x: 0.9, z: 3.8 }, { x: 0, z: 1 }, 0.4).ball.state === 'water', 'a putt into the pond is lost in the water');
 const sandy = simulateShot(t, { x: -0.9, z: 3.8 }, { x: 0, z: 1 }, 0.4).ball, plain = simulateShot(TEST_HOLES[0]!, { x: 0, z: 0 }, { x: 0, z: 1 }, 0.4).ball;
 check(sandy.pos.z - 3.8 < plain.pos.z, `sand stops the ball sooner (${(sandy.pos.z - 3.8).toFixed(2)} m vs ${plain.pos.z.toFixed(2)} m on felt)`);
-check(simulateShot({ ...t, zones: [] }, { x: t.cup.x, z: t.cup.z - 2 }, { x: 0, z: 1 }, 1).ball.state !== 'sunk', `a full-power ball lips out over the cup (sink speed ${BALL.sinkSpeed} m/s)`);
+check(simulateShot({ ...t, zones: [] }, { x: t.cup.x, z: t.cup.z - 2 }, { x: 0, z: 1 }, 1).ball.state !== 'sunk', 'a full-power ball skims over the cup');
+// The cup catches: a slow ball that only clips the edge curls in; the same speed wide of the cup rolls by.
+{
+  const g = { ...TEST_HOLES[0]!, posts: [], zones: [] }, c = g.cup;
+  const slowEdge = simulateShot(g, { x: c.x - 0.4, z: c.z + BALL.cupR * 0.8 }, { x: 1, z: 0 }, 0.2).ball;
+  const slowWide = simulateShot(g, { x: c.x - 0.4, z: c.z + BALL.cupR * 1.2 }, { x: 1, z: 0 }, 0.2).ball;
+  check(slowEdge.state === 'sunk' && slowWide.state !== 'sunk', `a slow ball clipping the edge drops in, one just wide doesn't (${slowEdge.state} / ${slowWide.state})`);
+  let firm = 0;   // fastest dead-centre putt that holds, from 1 m out
+  for (let p = 0.05; p <= 1; p += 0.01) if (simulateShot(g, { x: c.x - 1, z: c.z }, { x: 1, z: 0 }, p).ball.state === 'sunk') firm = p;
+  check(firm > 0.3 && firm < 0.75, `dead centre holds firm putts but not slammed ones (up to ${Math.round(firm * 100)}% power from 1 m)`);
+}
 check(JSON.stringify(simulateShot(t, t.tee, { x: 0.2, z: 1 }, 0.83)) === JSON.stringify(simulateShot(t, t.tee, { x: 0.2, z: 1 }, 0.83)), 'the same shot always ends in the same place');
 // The water wheel: blocks the channel when a paddle is down, lets the ball through when it isn't.
 const wh = COURSE.find((h) => h.gates?.length)!, g = wh.gates![0]!;

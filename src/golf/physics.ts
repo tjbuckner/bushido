@@ -42,14 +42,28 @@ export const BALL = {
   bounce: 0.72,         // speed kept off a wall
   maxSpeed: 4.6,        // the hardest shot (m/s): rolls about 12 m on felt
   cupR: 0.13,           // the cup's radius
-  sinkSpeed: 1.5,       // faster than this over the cup and it lips out
   stopSpeed: 0.04,      // slower than this (and no slope strong enough to move it) = stopped
   dt: 1 / 240,          // physics step (s): small, so fast balls don't pass through walls
 };
 
-export interface Ball { pos: Vec2; vel: Vec2; state: 'rolling' | 'stopped' | 'sunk' | 'water'; last: Vec2 }
+/**
+ * The cup is a real hole: while the ball's centre is over it, the ball falls (and tips toward the middle,
+ * pushed by the edge it's dropping off). Dropped far enough = in. Reach the far side part-way down and it
+ * hits the lip: fast enough to climb back out = a lip-out (slowed), otherwise it's knocked back in.
+ * So a slow ball that clips the edge curls in, a firm one dead centre still drops, a fast one skims over.
+ */
+export const CUP = {
+  g: 9.8,               // m/s², how fast it falls once over the hole
+  catchDepth: 0.14,     // dropped this far (m) = in; dead centre that holds balls up to ~1.7 m/s
+  pull: 1.5,              // m/s² toward the middle while over the hole (the edge tipping it in)
+  lipBounce: 0.3,       // speed kept when knocked back into the cup off the far lip
+  rideOut: 1,           // a glancing ball needs this x the climb energy to ride round the lip and out
+};
 
-export const newBall = (at: Vec2): Ball => ({ pos: { ...at }, vel: { x: 0, z: 0 }, state: 'stopped', last: { ...at } });
+/** drop/dropV: how far the ball has fallen into the cup (m) and how fast (m/s); 0 on the green. */
+export interface Ball { pos: Vec2; vel: Vec2; state: 'rolling' | 'stopped' | 'sunk' | 'water'; last: Vec2; drop: number; dropV: number }
+
+export const newBall = (at: Vec2): Ball => ({ pos: { ...at }, vel: { x: 0, z: 0 }, state: 'stopped', last: { ...at }, drop: 0, dropV: 0 });
 
 /** Hit the ball: dir is any vector (normalised here), power 0..1. */
 export function shoot(b: Ball, dir: Vec2, power: number): void {
@@ -57,7 +71,7 @@ export function shoot(b: Ball, dir: Vec2, power: number): void {
   const s = Math.max(0, Math.min(1, power)) * BALL.maxSpeed;
   b.last = { ...b.pos };
   b.vel = { x: (dir.x / len) * s, z: (dir.z / len) * s };
-  b.state = 'rolling';
+  b.state = 'rolling'; b.drop = 0; b.dropV = 0;
 }
 
 const inZone = (z: Zone, p: Vec2) => p.x >= Math.min(z.x0, z.x1) && p.x <= Math.max(z.x0, z.x1) && p.z >= Math.min(z.z0, z.z1) && p.z <= Math.max(z.z0, z.z1);
@@ -112,14 +126,37 @@ export function stepBall(b: Ball, h: Hole, tick = 0): 'wall' | 'sunk' | 'water' 
   if (h.gates) for (const gt of h.gates) if (gateClosed(gt, tick)) collideWall(b, gt.wall);
   const after = b.vel.x * b.vel.x + b.vel.z * b.vel.z;
   if (after < before * 0.9 && before > 0.2) ev = 'wall';
-  // The cup: slow enough over it = in.
-  const cx = b.pos.x - h.cup.x, cz = b.pos.z - h.cup.z;
+  // The cup (see CUP).
+  const cx = h.cup.x - b.pos.x, cz = h.cup.z - b.pos.z, d2 = cx * cx + cz * cz, R = BALL.cupR;
+  const over = d2 < R * R;
+  if (over) {
+    b.dropV += CUP.g * dt; b.drop += b.dropV * dt;
+    const d = Math.sqrt(d2);
+    if (d > 1e-6) { b.vel.x += (cx / d) * CUP.pull * dt; b.vel.z += (cz / d) * CUP.pull * dt; }
+    if (b.drop >= CUP.catchDepth) { b.state = 'sunk'; b.pos = { ...h.cup }; b.vel = { x: 0, z: 0 }; return 'sunk'; }
+  } else if (b.drop > 0) {
+    const d = Math.sqrt(d2), nx = -cx / d, nz = -cz / d;   // outward, at the far lip
+    const vn = b.vel.x * nx + b.vel.z * nz, climb = 2 * CUP.g * b.drop;
+    const tx = b.vel.x - vn * nx, tz = b.vel.z - vn * nz, v2 = b.vel.x * b.vel.x + b.vel.z * b.vel.z;
+    if (vn * vn > climb) {   // climbs straight back out, losing the speed it took to get up again
+      const out = Math.sqrt(vn * vn - climb);
+      b.vel.x += (out - vn) * nx; b.vel.z += (out - vn) * nz;
+      b.drop = 0; b.dropV = 0; ev = 'wall';
+    } else if (v2 > climb * CUP.rideOut) {   // a glancing hit: rides round the lip and spins out sideways (a horseshoe)
+      const t = Math.sqrt(tx * tx + tz * tz) || 1, out = Math.sqrt(v2 - climb * CUP.rideOut);
+      b.vel.x = (tx / t) * out; b.vel.z = (tz / t) * out;
+      b.drop = 0; b.dropV = 0; ev = 'wall';
+    } else {                 // knocked back in
+      b.pos.x = h.cup.x + nx * R * 0.999; b.pos.z = h.cup.z + nz * R * 0.999;
+      if (vn > 0) { b.vel.x -= (1 + CUP.lipBounce) * vn * nx; b.vel.z -= (1 + CUP.lipBounce) * vn * nz; }
+      ev = 'wall';
+    }
+  }
   const sp2 = Math.sqrt(b.vel.x * b.vel.x + b.vel.z * b.vel.z);
-  if (cx * cx + cz * cz < BALL.cupR * BALL.cupR && sp2 < BALL.sinkSpeed) { b.state = 'sunk'; b.pos = { ...h.cup }; b.vel = { x: 0, z: 0 }; return 'sunk'; }
   if (ground(h, b.pos).water) { b.state = 'water'; b.vel = { x: 0, z: 0 }; return 'water'; }
-  // Stopped: slow, and the slope here can't beat friction at rest.
+  // Stopped: slow, and the slope here can't beat friction at rest (never while it's dropping into the cup).
   const pull = Math.sqrt(g.sx * g.sx + g.sz * g.sz);
-  if (sp2 < BALL.stopSpeed && pull < BALL.roll * g.f * 1.2) { b.state = 'stopped'; b.vel = { x: 0, z: 0 }; }
+  if (!over && b.drop === 0 && sp2 < BALL.stopSpeed && pull < BALL.roll * g.f * 1.2) { b.state = 'stopped'; b.vel = { x: 0, z: 0 }; }
   return ev;
 }
 

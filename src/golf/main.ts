@@ -525,8 +525,9 @@ engine.runRenderLoop(() => {
   // Sunk: the ball slides to the middle and drops to the bottom of the cup (looks only; the physics has it in already).
   if (ball.state === 'sunk' && sink) {
     const t = Math.min(1, (now - sink.at) / 220), e = t * t;
-    ballMesh.position.set(sink.from.x + (h.cup.x - sink.from.x) * Math.min(1, t * 2), BALL.r - e * (CUP_DEPTH - 0.002), sink.from.z + (h.cup.z - sink.from.z) * Math.min(1, t * 2));
-  } else ballMesh.position.set(ball.pos.x, BALL.r, ball.pos.z);
+    const d0 = Math.min(ball.drop, CUP_DEPTH - 0.002);   // already part-way down
+    ballMesh.position.set(sink.from.x + (h.cup.x - sink.from.x) * Math.min(1, t * 2), BALL.r - d0 - e * (CUP_DEPTH - 0.002 - d0), sink.from.z + (h.cup.z - sink.from.z) * Math.min(1, t * 2));
+  } else ballMesh.position.set(ball.pos.x, BALL.r - ball.drop, ball.pos.z);   // dips while it drops into the cup
   ballMesh.isVisible = ball.state !== 'water';
   const showAim = ball.state === 'stopped';
   // The preview: where the ball heads, straight and off the walls, for a short way only (slopes and sand
@@ -582,7 +583,7 @@ engine.runRenderLoop(() => {
   for (const [id, g] of ghosts) {
     const sunkFor = g.ball.state === 'sunk' ? now - g.sinkAt : -1;
     g.mesh.isVisible = g.ball.state !== 'water' && sunkFor < 300;
-    g.mesh.position.set(g.ball.pos.x, sunkFor >= 0 ? BALL.r - Math.min(1, sunkFor / 220) * CUP_DEPTH : BALL.r, g.ball.pos.z);
+    g.mesh.position.set(g.ball.pos.x, sunkFor >= 0 ? BALL.r - Math.max(Math.min(1, sunkFor / 220) * CUP_DEPTH, Math.min(g.ball.drop, CUP_DEPTH)) : BALL.r - g.ball.drop, g.ball.pos.z);
     const sp = Vector3.Project(new Vector3(g.ball.pos.x, 0.22, g.ball.pos.z), Matrix.Identity(), tm, vp);
     const show = g.mesh.isVisible && sp.z > 0 && sp.z < 1;
     g.tag.style.display = show ? 'block' : 'none';
