@@ -1,3 +1,4 @@
+import { scrollHtml } from './scroll';
 import { Party } from '../net/party';
 import { newRoomCode, normalizeCode } from '../net/link';
 import type { Hole } from './physics';
@@ -261,14 +262,14 @@ export class GolfOnline {
   /** The scorecard: after each hole for a few seconds, and at the end with the standings. */
   showCard(final: boolean): void {
     const C = this.el.card, holes = this.hooks.holes, ids = this.ids();
-    const head = holes.map((h, i) => `<th>${i + 1}</th>`).join('');
-    const pars = holes.map((h) => `<td>${h.par}</td>`).join('');
     const st = this.round.standings(ids);
-    const rows = st.map((s) => `<tr${s.id === this.me ? ' class="me"' : ''}><td>${final ? `${s.place}. ` : ''}${esc(this.nameOf(s.id))}</td>${this.round.row(s.id).map((v) => `<td>${v ?? '·'}</td>`).join('')}<td><b>${s.total}</b></td></tr>`).join('');
     const top = st.filter((s) => s.place === 1).map((s) => esc(this.nameOf(s.id)));
-    const title = final ? (top.length === 1 ? `${top[0]} WINS · 優勝` : top.length ? `${top.join(' & ')} TIE · 引分` : 'ROUND OVER') : `HOLE ${this.round.hole + 1} · ${esc(holes[this.round.hole]?.name ?? '')}`;
-    C.innerHTML = `<h2>${title}</h2><table><tr><th></th>${head}<th>TOT</th></tr><tr class="par"><td>PAR</td>${pars}<td>${holes.reduce((s, h) => s + h.par, 0)}</td></tr>${rows}</table>
-      ${final ? `<p class="note">${this.party?.isHost ? 'Back to the room to play again.' : 'The host can start another round.'}</p>` : '<p class="note">Next hole in a moment…</p>'}`;
+    const title = final ? (top.length === 1 ? `${top[0]} WINS` : top.length ? `${top.join(' & ')} TIE · 引分` : 'ROUND OVER') : `HOLE ${this.round.hole + 1} · ${esc(holes[this.round.hole]?.name ?? '')}`;
+    C.innerHTML = scrollHtml({
+      title, pars: holes.map((h) => h.par), justPlayed: this.round.hole, winner: final && top.length === 1,
+      rows: st.map((s) => ({ name: this.nameOf(s.id), colour: this.colourOf(s.id), me: s.id === this.me, scores: this.round.row(s.id), total: s.total, place: final ? s.place : undefined })),
+      note: final ? (this.party?.isHost ? 'Back to the room to play again.' : 'The host can start another round.') : 'Next hole in a moment…',
+    });
     C.style.display = 'block';
     this.cardUntil = performance.now() + (final ? FINAL_CARD_MS : BETWEEN_HOLES_MS);
     if (final) window.setTimeout(() => { if (!this.round.playing && this.party) { this.hideCard(); this.renderLobby(true); } }, FINAL_CARD_MS);

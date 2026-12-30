@@ -44,19 +44,19 @@
       #t-view { right: 136px; } #t-restart { right: 76px; } #t-next { right: 16px; }
 
       /* Lobby, scoreboard, scorecard: a lacquer panel like the duel game's menus. */
-      #lobby, #card { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 340px; max-width: 92vw; padding: 18px 22px;
+      #lobby { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 340px; max-width: 92vw; padding: 18px 22px;
         background: #120e0cee; border: 2px solid #d0101a; box-shadow: 0 0 0 4px #120e0c, 0 0 0 6px #6a5a48; text-align: center; }
       #lobby h1 { margin: 0 0 12px; font-size: 26px; letter-spacing: 2px; } #lobby h1 small { display: block; font-size: 12px; color: #b8ae9c; letter-spacing: 3px; }
       #lobby label { display: block; margin: 8px 0; color: #b8ae9c; }
       #lobby input { font: inherit; background: #0008; color: #f0e8d8; border: 1px solid #6a5a48; padding: 6px 8px; width: 150px; text-transform: none; }
       #g-code { width: 90px; text-transform: uppercase; letter-spacing: 3px; }
-      #lobby button, #card button { display: block; width: 100%; margin: 8px 0; padding: 10px; font: bold 15px ui-monospace, Consolas, monospace; letter-spacing: 2px;
+      #lobby button { display: block; width: 100%; margin: 8px 0; padding: 10px; font: bold 15px ui-monospace, Consolas, monospace; letter-spacing: 2px;
         background: #2a1c16; color: #f0e8d8; border: 1px solid #6a5a48; cursor: pointer; }
       #lobby button:hover, #lobby button:focus { background: #d0101a; border-color: #f0e8d8; outline: none; }
       #lobby .row { display: flex; gap: 8px; align-items: center; } #lobby .row input { flex: 0 0 auto; } #lobby .row button { margin: 0; }
       #lobby .code { font-size: 52px; letter-spacing: 10px; margin: 4px 0 10px; }
       #lobby .members { list-style: none; padding: 0; margin: 0 0 10px; text-align: left; } #lobby .members li { padding: 4px 8px; border-bottom: 1px solid #3a2e26; }
-      #lobby .status { color: #f0c64e; min-height: 1em; } #lobby .note, #card .note { color: #8a8273; font-size: 12px; }
+      #lobby .status { color: #f0c64e; min-height: 1em; } #lobby .note { color: #8a8273; font-size: 12px; }
       /* Standings down the side: place, colour, name, ± par, this hole. Each row's colour matches the ring under that player's ball. */
       #board { position: fixed; right: 12px; top: 84px; display: none; min-width: 190px; background: #120e0ccc; border: 1px solid #6a5a48; padding: 4px 0; }
       #board .bh { padding: 0 10px 4px; color: #b8ae9c; font-size: 12px; letter-spacing: 2px; border-bottom: 1px solid #3a2e26; }
@@ -65,9 +65,35 @@
       #board li.me { background: #ffffff14; } #board li.me .nm { color: #f0c64e; }
       #board .pl { width: 14px; color: #b8ae9c; text-align: right; } #board .sw { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #000; }
       #board .nm { flex: 1; } #board .tp { width: 30px; text-align: right; font-weight: bold; } #board .now { width: 30px; text-align: right; color: #b8ae9c; }
-      #card table { border-collapse: collapse; } #card tr.me td { color: #f0c64e; }
-      #card { display: none; } #card h2 { margin: 0 0 10px; letter-spacing: 2px; }
-      #card td, #card th { padding: 3px 7px; border: 1px solid #3a2e26; } #card tr.par td { color: #8a8273; } #card td:first-child { text-align: left; }
+      /* The scorecard: a paper scroll between two wooden rollers, ink numbers, red seals for scores under par (scroll.ts). */
+      #card { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 94vw; }
+      #card.solo { top: auto; bottom: 64px; transform: translateX(-50%) scale(0.85); transform-origin: bottom center; }
+      #card .scroll { position: relative; padding: 16px 24px 12px; color: #1d1a16; font-family: 'Yu Mincho', 'MS Mincho', 'Hiragino Mincho ProN', Georgia, serif;
+        background: repeating-linear-gradient(90deg, #0000 0 37px, #8a70400d 37px 39px), linear-gradient(#f1e7cf, #e6d9b8); box-shadow: 0 6px 24px #000a; animation: unroll 0.45s ease-out; }
+      #card .scroll::before, #card .scroll::after { content: ''; position: absolute; left: -14px; right: -14px; height: 12px; border-radius: 6px;
+        background: linear-gradient(#5a3a22, #2a180c 60%, #4a2e18); box-shadow: 0 2px 4px #0008; }
+      #card .scroll::before { top: -8px; } #card .scroll::after { bottom: -8px; }
+      @keyframes unroll { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+      #card h2 { margin: 2px 0 10px; letter-spacing: 3px; font-size: 22px; }
+      #card table { border-collapse: collapse; margin: 0 auto; font-size: 16px; }
+      #card td, #card th { padding: 3px 6px; min-width: 22px; border-bottom: 1px solid #1d1a1630; text-align: center; }
+      #card th { font-size: 12px; color: #6a5a48; border-bottom: 2px solid #1d1a16aa; }
+      #card tr.par td { color: #6a5a48; font-size: 13px; } #card td.over { color: #5a5048; }
+      #card td.nm { text-align: left; white-space: nowrap; padding-right: 12px; } #card td.tot { font-weight: bold; border-left: 1px solid #1d1a1650; }
+      #card tr.me td { background: #c8a04a2a; } #card tr.me td.nm { font-weight: bold; }
+      #card .sw { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; border: 1px solid #1d1a16; vertical-align: middle; }
+      #card td.empty { color: #1d1a1640; }
+      /* Seals: white on vermilion, a little crooked, rough edges. Round = hole in one, double-ruled = eagle, square = birdie. */
+      #card .seal { display: inline-block; min-width: 20px; padding: 1px 3px; color: #fff4e8; background: #c8201a; font-weight: bold; line-height: 18px;
+        transform: rotate(var(--tilt, 0deg)); box-shadow: 0 0 0 1px #c8201a, inset 0 0 0 1px #fff4e855; border-radius: 3px; }
+      #card .seal.ace { border-radius: 50%; padding: 1px 4px; }
+      #card .seal.eagle { box-shadow: 0 0 0 1px #c8201a, 0 0 0 2px #fff4e8, 0 0 0 3px #c8201a; }
+      #card .seal.new { animation: stamp 0.35s cubic-bezier(.2,1.6,.4,1) 0.5s backwards; }
+      @keyframes stamp { from { transform: rotate(var(--tilt, 0deg)) scale(2.4); opacity: 0; } to { transform: rotate(var(--tilt, 0deg)) scale(1); opacity: 1; } }
+      #card .winseal { position: absolute; right: 14px; top: 6px; padding: 6px 4px; writing-mode: vertical-rl; font-size: 20px; font-weight: bold; color: #fff4e8;
+        background: #c8201a; transform: rotate(8deg); box-shadow: 0 0 0 2px #c8201a, 0 0 0 4px #fff4e8, 0 0 0 6px #c8201a; animation: stamp 0.4s cubic-bezier(.2,1.6,.4,1) 0.8s backwards; --tilt: 8deg; }
+      #card .legend { margin: 10px 0 0; font-size: 12px; color: #6a5a48; } #card .legend .seal { margin: 0 4px 0 12px; font-size: 14px; line-height: 19px; min-width: 19px; }
+      #card .note { margin: 6px 0 0; color: #6a5a48; font-size: 12px; font-family: ui-monospace, Consolas, monospace; }
       #tags { position: fixed; inset: 0; pointer-events: none; }
       .tag { position: absolute; left: 0; top: 0; padding: 1px 5px; background: #000a; font-size: 12px; white-space: nowrap; border-left: 4px solid transparent; }
     </style>

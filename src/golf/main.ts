@@ -21,6 +21,7 @@ import { buildScenery, type Scenery } from './scenery';
 import { sfx } from './sfx';
 import { makeSplashes, type Critter } from './splash';
 import { roll, setTemariColour, temariMaterial } from './temari';
+import { scrollHtml } from './scroll';
 import { COURSE, TEST_HOLES, WHEEL } from './holes';
 import { TransformNode as TNode } from '@babylonjs/core/Meshes/transformNode';
 
@@ -331,6 +332,7 @@ function startHole(k: number): void {
   const h = HOLES[holeK]!;
   ball = newBall(h.tee);
   strokes = 0; holeDone = false; messageUntil = 0;   // a "Waiting for…" from the last hole goes
+  if (!online.party) { cardEl.style.display = 'none'; cardEl.className = ''; }
   clockEnd = 0; watching = ''; botNext = performance.now() + 3200 + (BOT_MISS ? Math.random() * 3000 : 0); plan = null; pendingShot = false;
   me.ready();
   sfx.clappers(0.8);
@@ -471,8 +473,19 @@ function finishHole(n: number, sunk: boolean): void {
   card[holeK] = n; const k = holeK;
   void h;
   // Solo: take your time (watch the walk, look back at the putt), then Space / click / tap moves on; it moves on by itself after a while.
-  window.setTimeout(() => { if (holeDone && holeK === k) say(`${document.body.classList.contains('touch') ? 'TAP' : 'SPACE'} · NEXT HOLE`, SOLO_WAIT); }, NEXT_READY * 1000);
+  window.setTimeout(() => { if (holeDone && holeK === k) showSoloCard(k); }, NEXT_READY * 1000);
   window.setTimeout(() => { if (holeDone && holeK === k) startHole(holeK + 1); }, (NEXT_READY + SOLO_WAIT) * 1000);
+}
+/** Solo: your scroll at the bottom of the screen (the course stays in view), the hole just played stamped in. */
+const cardEl = document.getElementById('card')!;
+function showSoloCard(k: number): void {
+  const total = card.reduce<number>((s, v) => s + (v ?? 0), 0);
+  cardEl.innerHTML = scrollHtml({
+    title: `HOLE ${k + 1} · ${HOLES[k]!.name}`, pars: HOLES.map((h) => h.par), justPlayed: k,
+    rows: [{ name: localStorage.getItem('chanbara.name') ?? 'You', colour: myColour(), me: true, scores: card, total }],
+    note: `${document.body.classList.contains('touch') ? 'TAP' : 'SPACE'} · NEXT HOLE`,
+  });
+  cardEl.className = 'solo'; cardEl.style.display = 'block';
 }
 /** Solo, after the last putt of a hole: seconds before Space/tap may move on (so a held Space doesn't skip the cheer), and then how long it waits for you. */
 const NEXT_READY = 1.5, SOLO_WAIT = 12;
