@@ -11,6 +11,7 @@ import { BALL, fromWater, newBall, shoot, stepBall, type Ball, type Hole, type V
 import { previewPath } from './preview';
 import { GolfOnline, PLAYER_COLOURS, type ShotMsg } from './online';
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import type { Material } from '@babylonjs/core/Materials/material';
 import { MAX_STROKES } from './round';
 import { bestShot, distanceField } from './plan';
 import { flatOwn } from '../render/ps1';
@@ -49,6 +50,7 @@ let tick = 0;   // the hole's clock (240 Hz physics steps since the hole began):
 const CUP_DEPTH = 0.15;   // deeper than the ball, so it disappears into the cup
 const PREVIEW_LEN = 3.6, PREVIEW_DOTS = 14;   // the aim line: at most this many metres (full meter), in this many dots
 let built: TransformNode[] = [];
+let holeMats: Material[] = [];   // materials made for this hole only (shared ones from flat() stay cached)
 let ballMesh: Mesh, aimDots: Mesh[] = [];
 
 const GROUND: Record<string, string> = { felt: '#2f6b3a', felt2: '#2a6234', sand: '#c9b27a', ice: '#bfe0ea', water: '#24486a', ramp: '#4f8a52' };
@@ -111,7 +113,8 @@ function splashLine(h: Hole): [string, string] {
 function buildHole(h: Hole): void {
   splashes.clear();
   for (const n of built) n.dispose();
-  built = [];
+  for (const m of holeMats) m.dispose();
+  built = []; holeMats = [];
   scenery?.dispose();
   scenery = buildScenery(scene, h);
   const xs = h.walls.flatMap((w) => [w.a.x, w.b.x]), zs = h.walls.flatMap((w) => [w.a.z, w.b.z]);
@@ -146,6 +149,7 @@ function buildHole(h: Hole): void {
   vd.applyToMesh(felt);
   felt.hasVertexAlpha = false;
   felt.material = ps1Material(scene, 'felt');
+  holeMats.push(felt.material);
   built.push(felt);
   // A dark plinth under it all, so the course floats in the night.
   const base = MeshBuilder.CreateBox('base', { width: x1 - x0 + 1.2, depth: z1 - z0 + 1.2, height: 0.3 }, scene);
@@ -156,6 +160,7 @@ function buildHole(h: Hole): void {
   // games draw on greens). Placed in a grid over the zone; each slides along the slope and wraps round.
   flows = []; gridLines = [];
   const chevMat = flatOwn(scene, '#f0f4e0', 'chev');
+  holeMats.push(chevMat);
   chevMat.alpha = 0.8; chevMat.disableLighting = true; chevMat.emissiveColor = Color3.FromHexString('#c8d0b8');
   for (const z of h.zones) if (z.slope) {
     const len = Math.sqrt(z.slope.x * z.slope.x + z.slope.z * z.slope.z) || 1, dx = z.slope.x / len, dz = z.slope.z / len;
@@ -513,7 +518,7 @@ function ghostShot(id: string, m: ShotMsg): void {
   g.tick = m.tick; g.n = m.n;
   g.golfer.ready(); g.golfer.place(m.from.x, m.from.z, Math.atan2(m.dir.x, m.dir.z)); g.golfer.backswing(m.power); g.golfer.stroke();
 }
-function dropGhost(id: string): void { const g = ghosts.get(id); if (g) { g.mesh.dispose(); g.ring.dispose(); g.tag.remove(); g.golfer.dispose(); ghosts.delete(id); } }
+function dropGhost(id: string): void { const g = ghosts.get(id); if (g) { g.mesh.dispose(false, true); g.ring.dispose(false, true); g.tag.remove(); g.golfer.dispose(); ghosts.delete(id); } }
 /** Put a golfer at a ball, facing the cup if there's a clear line. */
 function standAt(gf: Golfer, h: Hole, at: Vec2): void { gf.place(at.x, at.z, aimAtCup(h, at) ?? Math.atan2(h.cup.x - at.x, h.cup.z - at.z)); }
 
@@ -784,4 +789,4 @@ startHole(Number(q.get('hole') ?? 1) - 1);
 if (q.get('hole') || q.get('test') === '1') document.getElementById('lobby')!.style.display = 'none';
 else if (q.get('host')) { online.autoStart = Math.max(1, Number(q.get('players') ?? 2)); void online.host(q.get('host')!.toUpperCase()); }   // dev: fixed room, starts once N are in
 else if (q.get('room')) void online.join(q.get('room')!);
-(globalThis as unknown as { __golf: object }).__golf = { get meshes() { return scene.meshes.filter((m) => m.name === 'scenery' || m.name === 'keep').map((m) => { const b = m.getBoundingInfo().boundingBox; return { n: m.name, v: m.visibility, lo: b.minimumWorld.asArray().map((x) => +x.toFixed(2)), hi: b.maximumWorld.asArray().map((x) => +x.toFixed(2)) }; }); }, get campos() { return camera.position.asArray(); }, get ghosts() { return [...ghosts].map(([id, g]) => ({ id, ball: { ...g.ball.pos }, state: g.ball.state, at: { x: g.golfer.puppet.root.position.x, z: g.golfer.puppet.root.position.z }, on: g.golfer.puppet.root.isEnabled(), vis: g.golfer.puppet.meshes.filter((m) => m.isVisible).length })); }, get shots() { return shotLog; }, get online() { return { me: online.me, playing: online.round.playing, hole: online.round.hole, card: online.round.card, members: online.ids() }; }, get cam() { return { x: camera.target.x, z: camera.target.z, alpha: camera.alpha }; }, get aim() { return aim; }, get ball() { return ball; }, get hole() { return holeK; }, shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; } };
+(globalThis as unknown as { __golf: object }).__golf = { get meshes() { return scene.meshes.filter((m) => m.name === 'scenery' || m.name === 'keep').map((m) => { const b = m.getBoundingInfo().boundingBox; return { n: m.name, v: m.visibility, lo: b.minimumWorld.asArray().map((x) => +x.toFixed(2)), hi: b.maximumWorld.asArray().map((x) => +x.toFixed(2)) }; }); }, get campos() { return camera.position.asArray(); }, get ghosts() { return [...ghosts].map(([id, g]) => ({ id, ball: { ...g.ball.pos }, state: g.ball.state, at: { x: g.golfer.puppet.root.position.x, z: g.golfer.puppet.root.position.z }, on: g.golfer.puppet.root.isEnabled(), vis: g.golfer.puppet.meshes.filter((m) => m.isVisible).length })); }, get shots() { return shotLog; }, get online() { return { me: online.me, playing: online.round.playing, hole: online.round.hole, card: online.round.card, members: online.ids() }; }, get cam() { return { x: camera.target.x, z: camera.target.z, alpha: camera.alpha }; }, get aim() { return aim; }, get ball() { return ball; }, get hole() { return holeK; }, get mats() { const c: Record<string, number> = {}; for (const m of scene.materials) c[m.name] = (c[m.name] ?? 0) + 1; return c; }, get counts() { return { meshes: scene.meshes.length, materials: scene.materials.length, textures: scene.textures.length, geometries: scene.geometries.length, nodes: scene.transformNodes.length, particles: scene.particleSystems.length, observers: scene.onBeforeRenderObservable.observers.length, dom: document.body.getElementsByTagName('*').length }; }, next: () => startHole(holeK + 1), shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; } };
