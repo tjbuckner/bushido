@@ -15,7 +15,7 @@ import type { StandardMaterial } from '@babylonjs/core/Materials/standardMateria
 const STEP = 0.03;          // a new brush point every 3 cm of travel
 const WIDTH = 0.06;         // half-width of the stroke at full press (m)
 const FADE = 4;             // seconds to fade once the ball has stopped (a hole in one stays longer)
-const Y = 0.004;            // just above the felt
+const Y = 0.006;            // above the felt and the slope marks (0.003-0.004), under the ball rings (0.008)
 const INK = '#16120e', RED = '#c8201a';
 
 interface Stroke { pts: { x: number; z: number }[]; mesh: Mesh | null; mat: StandardMaterial; done: boolean; age: number; hold: number }

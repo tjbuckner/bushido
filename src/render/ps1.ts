@@ -33,6 +33,9 @@ export const PS1 = {
 export class Ps1VertexSnap extends MaterialPluginBase {
   /** Pulls the written depth toward the camera (NDC units): for things lying on the floor. */
   depthBias = 0;
+  /** 0..1: screen-door fade (a 4x4 ordered dither discards this share of pixels). Unlike alpha it stays
+   *  opaque and writes depth, so faded pieces never swap draw order (and flicker) as the camera moves. */
+  fade = 0;
   constructor(material: Material, depthBias = 0) {
     super(material, 'Ps1VertexSnap', 200);
     this.depthBias = depthBias;
@@ -40,14 +43,15 @@ export class Ps1VertexSnap extends MaterialPluginBase {
   }
   override getClassName(): string { return 'Ps1VertexSnap'; }
   override getUniforms() {
-    return { ubo: [{ name: 'ps1SnapRes', size: 2, type: 'vec2' }, { name: 'ps1Affine', size: 1, type: 'float' }],
-      vertex: 'uniform vec2 ps1SnapRes;\nuniform float ps1Affine;', fragment: 'uniform float ps1Affine;' };
+    return { ubo: [{ name: 'ps1SnapRes', size: 2, type: 'vec2' }, { name: 'ps1Affine', size: 1, type: 'float' }, { name: 'ps1Fade', size: 1, type: 'float' }],
+      vertex: 'uniform vec2 ps1SnapRes;\nuniform float ps1Affine;\nuniform float ps1Fade;', fragment: 'uniform float ps1Affine;\nuniform float ps1Fade;' };
   }
   override bindForSubMesh(ubo: UniformBuffer): void {
     // A huge grid = effectively no snapping when the effect is off.
     const on = PS1.enabled;
     ubo.updateFloat2('ps1SnapRes', on ? PS1.snap.x : 1e5, on ? PS1.snap.y : 1e5);
     ubo.updateFloat('ps1Affine', on ? PS1.affine : 0);
+    ubo.updateFloat('ps1Fade', this.fade);
   }
   override getCustomCode(shaderType: string): Record<string, string> | null {
     // Snapping moves vertices on screen; left alone, the GPU would also take depth from the snapped
@@ -70,7 +74,10 @@ export class Ps1VertexSnap extends MaterialPluginBase {
         }`,
     };
     if (shaderType === 'fragment') return {
-      CUSTOM_FRAGMENT_DEFINITIONS: 'varying vec2 vPs1ZW;\n#if defined(DIFFUSE) && defined(UV1)\nvarying vec3 vPs1Aff;\n#endif',
+      CUSTOM_FRAGMENT_DEFINITIONS: 'varying vec2 vPs1ZW;\n#if defined(DIFFUSE) && defined(UV1)\nvarying vec3 vPs1Aff;\n#endif\n'
+        + 'float ps1Bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }\n'
+        + 'float ps1Bayer4(vec2 a) { return ps1Bayer2(0.5 * a) * 0.25 + ps1Bayer2(a); }',
+      CUSTOM_FRAGMENT_MAIN_BEGIN: 'if (ps1Fade > 0.0 && ps1Bayer4(gl_FragCoord.xy) < ps1Fade) discard;',
       // Re-sample the diffuse texture between the perspective-correct UV and the affine one.
       CUSTOM_FRAGMENT_UPDATE_ALPHA: `
         #if defined(DIFFUSE) && defined(UV1)
@@ -104,6 +111,11 @@ export function flatOwn(scene: Scene, hex: string, name = 'flat-own'): StandardM
   mat.specularColor = Color3.Black();
   new Ps1VertexSnap(mat);
   return mat;
+}
+
+/** Is this one of flat()'s shared, cached materials (not to be disposed by whoever used it)? */
+export function isSharedFlat(scene: Scene, mat: Material): boolean {
+  return [...(cache.get(scene)?.values() ?? [])].includes(mat as StandardMaterial);
 }
 
 export function flat(scene: Scene, hex: string): StandardMaterial {

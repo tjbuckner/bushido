@@ -4,8 +4,11 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import type { Material } from '@babylonjs/core/Materials/material';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
-import { flat, flatOwn } from '../render/ps1';
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture';
+import { flat, flatOwn, isSharedFlat, Ps1VertexSnap } from '../render/ps1';
 import type { Hole } from './physics';
 
 /**
@@ -70,6 +73,23 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
     const g = add(MeshBuilder.CreateGround('scenery-ground', { width: size, height: size, subdivisions: Math.ceil(size / 2) }, scene));
     g.position.set(cx, 0, cz); g.material = flat(scene, col); return g;
   };
+  /** Ground with lines painted on (plank seams, rake lines), every `period` m along x ('x') or z ('z').
+   *  A texture, not thin boxes: lines a few cm wide are under a pixel far off and blink as the camera moves;
+   *  a mipmapped texture blends them into the ground with distance instead. */
+  const lined = (col: string, lineCol: string, size: number, period: number, width: number, dir: 'x' | 'z') => {
+    const g = ground(col, size), N = 32, a = Color3.FromHexString(col), l = Color3.FromHexString(lineCol);
+    const px = new Uint8Array(N * N * 4), w = Math.max(1, Math.round(width / period * N));
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const c = (dir === 'x' ? x : y) < w ? l : a, i = (y * N + x) * 4;
+      px[i] = c.r * 255; px[i + 1] = c.g * 255; px[i + 2] = c.b * 255; px[i + 3] = 255;
+    }
+    const tex = RawTexture.CreateRGBATexture(px, N, N, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
+    tex.anisotropicFilteringLevel = 8;   // stays crisp at a low angle, still no shimmer
+    tex.uScale = tex.vScale = size / period;
+    const m = new StandardMaterial(`lined-${col}`, scene);
+    m.diffuseTexture = tex; m.specularColor = Color3.Black(); new Ps1VertexSnap(m);
+    g.material = m; return g;
+  };
   const water = (col: string, x0: number, z0: number, x1: number, z1: number, y = 0.02) => {
     const g = add(MeshBuilder.CreateGround('water', { width: x1 - x0, height: z1 - z0, subdivisions: Math.max(2, Math.ceil(Math.max(x1 - x0, z1 - z0) / 2)) }, scene));
     g.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); g.material = flat(scene, col); return g;
@@ -105,8 +125,7 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
   switch (id) {
     case 'dojo': {
       // Inside the dojo: a plank floor, shoji walls on four sides with dark posts, a red kamidana (shrine shelf).
-      ground('#3a2a1e', 40);
-      for (let x = b.x0 - 3; x < b.x1 + 3; x += 0.5) box(0.02, 0.005, 40, x, 0, cz, '#2e2118', 'seam');
+      lined('#3a2a1e', '#2e2118', 40, 0.5, 0.025, 'x');   // planks
       const wx0 = b.x0 - 2.4, wx1 = b.x1 + 2.4, wz0 = b.z0 - 2.4, wz1 = b.z1 + 2.4, H = 2.2;
       const wall = (ax: number, az: number, bx: number, bz: number) => {
         const len = Math.sqrt((bx - ax) ** 2 + (bz - az) ** 2), n = Math.max(1, Math.round(len / 1.1));
@@ -179,8 +198,7 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
     case 'zen': {
       // A temple's dry garden: raked gravel all round, a white plaster wall with a dark tiled roof behind,
       // big rocks in the gravel, red maples (they stay red in the film look) and a stone lantern.
-      ground('#77736a', 50);
-      for (let z = b.z0 - 6; z < b.z1 + 6; z += 0.25) box(30, 0.004, 0.03, cx, 0, z, '#68645c', 'seam');   // rake lines
+      lined('#77736a', '#68645c', 50, 0.25, 0.03, 'z');   // raked gravel
       const wz = b.z1 + 2.2, ww = b.x1 - b.x0 + 8;
       box(ww, 1.3, 0.25, cx, 0, wz, '#d8d4c8', 'wall');
       box(ww, 0.12, 0.25, cx, 0, wz, '#3a3630', 'wall-foot');
@@ -208,7 +226,7 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
       if (wz) {
         water('#9fb4c0', b.x0 - 12, wz.z0 - 0.8, b.x0 + 0.6, wz.z1 + 0.8, 0.03);   // ice on the stream
         water('#9fb4c0', b.x1 - 0.6, wz.z0 - 0.8, b.x1 + 12, wz.z1 + 0.8, 0.03);
-        water('#1c2a34', b.x0 - 4, wz.z0 - 0.2, b.x0 + 0.6, wz.z1 + 0.2, 0.035);   // open water by the bridge
+        water('#1c2a34', b.x0 - 4, wz.z0 - 0.2, b.x0 + 0.6, wz.z1 + 0.2, 0.05);   // open water by the bridge (2 cm over the ice: closer layers flicker far off)
       }
       for (let i = 0; i < 18; i++) {
         const p = around(1.2, 8), s = S * (0.8 + r() * 0.6);
@@ -324,6 +342,8 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
   const PATCH = 3;
   const groups = new Map<string, Mesh[]>();
   const fadeable: Mesh[] = [];
+  const fadeSnap = new Map<Mesh, Ps1VertexSnap>();
+  const replaced = new Set<Material>();
   const mats = new Map<unknown, number>();
   for (const m of own) {
     if (m.name === 'koi' || m.name === 'flake') continue;
@@ -340,8 +360,15 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
     if (merged !== g[0]) { merged.name = 'scenery'; merged.setParent(root); merged.isPickable = false; }
     merged.refreshBoundingInfo();
     merged.freezeWorldMatrix();   // after the refresh: freezing is what updates the box's world corners
-    if (!key.startsWith('flat:')) fadeable.push(merged);
+    if (key.startsWith('flat:')) continue;
+    // Each fadeable patch gets its own copy of the material, so its dither fade is its own.
+    const own = merged.material?.clone(`${merged.material.name}-fade`);
+    const snap = own?.pluginManager?.getPlugin<Ps1VertexSnap>('Ps1VertexSnap');
+    if (own && snap) { replaced.add(merged.material!); merged.material = own; fadeSnap.set(merged, snap); } else own?.dispose();
+    fadeable.push(merged);
   }
+  // Originals nothing uses any more (a prop's own material; flat()'s shared ones stay cached).
+  for (const m of replaced) if (!isSharedFlat(scene, m) && !scene.meshes.some((x) => x.material === m)) m.dispose();
   /** Does the segment from cam to p pass through the box (grown 15 cm)? Slab test. */
   const crosses = (cam: { x: number; y: number; z: number }, p: { x: number; y: number; z: number }, lo: { x: number; y: number; z: number }, hi: { x: number; y: number; z: number }) => {
     let t0 = 0, t1 = 1;
@@ -361,7 +388,14 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
     const pts = [at, { x: at.x, y: 0, z: at.z }, { x: at.x + 1, y: 0, z: at.z }, { x: at.x - 1, y: 0, z: at.z }, { x: at.x, y: 0, z: at.z + 1 }, { x: at.x, y: 0, z: at.z - 1 }];
     for (const m of fadeable) {
       const bb = m.getBoundingInfo().boundingBox, lo = bb.minimumWorld, hi = bb.maximumWorld;
-      const want = pts.some((p) => crosses(cam, p, lo, hi)) ? 0.2 : 1;
+      const hit = pts.some((p) => crosses(cam, p, lo, hi)), snap = fadeSnap.get(m);
+      if (snap) {
+        // Dithered (opaque, depth written): no draw-order swaps between faded pieces as the camera moves.
+        const want = hit ? 0.75 : 0;
+        if (snap.fade !== want) snap.fade += (want - snap.fade) * 0.25 + (Math.abs(want - snap.fade) < 0.02 ? want - snap.fade : 0);
+        continue;
+      }
+      const want = hit ? 0.2 : 1;
       if (m.visibility !== want) m.visibility += (want - m.visibility) * 0.25 + (Math.abs(want - m.visibility) < 0.02 ? want - m.visibility : 0);
     }
   };
