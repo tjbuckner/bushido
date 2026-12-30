@@ -307,6 +307,8 @@ const makeRing = (name: string, hex: string, dither = false) => {
 };
 const setRingColour = (r: Mesh, hex: string) => { (r.material as ShaderMaterial).setColor3('colour', Color3.FromHexString(hex)); };
 const myRing = makeRing('ring-me', PLAYER_COLOURS[0]!);
+/** My colour: ring, ball, banner and my line in the standings. */
+const myColour = () => (online.party ? online.colourOf(online.me) : PLAYER_COLOURS[0]!);
 for (let i = 0; i < PREVIEW_DOTS; i++) {
   const d = MeshBuilder.CreateSphere('aim', { diameter: 0.035, segments: 3 }, scene);
   d.material = flat(scene, '#f4f0e6');
@@ -514,15 +516,17 @@ function ghostOf(id: string): Ghost {
     tag.className = 'tag';
     tags.appendChild(tag);
     const golfer = new Golfer(scene, golferLook(online.party?.member(id)?.look), true);
+    golfer.colour(online.colourOf(id));
     g = { ball: newBall(HOLES[holeK]!.tee), tick: 0, mesh, tag, sinkAt: 0, n: 0, golfer, ring: makeRing(`ring-${id}`, online.colourOf(id), true) };
     ghosts.set(id, g);
   }
   return g;
 }
 function resetGhosts(h: Hole): void {
-  for (const id of online.ids()) if (id !== online.me) { const g = ghostOf(id); g.ball = newBall(h.tee); g.sinkAt = 0; g.golfer.ready(); standAt(g.golfer, h, h.tee); setRingColour(g.ring, online.colourOf(id)); setTemariColour(g.mesh.material as ShaderMaterial, online.colourOf(id)); }
-  setRingColour(myRing, online.party ? online.colourOf(online.me) : PLAYER_COLOURS[0]!);
-  setTemariColour(ballMesh.material as ShaderMaterial, online.party ? online.colourOf(online.me) : PLAYER_COLOURS[0]!);
+  for (const id of online.ids()) if (id !== online.me) { const g = ghostOf(id); g.ball = newBall(h.tee); g.sinkAt = 0; g.golfer.ready(); standAt(g.golfer, h, h.tee); setRingColour(g.ring, online.colourOf(id)); setTemariColour(g.mesh.material as ShaderMaterial, online.colourOf(id)); g.golfer.colour(online.colourOf(id)); }
+  setRingColour(myRing, myColour());
+  me.colour(myColour());
+  setTemariColour(ballMesh.material as ShaderMaterial, myColour());
 }
 function ghostShot(id: string, m: ShotMsg): void {
   if (m.hole !== holeK) return;
@@ -803,7 +807,7 @@ const q = new URLSearchParams(location.search);
 const online = new GolfOnline({
   myDone: () => (holeDone ? Math.min(MAX_STROKES, finishedWith) : null),
   say: (text, secs) => say(text, secs),
-  lookChanged: () => { me.dispose(); me = new Golfer(scene, golferLook(localStorage.getItem('chanbara.look'))); },
+  lookChanged: () => { me.dispose(); me = new Golfer(scene, golferLook(localStorage.getItem('chanbara.look'))); me.colour(myColour()); },
   holes: HOLES,
   startHole: (k) => startHole(k),
   ghostShot, gone: dropGhost,

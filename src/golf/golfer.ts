@@ -3,7 +3,11 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { Puppet, preloadLooks, type CharacterLook } from '../render/puppet';
-import { flat } from '../render/ps1';
+import { flat, keepColourMaterial } from '../render/ps1';
+import { Mesh as BMesh } from '@babylonjs/core/Meshes/mesh';
+import { TransformNode as BNode } from '@babylonjs/core/Meshes/transformNode';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
 import { victoryPose, walkPose, STRIDE } from '../render/anim';
 import { MUSASHI, ROSTER } from '../render/characters';
 import { solvePose, type Pose } from '../sim/skeleton';
@@ -67,6 +71,32 @@ function buildPutter(scene: Scene, bone: TransformNode): { meshes: Mesh[]; head:
   sight.parent = head; sight.position.set(0, 0, 0);   // hides with the head when it goes home
   return { meshes: out, head };
 }
+/**
+ * The sashimono: the tall banner samurai wore on their backs so their side could find them in a battle.
+ * Here it's in the player's colour (kept in the B&W looks, like the ball and ring) with a cream crest.
+ * Built on the torso bone (y up the spine, z forward). The flag faces sideways (fighter-local ±x), so the
+ * camera behind the putt sees it face on. Other players' flags are dithered.
+ */
+function buildBanner(scene: Scene, bone: TransformNode, ghost: boolean): { node: BNode; flag: ShaderMaterial; meshes: Mesh[] } {
+  const node = new BNode('banner', scene);
+  node.parent = bone; node.position.set(0, 0.2, -0.17);
+  const pole = MeshBuilder.CreateCylinder('banner-pole', { height: 0.8, diameter: 0.022, tessellation: 5 }, scene);
+  pole.position.y = 0.38; pole.material = flat(scene, '#1a1612'); pole.parent = node;
+  const bar = MeshBuilder.CreateCylinder('banner-bar', { height: 0.26, diameter: 0.016, tessellation: 5 }, scene);
+  bar.rotation.x = Math.PI / 2; bar.position.set(0, 0.76, -0.1); bar.material = pole.material; bar.parent = node;
+  const flagMesh = MeshBuilder.CreatePlane('banner-flag', { width: 0.2, height: 0.38, sideOrientation: BMesh.DOUBLESIDE }, scene);
+  flagMesh.rotation.y = Math.PI / 2; flagMesh.position.set(0, 0.57, -0.11); flagMesh.parent = node;
+  const flag = keepColourMaterial(scene, 'banner-flag', '#d8202a', ghost);
+  flagMesh.material = flag;
+  // The crest: a cream circle on both faces.
+  const crest: Mesh[] = [];
+  for (const side of [1, -1]) {
+    const c = MeshBuilder.CreateDisc('banner-crest', { radius: 0.05, tessellation: 10 }, scene);
+    c.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2; c.position.set(side * 0.01, 0.63, -0.11);
+    c.material = flat(scene, '#efe8d6'); c.parent = node; crest.push(c);
+  }
+  return { node, flag, meshes: [pole, bar, ...crest] };   // the flag stays out: its shader is opaque by design (dither, not alpha)
+}
 const ease = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
 
 export async function preloadGolfers(scene: Scene): Promise<void> { await preloadLooks(scene, GOLFERS); }
@@ -83,6 +113,10 @@ export class Golfer {
   private spot: { x: number; z: number; y?: number } | null = null;
   private walkPhase = 0;
   watchAt: { x: number; z: number } | null = null;
+  private banner: BNode;
+  private flag: ShaderMaterial;
+  /** The banner in this player's colour (their ring, ball and standings colour). */
+  colour(hex: string): void { this.flag.setColor3('colour', Color3.FromHexString(hex)); }
 
   constructor(scene: Scene, readonly look: CharacterLook, ghost = false) {
     this.puppet = new Puppet(scene, look);
@@ -93,6 +127,9 @@ export class Golfer {
     const putter = buildPutter(scene, wb);
     this.head = putter.head;
     this.puppet.meshes.push(...putter.meshes);
+    const banner = buildBanner(scene, this.puppet.bones.torso, ghost);
+    this.banner = banner.node; this.flag = banner.flag;
+    this.puppet.meshes.push(...banner.meshes);
     if (ghost) this.puppet.setVisibility(0.45);
   }
 
@@ -120,13 +157,14 @@ export class Golfer {
   get retired(): boolean { return this.mood === 'watch' || this.mood === 'walk' || this.mood === 'sheathe' || this.retireIn > 0; }
   private retireIn = 0;
   setVisible(on: boolean): void { this.puppet.root.setEnabled(on); }
-  dispose(): void { this.puppet.dispose(); }
+  dispose(): void { this.puppet.dispose(); this.flag.dispose(); }
 
   private set(m: Mood): void { this.mood = m; this.moodT = 0; }
   private face(e: Expression): void { this.puppet.setFace(e); }
 
   update(dt: number): void {
     this.t += dt; this.moodT += dt;
+    this.banner.rotation.y = Math.sin(this.t * 1.6) * 0.12;   // it sways a little
     if (this.retireIn > 0 && (this.retireIn -= dt) <= 0) { this.retireIn = 0; if (this.spot) { this.set('sheathe'); this.face('neutral'); } }
     if (this.mood === 'sheathe' && this.moodT > SHEATHE_END - SHEATHE_START) this.set('walk');
     if (this.mood === 'agony' && this.moodT > AGONY) { this.set('address'); this.swing = 0; this.face('neutral'); }
