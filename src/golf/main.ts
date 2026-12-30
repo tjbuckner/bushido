@@ -20,6 +20,7 @@ import { Golfer, golferLook, preloadGolfers } from './golfer';
 import { buildScenery, type Scenery } from './scenery';
 import { sfx } from './sfx';
 import { makeSplashes, type Critter } from './splash';
+import { roll, setTemariColour, temariMaterial } from './temari';
 import { COURSE, TEST_HOLES, WHEEL } from './holes';
 import { TransformNode as TNode } from '@babylonjs/core/Meshes/transformNode';
 
@@ -294,8 +295,8 @@ function buildHole(h: Hole): void {
   built.push(cup, pole, flag);
 }
 
-ballMesh = MeshBuilder.CreateSphere('ball', { diameter: BALL.r * 2, segments: 6 }, scene);
-ballMesh.material = flat(scene, '#f4f0e6');
+ballMesh = MeshBuilder.CreateSphere('ball', { diameter: BALL.r * 2, segments: 8 }, scene);
+ballMesh.material = temariMaterial(scene, 'ball', PLAYER_COLOURS[0]!);
 /** A ring on the ground under a ball, in its player's colour (Golf With Your Friends does this): whose ball is whose at a glance. */
 // The colour stays in the black-and-white looks too (it matches the standings), and other players' rings are
 // dithered (every other pixel) so yours stands out.
@@ -507,10 +508,8 @@ const tags = document.getElementById('tags')!;
 function ghostOf(id: string): Ghost {
   let g = ghosts.get(id);
   if (!g) {
-    const mesh = MeshBuilder.CreateSphere(`ghost-${id}`, { diameter: BALL.r * 2, segments: 6 }, scene);
-    const mat = flatOwn(scene, '#f4f0e6', `ghost-${id}`);
-    mat.alpha = 0.6;
-    mesh.material = mat;
+    const mesh = MeshBuilder.CreateSphere(`ghost-${id}`, { diameter: BALL.r * 2, segments: 8 }, scene);
+    mesh.material = temariMaterial(scene, `ghost-${id}`, online.colourOf(id), true);   // dithered: yours is the solid one
     const tag = document.createElement('div');
     tag.className = 'tag';
     tags.appendChild(tag);
@@ -521,8 +520,9 @@ function ghostOf(id: string): Ghost {
   return g;
 }
 function resetGhosts(h: Hole): void {
-  for (const id of online.ids()) if (id !== online.me) { const g = ghostOf(id); g.ball = newBall(h.tee); g.sinkAt = 0; g.golfer.ready(); standAt(g.golfer, h, h.tee); setRingColour(g.ring, online.colourOf(id)); }
+  for (const id of online.ids()) if (id !== online.me) { const g = ghostOf(id); g.ball = newBall(h.tee); g.sinkAt = 0; g.golfer.ready(); standAt(g.golfer, h, h.tee); setRingColour(g.ring, online.colourOf(id)); setTemariColour(g.mesh.material as ShaderMaterial, online.colourOf(id)); }
   setRingColour(myRing, online.party ? online.colourOf(online.me) : PLAYER_COLOURS[0]!);
+  setTemariColour(ballMesh.material as ShaderMaterial, online.party ? online.colourOf(online.me) : PLAYER_COLOURS[0]!);
 }
 function ghostShot(id: string, m: ShotMsg): void {
   if (m.hole !== holeK) return;
@@ -706,6 +706,7 @@ engine.runRenderLoop(() => {
     const d0 = Math.min(ball.drop, CUP_DEPTH - 0.002);   // already part-way down
     ballMesh.position.set(sink.from.x + (h.cup.x - sink.from.x) * Math.min(1, t * 2), BALL.r - d0 - e * (CUP_DEPTH - 0.002 - d0), sink.from.z + (h.cup.z - sink.from.z) * Math.min(1, t * 2));
   } else ballMesh.position.set(ball.pos.x, BALL.r - ball.drop, ball.pos.z);   // dips while it drops into the cup
+  roll(ballMesh, BALL.r);
   ballMesh.isVisible = ball.state !== 'water';
   myRing.isVisible = ball.state !== 'water' && ball.state !== 'sunk' && ball.drop === 0;
   myRing.position.set(ball.pos.x, 0.008, ball.pos.z);
@@ -767,6 +768,7 @@ engine.runRenderLoop(() => {
     const sunkFor = g.ball.state === 'sunk' ? now - g.sinkAt : -1;
     g.mesh.isVisible = g.ball.state !== 'water' && sunkFor < 300;
     g.mesh.position.set(g.ball.pos.x, sunkFor >= 0 ? BALL.r - Math.max(Math.min(1, sunkFor / 220) * CUP_DEPTH, Math.min(g.ball.drop, CUP_DEPTH)) : BALL.r - g.ball.drop, g.ball.pos.z);
+    roll(g.mesh, BALL.r);
     g.ring.isVisible = g.mesh.isVisible && sunkFor < 0 && g.ball.drop === 0;
     g.ring.position.set(g.ball.pos.x, 0.008, g.ball.pos.z);
     const sp = Vector3.Project(new Vector3(g.ball.pos.x, 0.22, g.ball.pos.z), Matrix.Identity(), tm, vp);
