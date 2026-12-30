@@ -22,6 +22,7 @@ import { sfx } from './sfx';
 import { makeSplashes, type Critter } from './splash';
 import { roll, setTemariColour, temariMaterial } from './temari';
 import { scrollHtml } from './scroll';
+import { makeInk } from './ink';
 import { COURSE, TEST_HOLES, WHEEL } from './holes';
 import { TransformNode as TNode } from '@babylonjs/core/Meshes/transformNode';
 
@@ -100,6 +101,7 @@ function updateFlows(dt: number): void {
   }
 }
 const splashes = makeSplashes(scene);
+const ink = makeInk(scene);
 /** Into the water: a line that fits the place (picked at random; looks only), and who answers from the water. */
 const SPLASH_LINES: Record<string, [string, string][]> = {
   pond: [['鯉', 'THE KOI SAY THANKS'], ['蛙', 'A FROG MOVES OUT']],
@@ -117,7 +119,7 @@ function splashLine(h: Hole): [string, string] {
   return lines[Math.floor(Math.random() * lines.length)]!;
 }
 function buildHole(h: Hole): void {
-  splashes.clear();
+  splashes.clear(); ink.clear();
   for (const n of built) n.dispose();
   for (const m of holeMats) m.dispose();
   built = []; holeMats = [];
@@ -641,7 +643,7 @@ engine.runRenderLoop(() => {
     if (ev === 'sunk') {
       sink = { from: pre, at: now };
       const d = strokes - h.par;
-      if (strokes === 1) callout('一発', 'HOLE IN ONE!', 3.2, true);
+      if (strokes === 1) { callout('一発', 'HOLE IN ONE!', 3.2, true); ink.ace(); }
       else callout(d <= -2 ? '鷲' : d === -1 ? '見事' : d === 0 ? '良し' : d === 1 ? '惜' : '無念', `${scoreName(d)} · ${strokes} strokes`, 3, d < 0);
       if (strokes <= h.par) { me.cheer(); sfx.chime(); } else me.slump();
       me.retire(spotFor(online.me), 1.3);
@@ -725,6 +727,7 @@ engine.runRenderLoop(() => {
   } else ballMesh.position.set(ball.pos.x, BALL.r - ball.drop, ball.pos.z);   // dips while it drops into the cup
   roll(ballMesh, BALL.r);
   ballMesh.isVisible = ball.state !== 'water';
+  ink.track(ball.pos.x, ball.pos.z, ball.state === 'rolling'); ink.update(dt);
   myRing.isVisible = ball.state !== 'water' && ball.state !== 'sunk' && ball.drop === 0;
   myRing.position.set(ball.pos.x, 0.008, ball.pos.z);
   const showAim = ball.state === 'stopped';
