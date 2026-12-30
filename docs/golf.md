@@ -4,7 +4,7 @@ A second, smaller game for Friday nights: everyone putts at once (no waiting for
 holes, the Chanbara look. Page: `golf/` (dev: http://localhost:5173/golf/, live: /bushido/golf/).
 
 ## The first-Friday version (keep it to this)
-- 6 holes, 2-8 players in one party room, everyone plays the same hole at the same time.
+- 9 holes (6 until 2026-12-29), 2-8 players in one party room, everyone plays the same hole at the same time.
 - Other players' balls show as ghosts (balls don't hit each other).
 - Scorecard after each hole and at the end; lowest total wins.
 - Keyboard, mouse or pad. No characters swinging yet (just the ball, the course, the look).
@@ -115,6 +115,30 @@ the very edge only dying putts. The ball visibly dips as it drops.
   each player re-sends their result for the hole. Party connections silent for 10 s count as gone.
 - **Meter** beside the ball; **slopes** drawn as chevrons drifting downhill (faster = steeper).
 - **Scenery** fades where it stands between the camera and the ball.
+
+## Holes 7-9 (2026-12-29, shaped by the reviews pass in research/mini-golf)
+The course is now 9 holes, par 28: Dojo, Bamboo, Koi, Castle, **Zen garden**, Water wheel, **Snow bridge**, **Torii path**, Ganryū.
+- **Zen garden 枯山水 (5, par 3):** raked gravel (1.6x friction) with five rocks across the middle; moss round the edge.
+  Straight through at full power threads a narrow lane between the rocks for an ace; a miss stalls in the gravel. The moss
+  path is the safe, longer way. Rocks are drawn the same size the ball feels (reviews: unreadable obstacles feel like luck).
+- **Snow bridge 雪橋 (7, par 4):** the bridge's middle has fallen into open water (red stubs either side); cross the ice on
+  the right instead, which drifts you gently toward the water (the slope marks show it; the drift is weaker than the ice's
+  friction, so a ball can still stop on it). A snowbank then sends you round to the cup tucked behind it. Snow falls.
+- **Torii path 鳥居 (8, par 3):** an L of four torii; up the first leg through two, bank off the 45° corner, through the
+  other two to the cup. Stone path (0.85 friction). Scenery: the path carries on past the cup as a tunnel of torii.
+
+| hole | par | bot avg | aces | pick-ups |
+|---|---|---|---|---|
+| 1 Dojo floor | 2 | 2.28 | 18% | 0 |
+| 2 Bamboo grove | 3 | 3.43 | 5% | 3% |
+| 3 Koi pond bridge | 3 | 3.97 | 0 | 8% |
+| 4 Castle gate | 3 | 3.80 | 0 | 10% |
+| 5 Zen garden | 3 | 2.85 | 8% | 0 |
+| 6 Water wheel | 3 | 2.40 | 0 | 0 |
+| 7 Snow bridge | 4 | 3.67 | 0 | 5% |
+| 8 Torii path | 3 | 2.68 | 5% | 2% |
+| 9 Ganryū Island | 4 | 4.28 | 0 | 3% |
+Course par 28, bot average about 29.
 
 ## Difficulty (scripts/golf-stats.ts, aim ±2.5°, power ±6%)
 After tuning (60 rounds; `hole=N` runs just one): course par 18, bot average 19.7 (was 24.3).

@@ -71,7 +71,7 @@ try {
   }
   const checks: [string, boolean][] = [
     ['the round started and finished', started && !host.playing],
-    [`all ${pages.length} players finished all 6 holes`, full],
+    [`all ${pages.length} players finished every hole`, full],
     ['every screen has the same scorecard', cards.every((c) => c === cards[0])],
     [`ghost balls ended exactly where their owners' did (${compared} shot ends compared)`, compared >= pages.length * 3 && mismatched === 0],
   ];

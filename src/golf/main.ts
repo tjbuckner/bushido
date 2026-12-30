@@ -187,8 +187,35 @@ function buildHole(h: Hole): void {
     built.push(rail);
   }
   // Posts: bamboo stalks (tall, thin, green), dojo pillars (tall, dark wood), stone lanterns (short, with a cap).
-  for (const p of h.posts) {
-    const kind = p.kind ?? 'bamboo', tall = kind === 'lantern' ? 0.45 : kind === 'pillar' ? 1.4 : 1.6;
+  for (const [i, p] of h.posts.entries()) {
+    const kind = p.kind ?? 'bamboo';
+    if (kind === 'rock') {
+      // Garden rocks: low, lumpy, each turned its own way (by index, so every screen sees the same rock).
+      const m = MeshBuilder.CreatePolyhedron('rock', { type: 2, size: p.r }, scene);
+      m.position.set(p.at.x, p.r * 0.3, p.at.z); m.rotation.set(i * 1.3, i * 2.1, i * 0.7); m.scaling.y = 0.6;
+      m.material = flat(scene, '#6a675f');
+      built.push(m);
+      continue;
+    }
+    if (kind === 'torii') {
+      // Torii pillars come in pairs (holes.ts torii()); the second of each pair draws the beams across.
+      const s = MeshBuilder.CreateCylinder('torii', { diameterTop: p.r * 1.7, diameterBottom: p.r * 2, height: 0.75, tessellation: 8 }, scene);
+      s.position.set(p.at.x, 0.375, p.at.z); s.material = flat(scene, '#c4201a');
+      built.push(s);
+      const q = h.posts[i - 1];
+      if (i % 2 === 1 && q?.kind === 'torii') {
+        const mx = (p.at.x + q.at.x) / 2, mz = (p.at.z + q.at.z) / 2, span = Math.hypot(p.at.x - q.at.x, p.at.z - q.at.z), turn = Math.atan2(p.at.z - q.at.z, p.at.x - q.at.x);
+        const beam = (w: number, hh: number, d: number, y: number, col: string) => {
+          const m = MeshBuilder.CreateBox('torii-beam', { width: w, height: hh, depth: d }, scene);
+          m.position.set(mx, y, mz); m.rotation.y = -turn; m.material = flat(scene, col); built.push(m);
+        };
+        beam(span + 0.06, 0.05, 0.06, 0.6, '#c4201a');          // nuki
+        beam(span + 0.3, 0.07, 0.1, 0.77, '#c4201a');           // kasagi
+        beam(span + 0.36, 0.04, 0.12, 0.83, '#141010');         // its black cap
+      }
+      continue;
+    }
+    const tall = kind === 'lantern' ? 0.45 : kind === 'pillar' ? 1.4 : 1.6;
     const s = MeshBuilder.CreateCylinder('post', { diameter: p.r * 2, height: tall, tessellation: kind === 'lantern' ? 4 : 6 }, scene);
     s.position.set(p.at.x, tall / 2, p.at.z);
     s.material = flat(scene, kind === 'lantern' ? '#9a9486' : kind === 'pillar' ? '#4a2c18' : '#8fa85a');

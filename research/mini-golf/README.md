@@ -52,9 +52,35 @@ Ideas for ours (owner to pick):
 5. Ghost samurai stand round the green watching whoever is still putting.
 6. A coloured ring under each ball so ghosts read at a glance.
 
+## Reviews pass (2026-12-29: Walkabout Mini Golf, Golf With Your Friends, Infinite Minigolf, Kirby's Dream Course)
+What players praise:
+- **Physics they trust.** Walkabout's top praise is that the ball "feels like the real thing", so the joy and the
+  frustration both feel earned. Its one recurring complaint is the odd ball that flies off "in a weird direction";
+  Infinite Minigolf's is balls bouncing on flat ground. A single unfair bounce costs more goodwill than a hard hole.
+- **One strong theme per course, and a surprise on every hole.** Walkabout hides a tiny easter egg and a lost ball
+  on each hole; reviewers mention them more than any single hole.
+- **A harder remix of known holes** (Walkabout's night/hard versions: new lighting, extra obstacles, lower par),
+  unlocked by playing well. Cheap extra content once the holes exist.
+- **Comedy when it goes wrong** is "a huge part of the fun" with friends (GWYF): silly failures are a feature
+  if the game reacts to them.
+- **Social first:** "best played with friends"; sessions run long. Quick rooms, no waiting.
+
+What annoys them:
+- **Luck over skill.** GWYF's random ball shapes and "randomly placed, senseless" obstacles are the top complaint:
+  losing to the dice, not the friend. Every hazard should be readable from the tee.
+- **Pointless bends** that only add strokes (Candystand's right angles); **cruel holes** (Walkabout has a few).
+- **Out of bounds sends you back to where you shot from** (GWYF): "truly disheartening". Real mini golf drops
+  you where the ball went out, with a stroke penalty.
+- Steep uphills that roll undershots back (Infinite Minigolf); glitches in water hazards (Golf Story).
+- Kirby's Dream Course: loved for "abnormal" layouts and puzzle-like strategy, criticised for difficulty and controls.
+
+Used in holes 7-9: readable hazards (rocks drawn at their real size, the ice's drift shown by slope marks and weaker
+than its grip, so a ball can still stop), each hole one idea plus a shortcut, no blind bends.
+Ideas for later: a hidden thing on every hole (a cat, a dropped sandal) for players to spot; night versions
+of the course; funny reactions to splashes and lip-outs; drop at the water's edge instead of back to the shot.
+
 ## Still to research
-- Reviews and Steam/Reddit comments on Walkabout Mini Golf, Golf With Your Friends, Everybody's Golf,
-  Mario Golf, Kirby's Dream Course: what people loved and what annoyed them (especially online play).
+- Steam/Reddit comments on Everybody's Golf and Mario Golf (online play especially).
 - Name the 6 unidentified shots in `reference/golf/games/_unidentified/` (the owner may know them).
 
 ## Sources
@@ -66,5 +92,12 @@ Ideas for ours (owner to pick):
 - [How to design a shortcut in a level](https://bugnet.io/blog/how-to-design-a-shortcut-in-a-level)
 - [Planning your shot in Mario Golf: Super Rush (Nintendo)](https://nintendo.com/us/whatsnew/planning-your-shot-in-mario-golf-super-rush)
 - [EA Sports PGA Tour gameplay deep dive](https://www.ea.com/en/games/ea-sports-pga-tour/pga-tour/news/ea-sports-pga-tour-gameplay-deep-dive)
+- [Walkabout Mini Golf review (UploadVR)](https://www.uploadvr.com/walkabout-mini-golf-review/)
+- [Walkabout Mini Golf review (COGconnected)](https://cogconnected.com/review/walkabout-mini-golf-review/)
+- [I thought I was over my gamer rage until I played Golf With Your Friends (TechRadar)](https://www.techradar.com/uk/gaming/i-thought-i-was-over-my-gamer-rage-until-i-played-golf-with-your-friends)
+- [Golf With Your Friends review (The Xbox Hub)](https://www.thexboxhub.com/golf-with-your-friends-review/)
+- [Golf With Your Friends reviews (OpenCritic)](https://opencritic.com/game/9467/golf-with-your-friends/reviews?order=asc)
+- [Putt Day discussion (Tildes)](https://tildes.net/~games/1w06/putt_day_a_daily_hole_of_mini_golf)
+- [Kirby's Dream Course (Wikipedia)](https://www.wikipedia.org/wiki/Kirby_Bowl)
 - Photos: Wikimedia Commons categories Miniature_golf, Miniature_golf_courses, Bahn_golf (credits in
   `reference/golf/commons/sources.json`).

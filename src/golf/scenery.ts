@@ -1,3 +1,4 @@
+import '@babylonjs/core/Meshes/instancedMesh';   // side-effect import: enables createInstance()
 import type { Scene } from '@babylonjs/core/scene';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
@@ -17,7 +18,7 @@ import type { Hole } from './physics';
  * look only red keeps its colour.
  */
 
-export type SceneryId = 'dojo' | 'bamboo' | 'pond' | 'castle' | 'mill' | 'beach' | 'night';
+export type SceneryId = 'dojo' | 'bamboo' | 'pond' | 'castle' | 'zen' | 'mill' | 'snow' | 'torii' | 'beach' | 'night';
 export interface Scenery {
   root: TransformNode;
   update(t: number): void;
@@ -92,8 +93,8 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
     cyl(0.9 * s, 0.12 * s, 0.18 * s, x, 0, z, '#3a2a1e', 5);
     for (let i = 0; i < 3; i++) { const c = cyl(0.9 * s, 0, (1.5 - i * 0.35) * s, x, (0.7 + i * 0.55) * s, z, ['#2c3e2a', '#334a30', '#2a3a26'][i]!, 6); c.rotation.y = r() * 3; }
   };
-  const rock = (x: number, z: number, s: number, col = '#5a5852') => {
-    const m = add(MeshBuilder.CreatePolyhedron('rock', { type: 1, size: s }, scene));
+  const rock = (x: number, z: number, s: number, col = '#5a5852', type = 1) => {
+    const m = add(MeshBuilder.CreatePolyhedron('rock', { type, size: type === 1 ? s : s * 0.6 }, scene));
     m.position.set(x, s * 0.4, z); m.rotation.set(r() * 3, r() * 3, r() * 3); m.scaling.y = 0.6; m.material = flat(scene, col);
   };
   let update: (t: number) => void = () => {};
@@ -173,6 +174,83 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
       env = { clear: '#16161a', fog: [12, 40] };
       break;
     }
+    case 'zen': {
+      // A temple's dry garden: raked gravel all round, a white plaster wall with a dark tiled roof behind,
+      // big rocks in the gravel, red maples (they stay red in the film look) and a stone lantern.
+      ground('#77736a', 50);
+      for (let z = b.z0 - 6; z < b.z1 + 6; z += 0.25) box(30, 0.004, 0.03, cx, 0, z, '#68645c', 'seam');   // rake lines
+      const wz = b.z1 + 2.2, ww = b.x1 - b.x0 + 8;
+      box(ww, 1.3, 0.25, cx, 0, wz, '#d8d4c8', 'wall');
+      box(ww, 0.12, 0.25, cx, 0, wz, '#3a3630', 'wall-foot');
+      const roof = box(ww + 0.3, 0.14, 0.6, cx, 1.3, wz, '#2a2a2c', 'wall-roof'); roof.rotation.x = 0.0;
+      for (const [x, z, s] of [[b.x0 - 1.4, b.z0 + 2, 0.6], [b.x1 + 1.6, cz, 0.8], [b.x0 - 2.2, b.z1 - 1, 0.5], [b.x1 + 1.2, b.z1 + 0.8, 0.45]] as const) rock(x, z, s, '#5e5c56', 2);
+      const maple = (x: number, z: number, s: number) => {
+        cyl(0.9 * s, 0.08 * s, 0.14 * s, x, 0, z, '#3a2a1e', 5);
+        const leaf = flatOwn(scene, '#b8231a', 'maple'); leaf.fogEnabled = false;
+        for (let i = 0; i < 3; i++) {
+          const c = add(MeshBuilder.CreatePolyhedron('maple', { type: 2, size: (0.45 - i * 0.08) * s }, scene));
+          c.position.set(x + (i - 1) * 0.25 * s, (1.0 + i * 0.25) * s, z + (r() - 0.5) * 0.3 * s); c.scaling.y = 0.7; c.material = leaf;
+        }
+      };
+      maple(b.x1 + 1.4, b.z1 - 0.5, S * 1.6); maple(b.x0 - 1.6, cz + 1, S * 1.4); maple(b.x0 - 1.2, b.z1 + 1.2, S * 1.2);
+      toro(b.x1 + 0.9, b.z0 + 1.2, S * 0.9);
+      for (let i = 0; i < 8; i++) { const p = around(4, 9); pine(p.x, p.z, S * (0.9 + r() * 0.5)); }
+      env = { clear: '#16161a', fog: [12, 36] };
+      break;
+    }
+    case 'snow': {
+      // Winter: snow everywhere, the frozen stream running on either side of the course, snowy pines,
+      // the broken bridge's red rails, and snow falling.
+      ground('#d4d8dc', 50);
+      const wz = h.zones.find((z) => z.water);
+      if (wz) {
+        water('#9fb4c0', b.x0 - 12, wz.z0 - 0.8, b.x0 + 0.6, wz.z1 + 0.8, 0.03);   // ice on the stream
+        water('#9fb4c0', b.x1 - 0.6, wz.z0 - 0.8, b.x1 + 12, wz.z1 + 0.8, 0.03);
+        water('#1c2a34', b.x0 - 4, wz.z0 - 0.2, b.x0 + 0.6, wz.z1 + 0.2, 0.035);   // open water by the bridge
+      }
+      for (let i = 0; i < 18; i++) {
+        const p = around(1.2, 8), s = S * (0.8 + r() * 0.6);
+        pine(p.x, p.z, s);
+        for (let k = 0; k < 3; k++) cyl(0.12 * s, 0, (1.2 - k * 0.35) * s, p.x, (1.2 + k * 0.55) * s, p.z, '#e8ecf0', 6);   // snow on the boughs
+      }
+      for (let i = 0; i < 8; i++) { const p = around(0.5, 4); rock(p.x, p.z, 0.15 + r() * 0.25, '#e2e6ea', 2); }   // snow drifts
+      toro(b.x0 - 0.7, b.z1 + 0.4, S * 0.9);
+      // Falling snow: small flakes that drift down and wrap round (looks only, Math.random-free so it's the same each time).
+      // One flake mesh, the rest instances of it (one draw call, not 160).
+      const flake = add(MeshBuilder.CreateBox('flake', { size: 0.025 }, scene)); flake.material = flat(scene, '#f4f6f8');
+      const flakes = Array.from({ length: 160 }, (_, i) => {
+        const m = i === 0 ? flake : flake.createInstance('flake'); m.parent = root; m.isPickable = false;
+        return { m, x: b.x0 - 3 + r() * (b.x1 - b.x0 + 6), z: b.z0 - 3 + r() * (b.z1 - b.z0 + 6), y: r() * 4, sp: 0.25 + r() * 0.25, ph: r() * 6 };
+      });
+      update = (t) => {
+        for (const f of flakes) {
+          const y = (((f.y - t * f.sp) % 4) + 4) % 4;
+          f.m.position.set(f.x + Math.sin(t * 0.7 + f.ph) * 0.15, y, f.z);
+        }
+      };
+      env = { clear: '#2a2e34', fog: [8, 28] };
+      break;
+    }
+    case 'torii': {
+      // A shrine on a wooded hillside: the path carries on as a tunnel of red torii past the cup, stone
+      // lanterns along it, and dark cedars all round.
+      ground('#2c3226', 50);
+      const ex = b.x1 + 0.6, ez = h.cup.z;
+      box(9, 0.01, 1.2, ex + 4.5, 0, ez, '#5a5448', 'path');
+      for (let i = 0; i < 12; i++) torii(ex + 0.4 + i * 0.7, ez, S * 0.55, Math.PI / 2);
+      box(1.6, 1.0, 1.4, ex + 9.4, 0, ez, '#5a3a24', 'shrine');
+      const shrineRoof = cyl(0.6, 0.05, 2.4, ex + 9.4, 1.0, ez, '#2a2a2c', 4); shrineRoof.rotation.y = Math.PI / 4;
+      for (const dz of [-0.9, 0.9]) for (let i = 0; i < 3; i++) toro(ex + 1 + i * 2.6, ez + dz, S * 0.8);
+      for (let i = 0; i < 90; i++) {
+        const p = around(1.4, 7);
+        if (Math.abs(p.z - ez) < 1.6 && p.x > b.x1) continue;   // keep the torii tunnel clear
+        const hh = (4 + r() * 3) * S;
+        cyl(hh, 0.14, 0.22, p.x, 0, p.z, ['#2a2018', '#33261c'][Math.floor(r() * 2)]!, 6);
+        cyl(hh * 0.6, 0, 0.9 + r() * 0.4, p.x, hh * 0.45, p.z, ['#1e2a1e', '#223022'][Math.floor(r() * 2)]!, 6);
+      }
+      env = { clear: '#121614', fog: [8, 26] };
+      break;
+    }
     case 'mill': {
       // A mill house by the wheel, the stream running on past the cup, fields and a few pines.
       ground('#3a4a2c', 60);
@@ -216,7 +294,7 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
   const fadeable: Mesh[] = [];
   const mats = new Map<unknown, number>();
   for (const m of own) {
-    if (m.name === 'koi') continue;
+    if (m.name === 'koi' || m.name === 'flake') continue;
     const flatThing = m.name === 'scenery-ground' || m.name === 'water' || m.name === 'seam';
     m.computeWorldMatrix(true);
     const p = m.getAbsolutePosition();

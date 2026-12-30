@@ -10,7 +10,7 @@ export interface Vec2 { x: number; z: number }
 /** A wall from a to b (the ball bounces off either side). */
 export interface Wall { a: Vec2; b: Vec2 }
 /** A round bumper (bamboo stalk, rock, lantern). */
-export interface Post { at: Vec2; r: number; kind?: 'bamboo' | 'pillar' | 'lantern' }   // kind: how the page draws it
+export interface Post { at: Vec2; r: number; kind?: 'bamboo' | 'pillar' | 'lantern' | 'rock' | 'torii' }   // kind: how the page draws it
 /** A solid block the page draws (a tower, a boat); its walls are listed in the hole's walls too. */
 export interface Block { x0: number; z0: number; x1: number; z1: number; height: number; colour: string }
 /** A rectangle of special ground. slope: the downhill pull (m/s², x and z); friction: multiplies rolling friction; water: ball is lost. */
@@ -33,7 +33,7 @@ export interface Hole {
   roll?: number;            // the whole hole's rolling friction, x BALL.roll (polished wood < 1)
   /** Page colours: the checkered ground, the rails, the plinth (presentation only). */
   /** Looks only. scenery: the props round the hole (src/golf/scenery.ts). */
-  look?: { ground: [string, string]; rail?: string; base?: string; scenery?: 'dojo' | 'bamboo' | 'pond' | 'castle' | 'mill' | 'beach' };
+  look?: { ground: [string, string]; rail?: string; base?: string; scenery?: 'dojo' | 'bamboo' | 'pond' | 'castle' | 'zen' | 'mill' | 'snow' | 'torii' | 'beach' };
 }
 
 export const BALL = {

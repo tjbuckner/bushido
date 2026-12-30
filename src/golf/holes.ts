@@ -1,13 +1,18 @@
-import { loop, type Block, type Gate, type Hole, type Wall } from './physics';
+import { loop, type Block, type Gate, type Hole, type Post, type Wall } from './physics';
 
 /** A solid block: its four walls for the physics, and the block for the page to draw. */
 const block = (x0: number, z0: number, x1: number, z1: number, height: number, colour: string): { walls: Wall[]; block: Block } =>
   ({ walls: loop([x0, z0], [x1, z0], [x1, z1], [x0, z1]), block: { x0, z0, x1, z1, height, colour } });
 const towerL = block(-1.5, 6.5, -0.38, 6.8, 0.7, '#8a8070'), towerR = block(0.38, 6.5, 1.5, 6.8, 0.7, '#8a8070');
 const boat = block(0.6, 8, 1.4, 10.4, 0.35, '#5a3e26');
+const stubA = block(-1.3, 4.6, -0.7, 5.2, 0.2, '#8a1e1e'), stubB = block(-1.3, 6.8, -0.7, 7.4, 0.2, '#8a1e1e');   // the broken bridge's ends
+const snowbank = block(-1.6, 9.4, 0.85, 9.9, 0.3, '#dfe4e8');
+/** A torii's two pillars (the page draws the beams across each pair). Across x if `alongZ`, else across z. */
+const torii = (x: number, z: number, half: number, alongZ: boolean): Post[] => [-1, 1].map((s) => ({ at: alongZ ? { x: x + s * half, z } : { x, z: z + s * half }, r: 0.07, kind: 'torii' as const }));
+const rock = (x: number, z: number, r: number): Post => ({ at: { x, z }, r, kind: 'rock' });
 
 /**
- * The course: 6 holes, grey-box (shapes, ground and hazards; scenery comes in the art pass).
+ * The course: 9 holes (shapes, ground and hazards as data; the page and scenery.ts draw them).
  * Units are metres; the tee is at (0, 0) and the hole runs toward +z. tests/golf.ts checks every
  * ball stays inside, comes to rest, and that each hole can be made in par.
  */
@@ -63,7 +68,17 @@ export const COURSE: Hole[] = [
     look: { ground: ['#6f6a5c', '#666154'], rail: '#2c2a26', scenery: 'castle' },
   },
   {
-    // 5. The mill channel: a turning water wheel blocks it most of the time. Time your putt; a hard bank off the corner can drop in.
+    // 5. Kare-sansui: raked gravel is slow and full of rocks. Straight across it is the short way (full power,
+    //    thread the rocks); the moss path round the edge is safe but long.
+    name: 'Zen garden', jp: '枯山水', par: 3,
+    tee: { x: 0, z: 0 }, cup: { x: 1.2, z: 7.9 },
+    walls: loop([-2, -0.6], [2, -0.6], [2, 9], [-2, 9]),
+    posts: [rock(0.85, 3.0, 0.25), rock(0.2, 4.6, 0.28), rock(1.55, 4.5, 0.3), rock(-0.55, 6.2, 0.25), rock(1.75, 6.3, 0.2)],
+    zones: [{ name: 'gravel', x0: -1.2, z0: 0.8, x1: 2, z1: 7, friction: 1.6, colour: '#948e7e' }],
+    look: { ground: ['#4a6236', '#445a32'], rail: '#2a2620', scenery: 'zen' },
+  },
+  {
+    // 6. The mill channel: a turning water wheel blocks it most of the time. Time your putt; a hard bank off the corner can drop in.
     name: 'Water wheel', jp: '水車', par: 3,
     tee: { x: 0, z: 0 }, cup: { x: 1.3, z: 9.2 },
     walls: loop([-0.5, -0.6], [0.5, -0.6], [0.5, 6.5], [2.5, 6.5], [2.5, 10], [0.6, 10], [-0.5, 8.9]),
@@ -73,7 +88,31 @@ export const COURSE: Hole[] = [
     look: { ground: ['#55753f', '#4e6c3a'], scenery: 'mill' },
   },
   {
-    // 6. Ganryū Island, the finale: a long beach hole. Sand along the shore, tide pools, a beached boat.
+    // 7. A frozen stream: the bridge's middle has fallen in, so cross on the ice, which drifts you toward the
+    //    open water. Past the snowbank, back left to the cup.
+    name: 'Snow bridge', jp: '雪橋', par: 4,
+    tee: { x: 0, z: 0 }, cup: { x: -0.9, z: 11.4 },
+    walls: [...loop([-1.6, -0.6], [1.6, -0.6], [1.6, 12.5], [-1.6, 12.5]), ...stubA.walls, ...stubB.walls, ...snowbank.walls],
+    blocks: [stubA.block, stubB.block, snowbank.block],
+    posts: [],
+    zones: [
+      { name: 'ice', x0: -0.3, z0: 4, x1: 1.6, z1: 8, friction: 0.25, slope: { x: -0.15, z: 0 }, colour: '#b8d0da' },
+      { name: 'ice', x0: -1.6, z0: 4, x1: -0.3, z1: 8, friction: 0.25, colour: '#b8d0da' },
+      { name: 'open water', x0: -1.6, z0: 5.2, x1: -0.3, z1: 6.8, water: true },
+    ],
+    look: { ground: ['#7c868e', '#76808a'], rail: '#3a3c40', base: '#1a1c20', scenery: 'snow' },
+  },
+  {
+    // 8. A path of torii to a shrine: thread the gates and bank off the corner, through the second pair, into the cup.
+    name: 'Torii path', jp: '鳥居', par: 3,
+    tee: { x: 0, z: 0 }, cup: { x: 3.3, z: 4.8 },
+    walls: loop([-0.7, -0.6], [0.7, -0.6], [0.7, 4.0], [4.0, 4.0], [4.0, 5.6], [0.3, 5.6], [-0.7, 4.6]),
+    posts: [...torii(0, 1.6, 0.42, true), ...torii(0, 3.0, 0.42, true), ...torii(1.7, 4.8, 0.42, false), ...torii(2.6, 4.8, 0.42, false)],
+    zones: [], roll: 0.85,
+    look: { ground: ['#5c6a48', '#566444'], rail: '#2a2220', scenery: 'torii' },
+  },
+  {
+    // 9. Ganryū Island, the finale: a long beach hole. Sand along the shore, tide pools, a beached boat.
     name: 'Ganryū Island', jp: '巌流島', par: 4,
     tee: { x: 0, z: 0 }, cup: { x: 0.2, z: 12.8 },
     walls: [
