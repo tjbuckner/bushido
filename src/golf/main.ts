@@ -6,11 +6,11 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { createScene } from '../render/setup';
-import { LOOK, LOOKS, flat, ps1Material, type LookId } from '../render/ps1';
+import { LOOK, LOOKS, flat, keepColourMaterial, ps1Material, type LookId } from '../render/ps1';
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
 import { BALL, fromWater, newBall, shoot, stepBall, type Ball, type Hole, type Vec2 } from './physics';
 import { previewPath } from './preview';
 import { GolfOnline, PLAYER_COLOURS, type ShotMsg } from './online';
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import type { Material } from '@babylonjs/core/Materials/material';
 import { MAX_STROKES } from './round';
 import { bestShot, distanceField } from './plan';
@@ -297,13 +297,14 @@ function buildHole(h: Hole): void {
 ballMesh = MeshBuilder.CreateSphere('ball', { diameter: BALL.r * 2, segments: 6 }, scene);
 ballMesh.material = flat(scene, '#f4f0e6');
 /** A ring on the ground under a ball, in its player's colour (Golf With Your Friends does this): whose ball is whose at a glance. */
-const makeRing = (name: string, hex: string) => {
+// The colour stays in the black-and-white looks too (it matches the standings), and other players' rings are
+// dithered (every other pixel) so yours stands out.
+const makeRing = (name: string, hex: string, dither = false) => {
   const r = MeshBuilder.CreateTorus(name, { diameter: BALL.r * 3.4, thickness: 0.018, tessellation: 12 }, scene);
-  const m = flatOwn(scene, hex, name); m.disableLighting = true; m.emissiveColor = Color3.FromHexString(hex);
-  r.material = m;
+  r.material = keepColourMaterial(scene, name, hex, dither);
   return r;
 };
-const setRingColour = (r: Mesh, hex: string) => { const m = r.material as StandardMaterial; m.diffuseColor = Color3.FromHexString(hex); m.emissiveColor = Color3.FromHexString(hex); };
+const setRingColour = (r: Mesh, hex: string) => { (r.material as ShaderMaterial).setColor3('colour', Color3.FromHexString(hex)); };
 const myRing = makeRing('ring-me', PLAYER_COLOURS[0]!);
 for (let i = 0; i < PREVIEW_DOTS; i++) {
   const d = MeshBuilder.CreateSphere('aim', { diameter: 0.035, segments: 3 }, scene);
@@ -514,7 +515,7 @@ function ghostOf(id: string): Ghost {
     tag.className = 'tag';
     tags.appendChild(tag);
     const golfer = new Golfer(scene, golferLook(online.party?.member(id)?.look), true);
-    g = { ball: newBall(HOLES[holeK]!.tee), tick: 0, mesh, tag, sinkAt: 0, n: 0, golfer, ring: makeRing(`ring-${id}`, online.colourOf(id)) };
+    g = { ball: newBall(HOLES[holeK]!.tee), tick: 0, mesh, tag, sinkAt: 0, n: 0, golfer, ring: makeRing(`ring-${id}`, online.colourOf(id), true) };
     ghosts.set(id, g);
   }
   return g;

@@ -6,6 +6,7 @@ import { ShaderStore } from '@babylonjs/core/Engines/shaderStore';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { RegisterClass } from '@babylonjs/core/Misc/typeStore';
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
 import type { AbstractEngine, Camera, Scene, UniformBuffer } from '@babylonjs/core';
 
 /**
@@ -157,10 +158,14 @@ ShaderStore.ShadersStore['ps1DitherFragmentShader'] = `
   float bayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
   float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
   void main() {
-    vec3 c = texture2D(textureSampler, vUV).rgb;
+    vec4 s = texture2D(textureSampler, vUV);
+    vec3 c = s.rgb;
     float l = dot(c, vec3(0.299, 0.587, 0.114));
     // Blood: strongly red pixels (red well above green and blue) keep their colour in the mono look.
     float red = look.y * smoothstep(0.22, 0.38, c.r - max(c.g, c.b)) * (1.0 - smoothstep(0.07, 0.16, abs(c.g - c.b)));   // deep red, not orange/skin
+    // Pixels written with alpha 0 (keepColourMaterial: player marks) keep their colour in every look.
+    float keep = 1.0 - step(0.5, s.a);
+    red = max(red, keep);
     vec3 g = mix(vec3(l), c, look.w);
     g = mix(g, vec3(l), look.x * (1.0 - red));
     g = pow(max(g, 0.0), vec3(1.0 - 0.2 * look.x));   // B&W: lift the mid-tones (skin) before the contrast
@@ -169,6 +174,31 @@ ShaderStore.ShadersStore['ps1DitherFragmentShader'] = `
     c = floor(c * levels + d + 0.5) / levels;
     gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
   }`;
+
+ShaderStore.ShadersStore['keepColourVertexShader'] = `
+  precision highp float;
+  attribute vec3 position;
+  uniform mat4 worldViewProjection;
+  void main() { gl_Position = worldViewProjection * vec4(position, 1.0); }`;
+ShaderStore.ShadersStore['keepColourFragmentShader'] = `
+  precision highp float;
+  uniform vec3 colour;
+  uniform float dither;
+  void main() {
+    // Screen-door transparency: every other pixel in a checkerboard (chunky at PS1 resolution).
+    if (dither > 0.5 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 1.0) discard;
+    gl_FragColor = vec4(colour, 0.0);   // alpha 0 tells the ps1Dither pass to leave this pixel in colour
+  }`;
+/**
+ * An unlit, opaque material whose colour survives the black-and-white looks (for player marks that must
+ * match the HUD's colours). dither = a checkerboard screen door, so it reads as half see-through.
+ */
+export function keepColourMaterial(scene: Scene, name: string, hex: string, dither = false): ShaderMaterial {
+  const m = new ShaderMaterial(name, scene, 'keepColour', { attributes: ['position'], uniforms: ['worldViewProjection', 'colour', 'dither'] });
+  m.setColor3('colour', Color3.FromHexString(hex));
+  m.setFloat('dither', dither ? 1 : 0);
+  return m;
+}
 
 /** Sets up low-res rendering + dithering for a camera. Returns a function to re-apply settings. */
 export function setupPs1(engine: AbstractEngine, camera: Camera): () => void {
