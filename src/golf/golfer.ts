@@ -34,19 +34,38 @@ const BLADE = 0.78;   // hands to tip along the weapon bone (katana reach)
 type Mood = 'address' | 'stroke' | 'cheer' | 'slump' | 'agony' | 'sheathe' | 'walk' | 'watch';
 /** How long the lip-out reaction lasts (s) before they settle back over the ball. */
 const AGONY = 1.7;
-/** The putter, built on the weapon bone (+y from the hands toward the head), in fighter units. */
-function buildPutter(scene: Scene, bone: TransformNode): Mesh[] {
-  const grip = MeshBuilder.CreateCylinder('putter-grip', { height: 0.26, diameterTop: 0.04, diameterBottom: 0.034, tessellation: 6 }, scene);
-  grip.position.y = 0.06; grip.material = flat(scene, '#1c1612');
-  const ferrule = MeshBuilder.CreateCylinder('putter-ferrule', { height: 0.035, diameter: 0.042, tessellation: 6 }, scene);
-  ferrule.position.y = 0.205; ferrule.material = flat(scene, '#c81e16');   // red: the film look keeps it
-  const shaft = MeshBuilder.CreateCylinder('putter-shaft', { height: BLADE - 0.24, diameter: 0.018, tessellation: 5 }, scene);
-  shaft.position.y = 0.22 + (BLADE - 0.24) / 2; shaft.material = flat(scene, '#b8bcc0');
-  const head = MeshBuilder.CreateBox('putter-head', { width: 0.08, height: 0.07, depth: 0.28 }, scene);
-  head.position.set(0, BLADE - 0.02, 0.08); head.material = flat(scene, '#2a2a2e');
-  const out = [grip, ferrule, shaft, head];
+/**
+ * The putter, built on the weapon bone (+y from the hands toward the head), in fighter units: the duel
+ * game's katana hilt (same tsuka, tsuba and habaki as weapons.ts KATANA_LOOK, plus the diamond wrap and
+ * an end cap), and where the blade would come out of the guard, a putter shaft and head. Golf only.
+ */
+function buildPutter(scene: Scene, bone: TransformNode): { meshes: Mesh[]; head: Mesh } {
+  const IRON = '#2c2c30', WRAP = '#1f2433', SAME = '#e6e0d0', BRASS = '#b08d3c';
+  const out: Mesh[] = [];
+  const box = (name: string, size: [number, number, number], y: number, hex: string, rot: [number, number, number] = [0, 0, 0]) => {
+    const m = MeshBuilder.CreateBox(name, { width: size[0], height: size[1], depth: size[2] }, scene);
+    m.position.y = y; m.rotation.set(...rot); m.material = flat(scene, hex); out.push(m); return m;
+  };
+  box('putter-tsuka', [0.03, 0.27, 0.035], -0.12, WRAP);                     // handle
+  // The wrap's diamonds: pale ray-skin showing between the crossed cords, on all four faces.
+  for (let i = 0; i < 5; i++) {
+    const y = -0.225 + i * 0.05;
+    box('putter-same', [0.014, 0.014, 0.039], y, SAME, [0, 0, Math.PI / 4]);
+    box('putter-same', [0.034, 0.014, 0.014], y, SAME, [Math.PI / 4, 0, 0]);
+  }
+  box('putter-kashira', [0.034, 0.018, 0.039], -0.262, IRON);                // end cap
+  const tsuba = MeshBuilder.CreateCylinder('putter-tsuba', { height: 0.012, diameter: 0.085, tessellation: 8 }, scene);
+  tsuba.position.y = 0.03; tsuba.material = flat(scene, IRON); out.push(tsuba);
+  box('putter-habaki', [0.016, 0.03, 0.036], 0.05, BRASS);                   // collar
+  const len = BLADE - 0.1;
+  const shaft = MeshBuilder.CreateCylinder('putter-shaft', { height: len, diameter: 0.018, tessellation: 5 }, scene);
+  shaft.position.y = 0.065 + len / 2; shaft.material = flat(scene, '#b8bcc0'); out.push(shaft);
+  const head = box('putter-head', [0.08, 0.07, 0.28], BLADE - 0.02, '#2a2a2e');
+  head.position.z = 0.08;
+  const sight = box('putter-sight', [0.082, 0.072, 0.02], 0, '#c81e16');   // a red sight line (the film look keeps red)
   for (const m of out) { m.parent = bone; m.convertToFlatShadedMesh(); }
-  return out;
+  sight.parent = head; sight.position.set(0, 0, 0);   // hides with the head when it goes home
+  return { meshes: out, head };
 }
 const ease = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
 
@@ -72,8 +91,8 @@ export class Golfer {
     const wb = this.puppet.bones.weapon;
     for (const m of this.puppet.root.getChildMeshes()) { for (let n = m.parent; n; n = n.parent) if (n === wb) { m.setEnabled(false); break; } }
     const putter = buildPutter(scene, wb);
-    this.head = putter[3]!;
-    this.puppet.meshes.push(...putter);
+    this.head = putter.head;
+    this.puppet.meshes.push(...putter.meshes);
     if (ghost) this.puppet.setVisibility(0.45);
   }
 
