@@ -57,6 +57,8 @@ export const sfx = {
     for (let i = 0; i < 3; i++) hiss(3200 - i * 400, 8, 0.025, 0.3 * vol * (1 - i * 0.2), i * 0.05);
     tone(320, 190, 0.22, 0.45 * vol, 0.17); tone(640, 380, 0.12, 0.12 * vol, 0.17, 'triangle');
   },
+  /** A lip-out: a falling "ohhh" (two voices), and a dull knock off the rim. */
+  aww(vol = 1): void { tone(560, 330, 0.7, 0.14 * vol, 0.08, 'triangle'); tone(700, 410, 0.65, 0.07 * vol, 0.1, 'triangle'); tone(140, 90, 0.1, 0.25 * vol); },
   splash(vol = 1): void { hiss(900, 0.7, 0.45, 0.55 * vol, 0, 'lowpass'); hiss(2400, 1.5, 0.25, 0.25 * vol, 0.03); tone(260, 90, 0.18, 0.2 * vol); },
   /** A frog that's had a ball land in its pond: ribbit. */
   croak(vol = 1): void { for (const at of [0, 0.16]) { tone(210, 150, 0.09, 0.3 * vol, at, 'square'); tone(420, 300, 0.07, 0.08 * vol, at); } },

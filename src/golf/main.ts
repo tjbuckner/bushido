@@ -105,6 +105,10 @@ const SPLASH_LINES: Record<string, [string, string][]> = {
   beach: [['海', 'LOST AT SEA'], ['蟹', 'THE CRAB OBJECTS']],
   snow: [['冷', 'BRRR'], ['氷', 'THROUGH THE ICE']],
 };
+/** Lip-out callouts (one at random). */
+/** Balls that lipped out this shot: their golfer walks up and clutches their head when it stops (in view of the camera). */
+const lipped = new WeakSet<Ball>();
+const LIP_LINES: [string, string][] = [['惜しい', 'SO CLOSE'], ['無念', 'THE CUP SAYS NO'], ['嗚呼', 'HORSESHOE'], ['くっ', 'RIMMED OUT']];
 const CRITTER: Record<string, Critter> = { pond: 'frog', mill: 'frog', beach: 'crab' };
 function splashLine(h: Hole): [string, string] {
   const lines: [string, string][] = [['池', 'PLOP'], ...(SPLASH_LINES[h.look?.scenery ?? ''] ?? [])];
@@ -602,7 +606,7 @@ engine.runRenderLoop(() => {
     const ev = stepBall(ball, h, tick);
     tick++;
     if (ev === 'wall' || ev === 'lip') sfx.wall(Math.hypot(ball.vel.x, ball.vel.z));
-    if (ev === 'lip') callout('惜しい', 'SO CLOSE', 1.4);
+    if (ev === 'lip' && !lipped.has(ball)) { const [jp, en] = LIP_LINES[Math.floor(Math.random() * LIP_LINES.length)]!; callout(jp, en, 1.6); sfx.aww(); lipped.add(ball); }
     if (wasRollingNow && ball.state !== 'rolling') shotLog.push({ id: online.me || 'me', hole: holeK, n: strokes, x: ball.pos.x, z: ball.pos.z, state: ball.state });
     if (ev === 'sunk') {
       sink = { from: pre, at: now };
@@ -629,14 +633,15 @@ engine.runRenderLoop(() => {
       const gev = stepBall(g.ball, h, g.tick++);
       if (g.ball.state !== 'rolling') shotLog.push({ id: [...ghosts].find(([, x]) => x === g)![0], hole: holeK, n: g.n, x: g.ball.pos.x, z: g.ball.pos.z, state: g.ball.state });
       if (gev === 'wall' || gev === 'lip') sfx.wall(Math.hypot(g.ball.vel.x, g.ball.vel.z), 0.3);
+      if (gev === 'lip' && !lipped.has(g.ball)) { sfx.aww(0.35); lipped.add(g.ball); }
       if (gev === 'sunk') { g.sinkAt = now; g.golfer.cheer(); sfx.cup(0.5); }
       if (gev === 'water') { const gb = g.ball; g.golfer.slump(); sfx.splash(0.4); splashes.burst(gb.pos.x, gb.pos.z, null, undefined, false); window.setTimeout(() => { if (g.ball === gb) { fromWater(gb); g.golfer.ready(); standAt(g.golfer, h, gb.pos); } }, 700); }
-      if ((g.ball.state as Ball['state']) === 'stopped') { const gf = g.golfer, gb = g.ball; window.setTimeout(() => { if (g.ball === gb && gb.state === 'stopped') { gf.ready(); standAt(gf, h, gb.pos); } }, 600); }
+      if ((g.ball.state as Ball['state']) === 'stopped') { const gf = g.golfer, gb = g.ball; window.setTimeout(() => { if (g.ball === gb && gb.state === 'stopped') { gf.ready(); standAt(gf, h, gb.pos); if (lipped.delete(gb)) gf.agony(); } }, 600); }
     }
   }
-  if (wasRolling && ball.state === 'stopped') { if (strokes >= MAX_STROKES) { finishHole(MAX_STROKES, false); me.slump(); } else readyAt = now + 450; }
+  if (wasRolling && ball.state === 'stopped') { if (strokes >= MAX_STROKES) { finishHole(MAX_STROKES, false); me.slump(); } else readyAt = now + 450; if (lipped.delete(ball) && !holeDone) { standAt(me, h, ball.pos); me.agony(); } }
   // The samurai: walks up to the ball once it stops (a short beat to watch it), aims with the player.
-  if (readyAt && now > readyAt && ball.state === 'stopped') { readyAt = 0; me.ready(); }
+  if (readyAt && now > readyAt && ball.state === 'stopped' && !me.busy) { readyAt = 0; me.ready(); }
   if (ball.state === 'stopped' && !readyAt && !pendingShot && !holeDone) me.place(ball.pos.x, ball.pos.z, aim);
   if (charging) me.backswing(meter());
   me.update(dt);

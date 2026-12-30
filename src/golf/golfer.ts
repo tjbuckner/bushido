@@ -31,7 +31,9 @@ const BALL_AHEAD = 0.46;
 const HANDS: Vec3 = v3(0.02, 0.8, 0.26);
 const BLADE = 0.78;   // hands to tip along the weapon bone (katana reach)
 
-type Mood = 'address' | 'stroke' | 'cheer' | 'slump' | 'sheathe' | 'walk' | 'watch';
+type Mood = 'address' | 'stroke' | 'cheer' | 'slump' | 'agony' | 'sheathe' | 'walk' | 'watch';
+/** How long the lip-out reaction lasts (s) before they settle back over the ball. */
+const AGONY = 1.7;
 /** The putter, built on the weapon bone (+y from the hands toward the head), in fighter units. */
 function buildPutter(scene: Scene, bone: TransformNode): Mesh[] {
   const grip = MeshBuilder.CreateCylinder('putter-grip', { height: 0.26, diameterTop: 0.04, diameterBottom: 0.034, tessellation: 6 }, scene);
@@ -88,6 +90,10 @@ export class Golfer {
   stroke(): void { this.from = Math.max(this.swing, 0.15); this.set('stroke'); }
   cheer(): void { this.set('cheer'); this.face('yell'); }
   slump(): void { this.set('slump'); this.face('grimace'); }
+  /** The ball lipped out: hands to the head, rock back, then sag (once per lip-out; ignored mid-reaction). */
+  agony(): void { if (this.mood === 'agony' || this.mood === 'cheer') return; this.set('agony'); this.face('shock'); }
+  /** Still reacting: the page waits before setting up the next putt. */
+  get busy(): boolean { return this.mood === 'agony' && this.moodT < AGONY; }
   /** Back to the address position (the ball has stopped and they've walked up to it). */
   ready(): void { this.set('address'); this.swing = 0; this.face('neutral'); this.spot = null; this.head.setEnabled(true); }
   /** Finished the hole: after the cheer (or slump), sheathe, then walk to `spot` and watch. */
@@ -104,6 +110,7 @@ export class Golfer {
     this.t += dt; this.moodT += dt;
     if (this.retireIn > 0 && (this.retireIn -= dt) <= 0) { this.retireIn = 0; if (this.spot) { this.set('sheathe'); this.face('neutral'); } }
     if (this.mood === 'sheathe' && this.moodT > SHEATHE_END - SHEATHE_START) this.set('walk');
+    if (this.mood === 'agony' && this.moodT > AGONY) { this.set('address'); this.swing = 0; this.face('neutral'); }
     const root = this.puppet.root;
     if (this.mood === 'walk' && this.spot) {
       // Walk there (feet planted: the walk cycle advances with the distance covered), then turn to watch.
@@ -146,6 +153,18 @@ export class Golfer {
         handR: lerp3(HANDS, v3(0.1, 1.85, 0.08), up), dir: lerp3(v3(0, -1, 0.25), v3(0, 1, 0.1), up),
         handL: up > 0.5 ? v3(-0.28, 1.55 + hop, 0.1) : null,
         footL: v3(-0.17, 0, 0), footR: v3(0.17, 0, 0),
+      };
+    }
+    if (this.mood === 'agony') {
+      // Hands fly to the head and they rock back on their heels, then sag forward, blade over the shoulder.
+      const t = this.moodT, up = ease(t / 0.18), sag = ease((t - 0.6) / 0.5), out = ease((t - AGONY + 0.3) / 0.3);
+      const k = up * (1 - out), shake = Math.sin(t * 22) * 0.012 * k * (1 - sag);
+      return {
+        hips: v3(shake, 0.88 - sag * 0.05 * k, -0.04 * k), lean: 0.2 * (1 - k) + (-0.14 + sag * 0.3) * k,
+        handR: lerp3(HANDS, v3(0.13, 1.6 - sag * 0.06, 0.03), k), dir: lerp3(v3(0, -1, 0.25), v3(0.35, 0.5, -0.8), k),
+        handL: k > 0.4 ? v3(-0.13, 1.6 - sag * 0.06, 0.03) : null,
+        footL: v3(-0.19, 0, -0.06 * k), footR: v3(0.19, 0, 0.04 * k),
+        twist: shake * 4,
       };
     }
     if (this.mood === 'slump') {
