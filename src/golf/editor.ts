@@ -6,11 +6,12 @@
  *
  * View: x to the right, z up the screen (the tee at the bottom, the hole running away from you, as in the game).
  */
-import { BALL, type Gate, type Post, type Vec2, type Zone } from './physics';
-import { DRAFT_KEY, THEMES, formatHole, fromFile, groundColour, type HoleFile, type ThemeId } from './holefile';
+import { BALL, HILL_G, terrainAt, type Gate, type Post, type Terrain, type Vec2, type Zone } from './physics';
+import { DRAFT_KEY, THEMES, flatTerrain, formatHole, fromFile, groundColour, isLevel, resampleTerrain, type HoleFile, type ThemeId } from './holefile';
 import { insideWalls } from './plan';
 
-type Tool = 'select' | 'wall' | 'zone' | 'post' | 'block' | 'wheel' | 'tee' | 'cup';
+type Tool = 'select' | 'wall' | 'zone' | 'post' | 'block' | 'wheel' | 'tee' | 'cup' | 'hills';
+type BrushMode = 'raise' | 'lower' | 'smooth' | 'flatten' | 'ramp';
 type Sel =
   | { t: 'tee' } | { t: 'cup' } | { t: 'vertex'; p: Vec2 } | { t: 'wall'; i: number } | { t: 'post'; i: number }
   | { t: 'zone'; i: number } | { t: 'block'; i: number } | { t: 'gate'; i: number }
@@ -36,12 +37,24 @@ let rect: { a: Vec2; b: Vec2 } | null = null;   // zone / block / wheel being dr
 let drag: { sel: Sel; w0: Vec2; orig: HoleFile; moved: boolean } | null = null;
 let pan: { x: number; y: number; ox: number; oy: number } | null = null;
 let space = false;
+/** The hills brush (saved between visits). height: cm for Flatten / the top of a Ramp; null = the ground where you start / end. */
+const brush: { mode: BrushMode; size: number; strength: number; height: number | null; detail: number } = {
+  mode: 'raise', size: 0.5, strength: 2, height: null, detail: 0.2,
+  ...(JSON.parse(localStorage.getItem('chanbara.golf.brush') ?? '{}') as object),
+};
+const saveBrush = () => localStorage.setItem('chanbara.golf.brush', JSON.stringify(brush));
+let stroke: { last: Vec2; target: number; a: Vec2 } | null = null;   // a hills stroke in progress
+const BRUSHES: [BrushMode, string, string][] = [
+  ['raise', 'Raise', 'push the ground up (drag to paint)'], ['lower', 'Lower', 'dig it down (bowls stop at 10 cm deep)'],
+  ['smooth', 'Smooth', 'even out bumps and sharp edges'], ['flatten', 'Flatten', 'level it to the height where you press (or the Height below): terraces'],
+  ['ramp', 'Ramp', 'drag from the bottom to the top: a straight slope between the two heights'],
+];
 
 const ZONE_KINDS = {
   sand: { label: 'Sand (slow)', z: { name: 'sand', friction: 2.5 } },
   ice: { label: 'Ice (fast)', z: { name: 'ice', friction: 0.25 } },
   water: { label: 'Water', z: { name: 'water', water: true } },
-  slope: { label: 'Slope', z: { name: 'slope', slope: { x: 0, z: -1 } } },
+  slope: { label: 'Current (flat, pushes)', z: { name: 'current', slope: { x: 0, z: -1 } } },
   gravel: { label: 'Gravel (slower)', z: { name: 'gravel', friction: 1.6 } },
 } satisfies Record<string, { label: string; z: Partial<Zone> }>;
 const POST_KINDS: Record<NonNullable<Post['kind']>, { label: string; r: number; col: string }> = {
@@ -49,11 +62,12 @@ const POST_KINDS: Record<NonNullable<Post['kind']>, { label: string; r: number; 
   lantern: { label: 'Stone lantern', r: 0.16, col: '#9a9486' }, rock: { label: 'Rock', r: 0.25, col: '#6a675f' },
   torii: { label: 'Torii gate (a pair)', r: 0.07, col: '#c4201a' },
 };
-const TOOLS: [Tool, string, string][] = [['select', 'Select', 'V'], ['wall', 'Walls', 'W'], ['zone', 'Ground', 'Z'], ['post', 'Post', 'P'], ['block', 'Block', 'B'], ['wheel', 'Wheel', 'H'], ['tee', 'Tee', 'T'], ['cup', 'Cup', 'C']];
+const TOOLS: [Tool, string, string][] = [['select', 'Select', 'V'], ['wall', 'Walls', 'W'], ['zone', 'Ground', 'Z'], ['hills', 'Hills', 'R'], ['post', 'Post', 'P'], ['block', 'Block', 'B'], ['wheel', 'Wheel', 'H'], ['tee', 'Tee', 'T'], ['cup', 'Cup', 'C']];
 const HINTS: Record<Tool, string> = {
   select: 'Click to select, drag to move. Corners of ground and blocks resize. Double-click a wall to add a corner.',
   wall: 'Click to add corners; click the first corner to close the loop. Right-click, Enter or Esc to stop.',
-  zone: 'Drag out a rectangle of special ground (pick the kind on the left).',
+  zone: 'Drag out a rectangle of special ground (pick the kind on the left). For real slopes use Hills.',
+  hills: 'Paint hills: drag to raise, lower, smooth or flatten; Ramp = drag from the low end to the high end. Lines are every 5 cm of height.',
   post: 'Click to place (pick the kind on the left).',
   block: 'Drag out a solid block (a tower, a boat): the ball bounces off its sides.',
   wheel: 'Drag across a channel (left to right) for a turning water wheel that blocks it part of the time.',
@@ -105,6 +119,7 @@ function changed(props = true): void {
   localStorage.setItem(DRAFT_KEY, JSON.stringify(hole));
   localStorage.setItem('chanbara.golf.edit', JSON.stringify({ slot, hole }));
   if (props) renderProps();
+  if (tool === 'hills') setTool('hills');   // Detail / Flatten-all follow the hole
   renderWarnings(); draw(); renderStatus();
 }
 function undoRedo(from: string[], to: string[]): void {
@@ -155,6 +170,69 @@ function splitWall(i: number, p: Vec2): void {
   commit();
   hole.walls.splice(i, 1, { a: { ...w.a }, b: { ...p } }, { a: { ...p }, b: { ...w.b } });
   sel = { t: 'vertex', p: { ...p } }; changed();
+}
+
+// ---- hills ----
+const holeBox = () => {
+  const xs = [...hole.walls.flatMap((w) => [w.a.x, w.b.x]), hole.tee.x, hole.cup.x], zs = [...hole.walls.flatMap((w) => [w.a.z, w.b.z]), hole.tee.z, hole.cup.z];
+  return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
+};
+const hy = (x: number, z: number) => terrainAt(hole.terrain, x, z).y;
+/** The hole's terrain, made (level) if it has none, grown to cover the walls, regridded only when asked (Detail). */
+function ensureTerrain(cell = hole.terrain?.cell ?? brush.detail): Terrain {
+  const b = holeBox(), t = hole.terrain;
+  if (t) {
+    const rows = t.h.length, cols = t.h[0]?.length ?? 0;
+    const covers = t.x0 <= b.x0 - t.cell + 1e-6 && t.z0 <= b.z0 - t.cell + 1e-6 && t.x0 + (cols - 1) * t.cell >= b.x1 + t.cell - 1e-6 && t.z0 + (rows - 1) * t.cell >= b.z1 + t.cell - 1e-6;
+    if (covers && Math.abs(t.cell - cell) < 1e-6) return t;
+    const all = { x0: Math.min(b.x0, t.x0 + t.cell), z0: Math.min(b.z0, t.z0 + t.cell), x1: Math.max(b.x1, t.x0 + (cols - 2) * t.cell), z1: Math.max(b.z1, t.z0 + (rows - 2) * t.cell) };
+    hole.terrain = resampleTerrain(flatTerrain(all, cell), hy);
+  } else hole.terrain = flatTerrain(b, cell);
+  return hole.terrain;
+}
+const MIN_H = -100, MAX_H = 1500;   // mm: bowls 10 cm deep at most (the plinth is underneath), hills up to 1.5 m
+/** Every grid corner within `r` of p, with a soft falloff (1 in the middle, 0 at the edge). */
+function underBrush(t: Terrain, p: Vec2, r: number, fn: (i: number, j: number, f: number) => void): void {
+  const i0 = Math.max(0, Math.floor((p.x - r - t.x0) / t.cell)), i1 = Math.min(t.h[0]!.length - 1, Math.ceil((p.x + r - t.x0) / t.cell));
+  const j0 = Math.max(0, Math.floor((p.z - r - t.z0) / t.cell)), j1 = Math.min(t.h.length - 1, Math.ceil((p.z + r - t.z0) / t.cell));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const d = Math.hypot(t.x0 + i * t.cell - p.x, t.z0 + j * t.cell - p.z) / r;
+    if (d < 1) fn(i, j, (1 - d * d) * (1 - d * d));
+  }
+}
+function paint(p: Vec2): void {
+  if (!stroke) return;
+  const t = ensureTerrain(), set = (i: number, j: number, v: number) => { t.h[j]![i] = Math.round(Math.max(MIN_H, Math.min(MAX_H, v))); };
+  const old = t.h.map((r) => [...r]);
+  underBrush(t, p, brush.size, (i, j, f) => {
+    const v = old[j]![i]!;
+    if (brush.mode === 'raise') set(i, j, v + brush.strength * 10 * f);
+    else if (brush.mode === 'lower') set(i, j, v - brush.strength * 10 * f);
+    else if (brush.mode === 'flatten') set(i, j, v + (stroke!.target - v) * Math.min(1, f * 2));
+    else if (brush.mode === 'smooth') {
+      let s = 0, n = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const q = old[j + dj]?.[i + di]; if (q !== undefined) { s += q; n++; } }
+      set(i, j, v + (s / n - v) * f * 0.7);
+    }
+  });
+  stroke.last = { ...p };
+}
+/** A straight slope from a to b, as wide as the brush, between the ground's heights there (or up to the Height set). */
+function ramp(a: Vec2, b: Vec2, from: number): void {
+  const t = ensureTerrain(), to = brush.height !== null ? brush.height * 10 : hy(b.x, b.z) * 1000;
+  const ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez, L = Math.sqrt(L2), half = brush.size;
+  if (L < 0.05) return;
+  for (let j = 0; j < t.h.length; j++) for (let i = 0; i < t.h[0]!.length; i++) {
+    const x = t.x0 + i * t.cell - a.x, z = t.z0 + j * t.cell - a.z, u = (x * ex + z * ez) / L2, across = Math.abs(x * ez - z * ex) / L;
+    // Corners up to a square past either end take that end's height, so the ends really reach it.
+    if (u < -t.cell / L || u > 1 + t.cell / L || across > half) continue;
+    const edge = Math.min(1, (half - across) / Math.max(t.cell, half * 0.25)), v = t.h[j]![i]!;
+    t.h[j]![i] = Math.round(Math.max(MIN_H, Math.min(MAX_H, v + (from + (to - from) * Math.max(0, Math.min(1, u)) - v) * edge)));
+  }
+}
+function endStroke(): void {
+  if (hole.terrain && isLevel(hole.terrain)) delete hole.terrain;
+  stroke = null; changed();
 }
 
 // ---- picking ----
@@ -254,6 +332,13 @@ cv.addEventListener('pointerdown', (e) => {
       break;
     }
     case 'tee': case 'cup': commit(); hole[tool] = snapP(w); changed(); break;
+    case 'hills': {
+      commit();
+      const p = w;   // brushes don't snap
+      stroke = { last: p, a: p, target: brush.height !== null ? brush.height * 10 : hy(p.x, p.z) * 1000 };
+      if (brush.mode !== 'ramp') { paint(p); renderWarnings(); draw(); }
+      break;
+    }
   }
 });
 cv.addEventListener('pointermove', (e) => {
@@ -265,10 +350,15 @@ cv.addEventListener('pointermove', (e) => {
     applyDrag(mouse.w); renderWarnings(); draw(); return;
   }
   if (rect) rect.b = snapP(mouse.w);
+  if (stroke && brush.mode !== 'ramp' && Math.hypot(mouse.w.x - stroke.last.x, mouse.w.z - stroke.last.z) > brush.size * 0.25) { paint(mouse.w); renderWarnings(); }
   draw();
 });
 cv.addEventListener('pointerup', () => {
   if (pan) { pan = null; return; }
+  if (stroke) {
+    if (brush.mode === 'ramp') ramp(stroke.a, mouse.w, hy(stroke.a.x, stroke.a.z) * 1000);
+    endStroke(); return;
+  }
   if (drag) { const d = drag; drag = null; if (d.moved) { sel = settle(d.sel); changed(); } return; }
   if (rect) {
     const { a, b } = rect; rect = null;
@@ -349,6 +439,8 @@ function draw(): void {
       const s = W({ x, z: z + CELL }); g.fillRect(s.x, s.y, cs + 0.5, cs + 0.5);
     }
   }
+  // Hills: shading (lit from the top left) and a line every 5 cm of height.
+  if (hole.terrain) drawHills(hole.terrain, h);
   // Zones: outlines, names, and slope arrows (downhill).
   g.font = '11px ui-monospace, Consolas, monospace';
   for (const [i, z] of hole.zones.entries()) {
@@ -425,9 +517,51 @@ function draw(): void {
     if (tool === 'wheel') { g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, a.y); g.stroke(); } else g.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
     g.setLineDash([]);
   }
+  // The hills brush.
+  if (tool === 'hills') {
+    const c = W(mouse.w);
+    g.strokeStyle = '#ffd060'; g.lineWidth = 1.5; g.setLineDash([4, 3]);
+    if (stroke && brush.mode === 'ramp') {
+      const a = W(stroke.a), dx = c.x - a.x, dy = c.y - a.y, l = Math.hypot(dx, dy) || 1, nx = (-dy / l) * brush.size * view.scale, ny = (dx / l) * brush.size * view.scale;
+      g.beginPath(); g.moveTo(a.x + nx, a.y + ny); g.lineTo(c.x + nx, c.y + ny); g.lineTo(c.x - nx, c.y - ny); g.lineTo(a.x - nx, a.y - ny); g.closePath(); g.stroke();
+      g.setLineDash([]); arrow(a, dx, dy, '#ffd060');
+    } else { g.beginPath(); g.arc(c.x, c.y, brush.size * view.scale, 0, Math.PI * 2); g.stroke(); }
+    g.setLineDash([]);
+  }
   // 1 m scale bar.
   g.fillStyle = '#b8ae9c'; g.fillRect(r.width - 20 - view.scale, r.height - 14, view.scale, 3); g.fillText('1 m', r.width - 20 - view.scale / 2 - 10, r.height - 18);
-  $('readout').textContent = `x ${mouse.w.x.toFixed(2)}  z ${mouse.w.z.toFixed(2)} m   ·   snap ${snapStep ? snapStep * 100 + ' cm' : 'off'}${mouse.alt ? ' (Alt: off)' : ''}`;
+  const tr = terrainAt(hole.terrain, mouse.w.x, mouse.w.z), hillTxt = hole.terrain ? `   ·   ground ${tr.y >= 0 ? '+' : ''}${(tr.y * 100).toFixed(1)} cm, slope ${Math.round(Math.hypot(tr.gx, tr.gz) * 100)}%` : '';
+  $('readout').textContent = `x ${mouse.w.x.toFixed(2)}  z ${mouse.w.z.toFixed(2)} m${hillTxt}   ·   snap ${snapStep ? snapStep * 100 + ' cm' : 'off'}${mouse.alt ? ' (Alt: off)' : ''}`;
+}
+
+/** Hill shading and 5 cm contour lines over the felt (inside the walls). */
+function drawHills(t: Terrain, h: ReturnType<typeof fromFile>): void {
+  const rows = t.h.length, cols = t.h[0]!.length, cs = t.cell * view.scale;
+  const L = { x: -0.55, y: 0.75, z: 0.55 };   // towards the light: up the screen and to the left
+  for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++) {
+    const x = t.x0 + i * t.cell, z = t.z0 + j * t.cell, c = { x: x + t.cell / 2, z: z + t.cell / 2 };
+    if (!insideWalls(h, c)) continue;
+    const tr = terrainAt(t, c.x, c.z), n = Math.hypot(tr.gx, 1, tr.gz), lit = (-tr.gx * L.x + L.y - tr.gz * L.z) / n - L.y;
+    const hgt = tr.y;
+    const a = Math.min(0.55, Math.abs(lit) * 1.6) + 0;
+    const s = W({ x, z: z + t.cell });
+    if (a > 0.01) { g.fillStyle = lit > 0 ? `rgba(255,250,230,${a})` : `rgba(0,0,0,${a})`; g.fillRect(s.x, s.y, cs + 0.5, cs + 0.5); }
+    if (hgt > 0.005) { g.fillStyle = `rgba(255,240,200,${Math.min(0.25, hgt * 0.4)})`; g.fillRect(s.x, s.y, cs + 0.5, cs + 0.5); }
+    // Contours (marching squares on this cell's corners, mm).
+    const q = [t.h[j]![i]!, t.h[j]![i + 1]!, t.h[j + 1]![i + 1]!, t.h[j + 1]![i]!];
+    const lo = Math.min(...q), hi = Math.max(...q);
+    const P = [{ x, z }, { x: x + t.cell, z }, { x: x + t.cell, z: z + t.cell }, { x, z: z + t.cell }];
+    for (let lv = Math.ceil(lo / 50) * 50; lv < hi; lv += 50) {
+      if (lv === lo) continue;
+      const pts: { x: number; y: number }[] = [];
+      for (let k = 0; k < 4; k++) {
+        const v0 = q[k]!, v1 = q[(k + 1) % 4]!;
+        if ((v0 < lv) !== (v1 < lv)) { const f = (lv - v0) / (v1 - v0), p0 = P[k]!, p1 = P[(k + 1) % 4]!; pts.push(W({ x: p0.x + (p1.x - p0.x) * f, z: p0.z + (p1.z - p0.z) * f })); }
+      }
+      g.strokeStyle = lv % 250 === 0 ? 'rgba(20,14,8,0.85)' : 'rgba(20,14,8,0.45)'; g.lineWidth = lv % 250 === 0 ? 1.5 : 1;
+      for (let k = 0; k + 1 < pts.length; k += 2) { g.beginPath(); g.moveTo(pts[k]!.x, pts[k]!.y); g.lineTo(pts[k + 1]!.x, pts[k + 1]!.y); g.stroke(); }
+    }
+  }
 }
 
 // ---- problems ----
@@ -450,6 +584,13 @@ function problems(): string[] {
   if (solid(hole.cup, BALL.cupR)) out.push('The cup is under a post or block');
   if (Math.hypot(hole.cup.x - hole.tee.x, hole.cup.z - hole.tee.z) < 1) out.push('The cup is very close to the tee');
   for (const gt of hole.gates ?? []) if (Math.abs(gt.wall.a.z - gt.wall.b.z) > 1e-6) out.push('A water wheel must run straight across (left to right)');
+  if (hole.terrain) {
+    const grade = (p: Vec2) => { const t = terrainAt(hole.terrain, p.x, p.z); return Math.hypot(t.gx, t.gz); };
+    // A ball stays put where the hill's pull is less than friction at rest (physics.ts: pull < roll x 1.2).
+    const hold = BALL.roll * (hole.roll ?? 1) * 1.2 / HILL_G;
+    if (grade(hole.tee) >= hold) out.push(`The tee is on a slope too steep for the ball to sit still (${Math.round(grade(hole.tee) * 100)}%)`);
+    if (grade(hole.cup) > 0.06) out.push(`The cup is on a slope (${Math.round(grade(hole.cup) * 100)}%): real cups sit on level ground, so balls rarely stop near it`);
+  }
   return out;
 }
 let lastWarn = '';
@@ -559,8 +700,9 @@ function renderProps(): void {
 function zoneProps(p: HTMLElement, z: Zone): void {
   $('propsTitle').textContent = 'Ground';
   const kind = z.water ? 'water' : z.slope ? 'slope' : z.friction !== undefined ? 'friction' : 'plain';
+  if (z.slope) p.append(Object.assign(document.createElement('div'), { className: 'note', textContent: 'A current pushes the ball across flat ground (a stream, a tilted ice sheet). For real hills use the Hills tool (R).' }));
   p.append(row('Name', input('text', z.name ?? '', (v) => { if (v) z.name = v; else delete z.name; })));
-  p.append(row('Kind', select([['water', 'Water (ball lost)'], ['slope', 'Slope'], ['friction', 'Fast / slow ground'], ['plain', 'Plain (colour only)']], kind, (v) => {
+  p.append(row('Kind', select([['water', 'Water (ball lost)'], ['slope', 'Current (flat, pushes)'], ['friction', 'Fast / slow ground'], ['plain', 'Plain (colour only)']], kind, (v) => {
     delete z.water;
     if (v === 'water') { z.water = true; delete z.slope; delete z.friction; }
     if (v === 'slope') z.slope ??= { x: 0, z: -1 };
@@ -617,6 +759,25 @@ function setTool(t: Tool): void {
   for (const b of $('tools').querySelectorAll('button')) b.classList.toggle('on', b.dataset.tool === t);
   const o = $('toolopts'); o.innerHTML = '';
   if (t === 'zone') o.append(row('Kind', Object.assign(select(Object.entries(ZONE_KINDS).map(([k, v]) => [k, v.label]), zoneKind, () => {}), { onchange: (e: Event) => { zoneKind = (e.target as HTMLSelectElement).value as typeof zoneKind; } })));
+  if (t === 'hills') {
+    const modes = document.createElement('div'); modes.className = 'modes';
+    for (const [m, label, tip] of BRUSHES) { const b = button(label, () => { brush.mode = m; saveBrush(); setTool('hills'); }, tip); if (brush.mode === m) b.className = 'on'; modes.append(b); }
+    o.append(row('Brush', modes));
+    o.append(Object.assign(document.createElement('div'), { className: 'note', textContent: BRUSHES.find(([m]) => m === brush.mode)![2] }));
+    const field = (label: string, value: number | string, set: (v: string) => void, attrs: Record<string, string | number>, note = '') => {
+      const el = document.createElement('input'); el.type = 'number'; el.value = String(value);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+      el.onchange = () => { set(el.value); saveBrush(); draw(); };
+      o.append(row(label, el, ...(note ? [Object.assign(document.createElement('span'), { className: 'note', textContent: note })] : [])));
+    };
+    field('Size (m)', brush.size, (v) => { brush.size = Math.max(0.1, Math.min(4, num(v, brush.size))); }, { step: 0.1, min: 0.1 }, brush.mode === 'ramp' ? 'half the width' : 'radius');
+    if (brush.mode === 'raise' || brush.mode === 'lower') field('Strength (cm)', brush.strength, (v) => { brush.strength = Math.max(0.2, Math.min(20, num(v, brush.strength))); }, { step: 0.5, min: 0.2 }, 'per dab');
+    if (brush.mode === 'flatten' || brush.mode === 'ramp') field('Height (cm)', brush.height ?? '', (v) => { brush.height = v.trim() === '' ? null : Math.max(MIN_H / 10, Math.min(MAX_H / 10, num(v, 0))); }, { step: 1, placeholder: brush.mode === 'ramp' ? 'far end' : 'where you press' });
+    o.append(row('Detail', Object.assign(select([['0.2', '20 cm squares'], ['0.1', '10 cm (sharp edges, e.g. a bridge)']], String(hole.terrain?.cell ?? brush.detail), () => {}), {
+      onchange: (e: Event) => { brush.detail = Number((e.target as HTMLSelectElement).value); saveBrush(); if (hole.terrain) { commit(); ensureTerrain(brush.detail); changed(); } },
+    })));
+    if (hole.terrain) o.append(row('', button('Flatten the whole hole', () => { if (confirm('Remove all the hills on this hole?')) { commit(); delete hole.terrain; changed(); } })));
+  }
   if (t === 'post') o.append(row('Kind', Object.assign(select(Object.entries(POST_KINDS).map(([k, v]) => [k, v.label]), postKind, () => {}), { onchange: (e: Event) => { postKind = (e.target as HTMLSelectElement).value as typeof postKind; } })));
   o.append(row('Snap', Object.assign(select([['0.25', '25 cm (a felt square)'], ['0.1', '10 cm'], ['0.05', '5 cm'], ['0.01', '1 cm'], ['0', 'off']], String(snapStep), () => {}), { onchange: (e: Event) => { snapStep = Number((e.target as HTMLSelectElement).value); localStorage.setItem('chanbara.golf.snap', String(snapStep)); draw(); } })));
   $('hint').textContent = HINTS[t];
@@ -701,4 +862,4 @@ slotSel.value = String(slot);
 setTool('select');
 void load(slot);
 /** Tests (scripts/golf-editor.ts): the hole, and world -> canvas pixels. */
-(globalThis as unknown as { __edit: object }).__edit = { get hole() { return hole; }, get sel() { return sel; }, px: (x: number, z: number) => W({ x, z }), get dirty() { return dirty(); }, problems };
+(globalThis as unknown as { __edit: object }).__edit = { get hole() { return hole; }, get sel() { return sel; }, px: (x: number, z: number) => W({ x, z }), get dirty() { return dirty(); }, problems, height: hy };

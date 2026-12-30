@@ -133,12 +133,15 @@ export class Golfer {
     if (ghost) this.puppet.setVisibility(0.45);
   }
 
+  /** The ground's height under (x, z): the page sets it for each hole (hills). */
+  ground: (x: number, z: number) => number = () => 0;
   /** Stand at the ball, facing across the putt (aim: radians from +z toward +x, like the page). */
   place(x: number, z: number, aim: number): void {
     // Babylon's rotation.y turns local +z to (sin θ, cos θ); local -x is the putt, so θ = aim + 90°.
     const th = aim + Math.PI / 2, k = BALL_AHEAD * GOLFER_SCALE * this.look.scale;
     this.puppet.root.rotation.y = th;
-    this.puppet.root.position.set(x - Math.sin(th) * k, 0, z - Math.cos(th) * k);
+    const fx = x - Math.sin(th) * k, fz = z - Math.cos(th) * k;
+    this.puppet.root.position.set(fx, this.ground(fx, fz), fz);
   }
 
   /** While charging: the club goes back with the meter (0..1). */
@@ -178,6 +181,7 @@ export class Golfer {
         // Step down onto the plinth beside the course as they leave it (spread over the last ~0.4 m).
         const ty = this.spot.y ?? 0;
         if (d < 0.4) root.position.y += (ty - root.position.y) * Math.min(1, step / d);
+        else root.position.y = this.ground(root.position.x, root.position.z);   // over the hills
         root.rotation.y = turnTo(root.rotation.y, Math.atan2(dx, dz), dt * 8);
         this.walkPhase += step / (STRIDE * GOLFER_SCALE * this.look.scale);
       } else this.set('watch');

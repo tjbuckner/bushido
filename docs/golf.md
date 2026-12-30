@@ -44,7 +44,7 @@ Everything else (power-ups, characters, more holes, hazards that move) waits unt
 - Later, if people want it: pinch to zoom on phones; turning the camera with the right stick.
 
 ## Hazards to build (cheapest first)
-Done: walls, bamboo posts, ramps (slopes), sand, ice, water (+1 stroke, dropped beside where the ball went in: `fromWater`, 0.15-0.3 m back along its own path).
+Done: walls, bamboo posts, real hills (the hole's `terrain`: heights in mm on a 10 or 20 cm grid, blended between corners; the ball is pulled downhill at 5/7 g per unit of slope and sits still below about 15%; painted in the editor with the Hills brush), flat currents (a zone's `slope`: a push with no height, for streams and tilted ice), sand, ice, water (+1 stroke, dropped beside where the ball went in: `fromWater`, 0.15-0.3 m back along its own path).
 
 | Hazard | What it does | Work |
 |---|---|---|
@@ -80,8 +80,8 @@ checks a hole-in-one line exists on every par 3 or less.
 |---|---|---|---|---|
 | 1 | Dojo floor 道場 | Straight, polished wood: learn power | 2 | none |
 | 2 | Bamboo grove 竹林 | Thread a path between stalks | 3 | posts (done) |
-| 3 | Koi pond bridge 鯉 | Narrow arched bridge, water both sides | 3 | water (done), a hump |
-| 4 | Castle gate 城門 | Uphill ramp through the gate; too soft rolls back | 3 | slopes (done) |
+| 3 | Koi pond bridge 鯉 | Narrow arched bridge, water both sides | 3 | water (done), a real arched bridge (hills, 42 cm high) |
+| 4 | Castle gate 城門 | Uphill ramp through the gate; too soft rolls back | 3 | hills (done): a 29 cm ramp up to the gate terrace |
 | 5 | Zen garden 枯山水 | Raked sand slows you, rocks to bank off | 3 | sand (done) |
 | 6 | Water wheel 水車 | Turning paddles block the gap: time it | 3 | moving obstacle |
 | 7 | Snow bridge 雪 | Ice, and a broken bridge to go around | 4 | ice (done) |

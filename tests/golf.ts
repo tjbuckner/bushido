@@ -1,5 +1,5 @@
 // Samurai mini-golf: balls stay in bounds and stop, every course hole can be made in par (par 3s in one), ground types and the wheel work.
-import { simulateShot, gateClosed, fromWater, BALL, type Hole, type Vec2 } from '../src/golf/physics';
+import { simulateShot, gateClosed, fromWater, terrainAt, newBall, stepBall, BALL, type Hole, type Vec2 } from '../src/golf/physics';
 import { COURSE, TEST_HOLES } from '../src/golf/holes';
 import { bestScore, hasAce, holeBounds, ringDirs, teeShotFaults } from '../src/golf/plan';
 import { Round, MAX_STROKES } from '../src/golf/round';
@@ -23,6 +23,21 @@ const t = TEST_HOLES[1]!;
 const soft = simulateShot(t, { x: 0, z: 1 }, { x: 0, z: 1 }, 0.3).ball;
 check(soft.pos.z < 2.2, `a soft putt up the ramp rolls back down (ended at z ${soft.pos.z.toFixed(2)})`);
 check(simulateShot(t, { x: 0.9, z: 3.8 }, { x: 0, z: 1 }, 0.4).ball.state === 'water', 'a putt into the pond is lost in the water');
+{
+  // Hills (terrain): heights blend between corners; the ball rolls down steep ground and sits still on gentle ground.
+  const box: Hole = { name: 'hill', jp: '', par: 2, tee: { x: 0, z: 0 }, cup: { x: 0, z: 9 }, posts: [], zones: [],
+    walls: [{ a: { x: -2, z: -1 }, b: { x: 2, z: -1 } }, { a: { x: 2, z: -1 }, b: { x: 2, z: 10 } }, { a: { x: 2, z: 10 }, b: { x: -2, z: 10 } }, { a: { x: -2, z: 10 }, b: { x: -2, z: -1 } }] };
+  // A slope rising along z: 25% from z 0 to 2, then 10% from 2 to 4, then level.
+  const rows = [0, 250, 500, 600, 700, 700].map((v) => [v, v, v, v, v]);
+  box.terrain = { x0: -2, z0: 0, cell: 1, h: rows };
+  const at = terrainAt(box.terrain, 0.5, 0.5);
+  check(Math.abs(at.y - 0.125) < 1e-12 && Math.abs(at.gz - 0.25) < 1e-12 && at.gx === 0, `terrain heights blend between corners (y ${at.y.toFixed(3)} m, rise ${at.gz.toFixed(2)})`);
+  const sit = (z: number) => { const b = newBall({ x: 0, z }); b.state = 'rolling'; for (let i = 0; i < 240 * 10 && b.state === 'rolling'; i++) stepBall(b, box); return b; };
+  const steep = sit(1), gentle = sit(3);
+  check(steep.pos.z < 0.2 && gentle.state === 'stopped' && Math.abs(gentle.pos.z - 3) < 0.01, `a ball rolls down 25% ground (to z ${steep.pos.z.toFixed(2)}) and sits still on 10% (z ${gentle.pos.z.toFixed(2)})`);
+  const up = simulateShot(box, { x: 0, z: -0.5 }, { x: 0, z: 1 }, 0.35).ball, over = simulateShot(box, { x: 0, z: -0.5 }, { x: 0, z: 1 }, 1).ball;   // 70 cm up: about the hardest climb a full putt makes
+  check(up.pos.z < 1 && over.pos.z > 4, `a soft putt up a hill rolls back (z ${up.pos.z.toFixed(2)}), a full one gets over the top (z ${over.pos.z.toFixed(2)})`);
+}
 {
   // Dropped beside where it went in (the pond's near edge is z 4.4), on dry ground, not back at the start.
   const wet = simulateShot(t, { x: 0.9, z: 3.8 }, { x: 0, z: 1 }, 0.4).ball;

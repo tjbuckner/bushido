@@ -37,16 +37,18 @@ export function makeInk(scene: Scene) {
       const press = Math.min(1, (i + 1) / 3), lift = s.done ? Math.min(1, (n - i) / 6) : 1;
       const wobble = 0.85 + 0.15 * Math.sin(i * 1.7) * Math.sin(i * 0.6 + 1);   // a hand-held brush isn't even
       const w = WIDTH * press * (0.35 + 0.65 * lift) * wobble;
-      const p = s.pts[i]!;
-      left.push(new Vector3(p.x - (dz / l) * w, Y, p.z + (dx / l) * w));
-      right.push(new Vector3(p.x + (dz / l) * w, Y, p.z - (dx / l) * w));
+      const p = s.pts[i]!, lx = p.x - (dz / l) * w, lz = p.z + (dx / l) * w, rx = p.x + (dz / l) * w, rz = p.z - (dx / l) * w;
+      left.push(new Vector3(lx, Y + api.ground(lx, lz), lz));
+      right.push(new Vector3(rx, Y + api.ground(rx, rz), rz));
     }
     s.mesh = MeshBuilder.CreateRibbon('ink', { pathArray: [left, right], sideOrientation: Mesh.DOUBLESIDE }, scene);
     s.mesh.material = s.mat;
     s.mesh.isPickable = false;
   }
 
-  return {
+  const api = {
+    /** The ground's height under (x, z) (hills): the page sets it for each hole. */
+    ground: (_x: number, _z: number) => 0,
     /** Call every frame with your ball: starts a stroke when it rolls, adds to it, finishes it when it stops. */
     track(x: number, z: number, rolling: boolean): void {
       if (rolling) {
@@ -85,4 +87,5 @@ export function makeInk(scene: Scene) {
       old.length = 0; cur = null;
     },
   };
+  return api;
 }

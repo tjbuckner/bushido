@@ -1,4 +1,4 @@
-import { loop, type Block, type Hole, type Vec2 } from './physics';
+import { loop, type Block, type Hole, type Terrain, type Vec2 } from './physics';
 
 /**
  * A hole as saved in src/golf/course/<n>.json (and edited by golf/edit.html). The same as a Hole, except
@@ -43,11 +43,28 @@ export function groundColour(h: Pick<Hole, 'zones' | 'look'>, p: Vec2, odd: bool
   return c;
 }
 
+/** A level terrain covering the box (plus a cell all round), corners on multiples of `cell`. */
+export function flatTerrain(b: { x0: number; z0: number; x1: number; z1: number }, cell: number): Terrain {
+  const x0 = Math.floor(b.x0 / cell + 1e-6) * cell - cell, z0 = Math.floor(b.z0 / cell + 1e-6) * cell - cell;
+  const cols = Math.ceil((b.x1 - x0) / cell - 1e-6) + 2, rows = Math.ceil((b.z1 - z0) / cell - 1e-6) + 2;
+  const r = (v: number) => Math.round(v * 1000) / 1000;
+  return { x0: r(x0), z0: r(z0), cell, h: Array.from({ length: rows }, () => new Array<number>(cols).fill(0)) };
+}
+/** The same ground on a new grid (a bigger box, finer or coarser cells): each new corner takes the old height there. */
+export function resampleTerrain(to: Terrain, heightAt: (x: number, z: number) => number): Terrain {
+  return { ...to, h: to.h.map((row, j) => row.map((_, i) => Math.round(heightAt(to.x0 + i * to.cell, to.z0 + j * to.cell) * 1000))) };
+}
+export const isLevel = (t: Terrain | undefined) => !t || t.h.every((r) => r.every((v) => v === 0));
+
 /** Numbers to the millimetre, so files stay readable (and float noise from dragging never lands in them). */
 const mm = (_k: string, v: unknown) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v);
 /** JSON with one wall / post / zone per line, so a change to a hole is a small, readable diff. */
 export function formatHole(f: HoleFile): string {
   const lines = Object.entries(f).filter(([, v]) => v !== undefined).map(([k, v]) => {
+    if (k === 'terrain') {   // one row of heights per line
+      const t = v as Terrain;
+      return `  "terrain": {"x0":${JSON.stringify(t.x0, mm)},"z0":${JSON.stringify(t.z0, mm)},"cell":${JSON.stringify(t.cell, mm)},"h":[\n${t.h.map((r) => '    ' + JSON.stringify(r.map((n) => Math.round(n)))).join(',\n')}\n  ]}`;
+    }
     if (Array.isArray(v) && k !== 'ground') {
       if (!v.length) return `  "${k}": []`;
       return `  "${k}": [\n${v.map((x) => '    ' + JSON.stringify(x, mm)).join(',\n')}\n  ]`;

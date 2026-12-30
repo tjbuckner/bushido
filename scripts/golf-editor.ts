@@ -1,6 +1,6 @@
 /**
  * The hole editor end to end (golf/edit.html, dev server on :5173): load a hole, drag ground about, draw walls,
- * place and delete a post, undo, save (the file is put back afterwards), play it in the preview, run the checks.
+ * place and delete a post, paint a hill and a ramp, undo, save (the file is put back afterwards), play it in the preview, run the checks.
  *   npx tsx scripts/golf-editor.ts [hole=9] [shotsDir]
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -18,7 +18,7 @@ try {
   page.on('pageerror', (e) => { console.log('page error:', (e as Error).message); fails++; });
   page.on('dialog', (d) => void d.accept());
   await page.goto(`http://localhost:5173/golf/edit.html?hole=${N}`, { waitUntil: 'domcontentloaded' });
-  await page.evaluate(() => localStorage.removeItem('chanbara.golf.edit'));
+  await page.evaluate(() => { localStorage.removeItem('chanbara.golf.edit'); localStorage.removeItem('chanbara.golf.brush'); });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => (globalThis as any).__edit?.hole?.walls?.length, { timeout: 30000, polling: 200 });
   const ed = <T>(f: string) => page.evaluate(`(globalThis.__edit.${f})`) as Promise<T>;
@@ -58,6 +58,21 @@ try {
   await clickW(0.5, 1.0); await clickW(0.5, 1.5); await clickW(-0.5, 1.5); await clickW(-0.5, 1.0);
   const prob = await ed<string[]>('problems()');
   check(!prob.some((p) => p.includes('open wall end')), `closing the loop clears it (${prob.join('; ') || 'no problems'})`);
+  // Hills: a dab of the Raise brush makes a bump; undo takes the whole stroke back; a Ramp up to 30 cm.
+  const hadHills = !!(await ed<{ terrain?: unknown }>('hole')).terrain;
+  const hx = hole0().x - 0.3, hz = hole0().z + 1.5, h0 = await ed<number>(`height(${hx}, ${hz})`);
+  await page.keyboard.press('r');
+  await dragW([hx - 0.2, hz], [hx + 0.2, hz]);
+  const h1 = await ed<number>(`height(${hx}, ${hz})`);
+  check(h1 > h0 + 0.01, `the Raise brush lifts the ground (${(h0 * 100).toFixed(1)} → ${(h1 * 100).toFixed(1)} cm)`);
+  await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
+  check(Math.abs((await ed<number>(`height(${hx}, ${hz})`)) - h0) < 1e-9 && !!(await ed<{ terrain?: unknown }>('hole')).terrain === hadHills, 'Ctrl+Z undoes the whole stroke');
+  await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('#toolopts .modes button')].find((b) => b.textContent === 'Ramp')!.click());
+  const hIn = (await page.$$('#toolopts input[type=number]')).at(-1)!;
+  await hIn.evaluate((el, v) => { (el as HTMLInputElement).value = v; el.dispatchEvent(new Event('change')); }, String(Math.round(h0 * 100) + 30));
+  await dragW([hx, hz - 0.75], [hx, hz + 0.75]);
+  const top = await ed<number>(`height(${hx}, ${hz + 0.75})`), mid = await ed<number>(`height(${hx}, ${hz})`);
+  check(Math.abs(top - h0 - 0.3) < 0.02 && Math.abs(mid - h0 - 0.15) < 0.03, `a Ramp rises evenly to the height set (middle +${((mid - h0) * 100).toFixed(1)}, top +${((top - h0) * 100).toFixed(1)} cm)`);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/editor-edited.png` });
   // Back to the file as loaded (Revert), then a real save of a small change, put back afterwards.
   await page.click('#revert');

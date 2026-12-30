@@ -2,8 +2,9 @@
  * Samurai mini-golf: the ball. Pure and renderer-free like src/sim (no DOM, no Math.random, no trig),
  * so a shot can be replayed exactly later (ghost balls online: send the shot, every screen re-runs it).
  *
- * The course is flat ground seen from above: x across, z along the hole (metres). Walls are line
- * segments, posts are round bumpers, zones change the ground (slope, sand, ice, water).
+ * The course is ground seen from above: x across, z along the hole (metres). Walls are line
+ * segments, posts are round bumpers, zones change the ground (a flat current, sand, ice, water), and
+ * the terrain (optional) gives it real hills: heights on a grid, the ball rolls down them.
  */
 
 export interface Vec2 { x: number; z: number }
@@ -24,6 +25,33 @@ export interface Zone { x0: number; z0: number; x1: number; z1: number; slope?: 
 export interface Gate { wall: Wall; period: number; closed: number; offset?: number; name?: string }
 export const gateClosed = (g: Gate, tick: number): boolean => (tick + (g.offset ?? 0)) % g.period < g.closed;
 
+/**
+ * Real hills: ground heights in whole millimetres at the corners of a grid `cell` metres square,
+ * starting at (x0, z0); h[row][col], a row runs along x, rows go up z. Between corners the height is
+ * blended (bilinear); outside the grid the ground is level with its edge. Whole mm in the file, so
+ * every screen reads exactly the same numbers.
+ */
+export interface Terrain { x0: number; z0: number; cell: number; h: number[][] }
+/** A rolling ball's pull down a slope, per metre of rise per metre (5/7 g: some of the fall goes into spinning it). */
+export const HILL_G = 7;
+
+/** The ground's height (m) at (x, z), and how steeply it rises along x and z (m per m). */
+export function terrainAt(t: Terrain | undefined, x: number, z: number): { y: number; gx: number; gz: number } {
+  if (!t || !t.h.length || !t.h[0]!.length) return { y: 0, gx: 0, gz: 0 };
+  const rows = t.h.length, cols = t.h[0]!.length;
+  if (cols < 2 || rows < 2) return { y: t.h[0]![0]! * 0.001, gx: 0, gz: 0 };
+  let fx = (x - t.x0) / t.cell, fz = (z - t.z0) / t.cell, inX = true, inZ = true;
+  if (fx < 0) { fx = 0; inX = false; } else if (fx > cols - 1) { fx = cols - 1; inX = false; }
+  if (fz < 0) { fz = 0; inZ = false; } else if (fz > rows - 1) { fz = rows - 1; inZ = false; }
+  const i = Math.min(cols - 2, Math.max(0, Math.floor(fx))), j = Math.min(rows - 2, Math.max(0, Math.floor(fz)));
+  const u = fx - i, v = fz - j, r0 = t.h[j]!, r1 = t.h[j + 1]!;
+  const a = r0[i]! * 0.001, b = r0[i + 1]! * 0.001, c = r1[i]! * 0.001, d = r1[i + 1]! * 0.001;
+  const y = a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  return { y, gx: inX ? ((b - a) * (1 - v) + (d - c) * v) / t.cell : 0, gz: inZ ? ((c - a) * (1 - u) + (d - b) * u) / t.cell : 0 };
+}
+/** The ground's height under p (the page stands everything on it). */
+export const groundY = (h: Pick<Hole, 'terrain'>, x: number, z: number): number => terrainAt(h.terrain, x, z).y;
+
 export interface Hole {
   name: string; jp: string; par: number;
   tee: Vec2; cup: Vec2;
@@ -31,6 +59,7 @@ export interface Hole {
   gates?: Gate[];
   blocks?: Block[];
   roll?: number;            // the whole hole's rolling friction, x BALL.roll (polished wood < 1)
+  terrain?: Terrain;        // real hills (none = flat)
   /** Page colours: the checkered ground, the rails, the plinth (presentation only). */
   /** Looks only. scenery: the props round the hole (src/golf/scenery.ts). */
   look?: { ground: [string, string]; rail?: string; base?: string; scenery?: 'dojo' | 'bamboo' | 'pond' | 'castle' | 'zen' | 'mill' | 'snow' | 'torii' | 'beach' };
@@ -79,9 +108,10 @@ export function shoot(b: Ball, dir: Vec2, power: number): void {
 
 const inZone = (z: Zone, p: Vec2) => p.x >= Math.min(z.x0, z.x1) && p.x <= Math.max(z.x0, z.x1) && p.z >= Math.min(z.z0, z.z1) && p.z <= Math.max(z.z0, z.z1);
 
-/** The ground under a point: total slope pull and friction multiplier. Later zones win for water. */
+/** The ground under a point: total pull (hills and currents) and friction multiplier. Later zones win for water. */
 function ground(h: Hole, p: Vec2): { sx: number; sz: number; f: number; water: boolean } {
   let sx = 0, sz = 0, f = 1, water = false;
+  if (h.terrain) { const t = terrainAt(h.terrain, p.x, p.z); sx = -HILL_G * t.gx; sz = -HILL_G * t.gz; }
   for (const z of h.zones) {
     if (!inZone(z, p)) continue;
     if (z.slope) { sx += z.slope.x; sz += z.slope.z; }

@@ -24,6 +24,7 @@
       .note { color: #b8ae9c; font-size: 12px; margin: 4px 0; }
       #warn div { margin: 2px 0; } .bad { color: #ff7a5a; } .ok { color: #8fd06a; } .info { color: #b8ae9c; }
       #status { min-height: 1.3em; }
+      .modes { display: flex; flex-wrap: wrap; gap: 3px; } .modes button { padding: 3px 6px; }
       .dirs { display: grid; grid-template-columns: repeat(3, 28px); gap: 2px; } .dirs button { padding: 2px 0; }
       #stage { position: relative; overflow: hidden; }
       #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -53,7 +54,7 @@
       <div id="checks"></div>
       <h2>Keys</h2>
       <div class="note">Drag to move · Del removes · double-click a wall to add a corner · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+D duplicate ·
-        arrows nudge · wheel zooms · right-drag or Space-drag pans · F fits the hole · hold Alt: no snapping</div>
+        arrows nudge · R hills: drag to paint, Ctrl+Z undoes a whole stroke · wheel zooms · right-drag or Space-drag pans · F fits the hole · hold Alt: no snapping</div>
     </div>
     <div id="stage"><canvas id="cv"></canvas><div id="hint"></div><div id="readout"></div></div>
     <div id="preview">
