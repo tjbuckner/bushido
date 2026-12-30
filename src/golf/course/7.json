@@ -1,0 +1,26 @@
+{
+  "name": "Snow bridge",
+  "jp": "雪橋",
+  "par": 4,
+  "note": "A frozen stream: the bridge's middle has fallen in, so cross on the ice, which drifts you toward the open water. Past the snowbank, back left to the cup.",
+  "tee": {"x":0,"z":0},
+  "cup": {"x":-1,"z":10.7},
+  "look": {"ground":["#7c868e","#76808a"],"rail":"#3a3c40","base":"#1a1c20","scenery":"snow"},
+  "walls": [
+    {"a":{"x":-1.6,"z":-0.6},"b":{"x":1.6,"z":-0.6}},
+    {"a":{"x":1.6,"z":-0.6},"b":{"x":1.6,"z":12.5}},
+    {"a":{"x":1.6,"z":12.5},"b":{"x":-1.6,"z":12.5}},
+    {"a":{"x":-1.6,"z":12.5},"b":{"x":-1.6,"z":-0.6}}
+  ],
+  "posts": [],
+  "zones": [
+    {"name":"ice","x0":-0.3,"z0":4,"x1":1.6,"z1":8,"friction":0.25,"slope":{"x":-0.15,"z":0},"colour":"#b8d0da"},
+    {"name":"ice","x0":-1.6,"z0":4,"x1":-0.3,"z1":8,"friction":0.25,"colour":"#b8d0da"},
+    {"name":"open water","x0":-1.6,"z0":5.2,"x1":-0.3,"z1":6.8,"water":true}
+  ],
+  "blocks": [
+    {"x0":-1.3,"z0":4.6,"x1":-0.7,"z1":5.2,"height":0.2,"colour":"#8a1e1e"},
+    {"x0":-1.3,"z0":6.8,"x1":-0.7,"z1":7.4,"height":0.2,"colour":"#8a1e1e"},
+    {"x0":-1.6,"z0":9.4,"x1":0.95,"z1":9.9,"height":0.3,"colour":"#dfe4e8"}
+  ]
+}

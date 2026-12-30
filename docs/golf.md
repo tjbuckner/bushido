@@ -63,7 +63,7 @@ Done: walls, bamboo posts, ramps (slopes), sand, ice, water (+1 stroke, dropped 
 
 Moving hazards run on the hole's clock, so every player online sees them in the same place.
 
-## The course (picked 2026-12-29, grey-boxed in src/golf/holes.ts)
+## The course (picked 2026-12-29; each hole is a file in src/golf/course/, edited with golf/edit.html)
 1. Dojo floor (par 2): fast polished wood, two pillars; room behind the cup, so slamming it doesn't rattle in.
 2. Bamboo grove (par 3): S-bend round the stalks (safe), or thread the one straight gap through them (the ace).
 3. Koi pond bridge (par 3): narrow arched bridge, no rails, pond both sides; the cup sits in line with it.

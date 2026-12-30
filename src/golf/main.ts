@@ -24,9 +24,12 @@ import { roll, setTemariColour, temariMaterial } from './temari';
 import { scrollHtml } from './scroll';
 import { makeInk } from './ink';
 import { COURSE, TEST_HOLES, WHEEL } from './holes';
+import { DRAFT_KEY, fromFile, groundColour, type HoleFile } from './holefile';
 import { TransformNode as TNode } from '@babylonjs/core/Meshes/transformNode';
 
-const HOLES = new URLSearchParams(location.search).get('test') === '1' ? TEST_HOLES : COURSE;   // ?test=1: the feel-test holes
+/** ?draft=1: play the hole open in the editor (golf/edit.html keeps it in localStorage). */
+const DRAFT = new URLSearchParams(location.search).has('draft') ? (() => { try { return fromFile(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '') as HoleFile); } catch { return null; } })() : null;
+const HOLES = DRAFT ? [DRAFT] : new URLSearchParams(location.search).get('test') === '1' ? TEST_HOLES : COURSE;   // ?test=1: the feel-test holes
 
 /**
  * Samurai mini-golf, grey-box prototype (golf/index.html). One player, the test holes, to tune the
@@ -56,15 +59,7 @@ let built: TransformNode[] = [];
 let holeMats: Material[] = [];   // materials made for this hole only (shared ones from flat() stay cached)
 let ballMesh: Mesh, aimDots: Mesh[] = [];
 
-const GROUND: Record<string, string> = { felt: '#2f6b3a', felt2: '#2a6234', sand: '#c9b27a', ice: '#bfe0ea', water: '#24486a', ramp: '#4f8a52' };
-function cellColour(h: Hole, p: Vec2, odd: boolean): string {
-  let c = h.look ? h.look.ground[odd ? 1 : 0] : odd ? GROUND.felt2! : GROUND.felt!;
-  for (const z of h.zones) {
-    if (p.x < Math.min(z.x0, z.x1) || p.x > Math.max(z.x0, z.x1) || p.z < Math.min(z.z0, z.z1) || p.z > Math.max(z.z0, z.z1)) continue;
-    c = z.colour ?? (z.water ? GROUND.water! : z.friction !== undefined && z.friction > 1 ? GROUND.sand! : z.friction !== undefined ? GROUND.ice! : z.slope ? GROUND.ramp! : c);
-  }
-  return c;
-}
+const cellColour = groundColour;
 /** Is p inside the wall loop? (even-odd rule over the wall segments) */
 function inside(h: Hole, p: Vec2): boolean {
   let n = false;
@@ -835,7 +830,7 @@ const online = new GolfOnline({
   solo: () => startHole(0),
 });
 startHole(Number(q.get('hole') ?? 1) - 1);
-if (q.get('hole') || q.get('test') === '1') document.getElementById('lobby')!.style.display = 'none';
+if (q.get('hole') || q.get('test') === '1' || DRAFT) document.getElementById('lobby')!.style.display = 'none';
 else if (q.get('host')) { online.autoStart = Math.max(1, Number(q.get('players') ?? 2)); void online.host(q.get('host')!.toUpperCase()); }   // dev: fixed room, starts once N are in
 else if (q.get('room')) void online.join(q.get('room')!);
 (globalThis as unknown as { __golf: object }).__golf = { get meshes() { return scene.meshes.filter((m) => m.name === 'scenery' || m.name === 'keep').map((m) => { const b = m.getBoundingInfo().boundingBox; return { n: m.name, v: m.visibility, lo: b.minimumWorld.asArray().map((x) => +x.toFixed(2)), hi: b.maximumWorld.asArray().map((x) => +x.toFixed(2)) }; }); }, get campos() { return camera.position.asArray(); }, get ghosts() { return [...ghosts].map(([id, g]) => ({ id, ball: { ...g.ball.pos }, state: g.ball.state, at: { x: g.golfer.puppet.root.position.x, z: g.golfer.puppet.root.position.z }, on: g.golfer.puppet.root.isEnabled(), vis: g.golfer.puppet.meshes.filter((m) => m.isVisible).length })); }, get shots() { return shotLog; }, get online() { return { me: online.me, playing: online.round.playing, hole: online.round.hole, card: online.round.card, members: online.ids() }; }, get cam() { return { x: camera.target.x, z: camera.target.z, alpha: camera.alpha }; }, get aim() { return aim; }, get ball() { return ball; }, get hole() { return holeK; }, get mats() { const c: Record<string, number> = {}; for (const m of scene.materials) c[m.name] = (c[m.name] ?? 0) + 1; return c; }, get counts() { return { meshes: scene.meshes.length, materials: scene.materials.length, textures: scene.textures.length, geometries: scene.geometries.length, nodes: scene.transformNodes.length, particles: scene.particleSystems.length, observers: scene.onBeforeRenderObservable.observers.length, dom: document.body.getElementsByTagName('*').length }; }, next: () => startHole(holeK + 1), hold: (c: typeof camHold) => { camHold = c; }, get view() { return { x: camera.target.x, y: camera.target.y, z: camera.target.z, alpha: camera.alpha, beta: camera.beta, radius: camera.radius }; }, shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; } };

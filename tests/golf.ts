@@ -1,46 +1,13 @@
 // Samurai mini-golf: balls stay in bounds and stop, every course hole can be made in par (par 3s in one), ground types and the wheel work.
 import { simulateShot, gateClosed, fromWater, BALL, type Hole, type Vec2 } from '../src/golf/physics';
 import { COURSE, TEST_HOLES } from '../src/golf/holes';
-import { distanceField, ringDirs } from '../src/golf/plan';
+import { bestScore, hasAce, holeBounds, ringDirs, teeShotFaults } from '../src/golf/plan';
 import { Round, MAX_STROKES } from '../src/golf/round';
 
 let fails = 0;
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) fails++; };
-const bounds = (h: Hole) => {
-  const xs = h.walls.flatMap((w) => [w.a.x, w.b.x]), zs = h.walls.flatMap((w) => [w.a.z, w.b.z]);
-  return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
-};
-const ring = ringDirs(48);
-const fan: Vec2[] = [];
-for (let k = -40; k <= 40; k++) { const x = k / 40; fan.push({ x, z: Math.sqrt(Math.max(0, 1 - x * x)) || 0.001 }); }
-
-/** Can a good player make par? A small beam search: each stroke, try shots all round, keep the few that end closest. */
-function bestScore(h: Hole): number | null {
-  const dist = distanceField(h);
-  const powers = Array.from({ length: 12 }, (_, i) => (i + 1) / 12);
-  let beam: Vec2[] = [h.tee];
-  for (let stroke = 1; stroke <= h.par; stroke++) {
-    const ends: { p: Vec2; d: number }[] = [];
-    for (const from of beam) for (const dir of ring) for (const pw of powers) {
-      const b = simulateShot(h, from, dir, pw).ball;
-      if (b.state === 'sunk') return stroke;
-      if (b.state === 'stopped') ends.push({ p: b.pos, d: dist(b.pos) });
-    }
-    ends.sort((a, b) => a.d - b.d);
-    beam = [];
-    for (const e of ends) { if (beam.length >= 5) break; if (beam.every((p) => Math.abs(p.x - e.p.x) + Math.abs(p.z - e.p.z) > 0.3)) beam.push(e.p); }
-  }
-  return null;
-}
-
 for (const h of [...COURSE, ...TEST_HOLES]) {
-  const bb = bounds(h);
-  let escaped = 0, stuck = 0;
-  for (const d of fan) for (let i = 1; i <= 20; i++) {
-    const b = simulateShot(h, h.tee, d, i / 20).ball;
-    if (b.pos.x < bb.x0 - 0.01 || b.pos.x > bb.x1 + 0.01 || b.pos.z < bb.z0 - 0.01 || b.pos.z > bb.z1 + 0.01) escaped++;
-    if (b.state === 'rolling') stuck++;
-  }
+  const { escaped, stuck } = teeShotFaults(h);
   check(escaped === 0, `${h.name}: no shot leaves the course (${escaped} did)`);
   check(stuck === 0, `${h.name}: every shot comes to rest within 30 s`);
 }
@@ -48,11 +15,7 @@ for (const h of COURSE) {
   const s = bestScore(h);
   check(s !== null, `${h.name} (par ${h.par}): makeable in par (best found: ${s ?? 'over par'})`);
 }
-/** A hole-in-one should always be possible, if hard (docs/golf.md checklist): any line from the tee, at a few moments of the hole clock. */
-function hasAce(h: Hole): boolean {
-  for (const tick of h.gates?.length ? [0, 120, 240, 360] : [0]) for (const dir of ringDirs(720)) for (let i = 1; i <= 40; i++) if (simulateShot(h, h.tee, dir, i / 40, 240 * 30, tick).ball.state === 'sunk') return true;
-  return false;
-}
+
 for (const h of COURSE.filter((h) => h.par <= 3)) check(hasAce(h), `${h.name}: a hole-in-one is possible`);
 
 // Ground types, on the test hole.
@@ -67,12 +30,12 @@ check(simulateShot(t, { x: 0.9, z: 3.8 }, { x: 0, z: 1 }, 0.4).ball.state === 'w
   check(wet.state === 'stopped' && wet.pos.z > 4.05 && wet.pos.z < 4.4 && Math.abs(wet.pos.x - 0.9) < 1e-9, `a ball in the water is dropped just before where it went in (z ${wet.pos.z.toFixed(2)})`);
   // Every course water hole: wherever a ball goes in, the drop is dry ground inside the walls.
   let bad = 0, n = 0;
-  for (const h of COURSE) if (h.zones.some((z) => z.water)) for (const d of ring) for (const p of [0.35, 0.6, 0.85]) {
+  for (const h of COURSE) if (h.zones.some((z) => z.water)) for (const d of ringDirs(48)) for (const p of [0.35, 0.6, 0.85]) {
     const b = simulateShot(h, h.tee, d, p).ball;
     if (b.state !== 'water') continue;
     n++; fromWater(b);
     const wetHere = h.zones.some((z) => z.water && b.pos.x >= Math.min(z.x0, z.x1) && b.pos.x <= Math.max(z.x0, z.x1) && b.pos.z >= Math.min(z.z0, z.z1) && b.pos.z <= Math.max(z.z0, z.z1));
-    const bb = bounds(h);
+    const bb = holeBounds(h);
     if (wetHere || b.pos.x < bb.x0 || b.pos.x > bb.x1 || b.pos.z < bb.z0 || b.pos.z > bb.z1) bad++;
   }
   check(bad === 0, `water drops on the course are always dry and in bounds (${n} splashes, ${bad} bad)`);

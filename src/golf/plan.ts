@@ -73,3 +73,44 @@ export function bestShot(h: Hole, from: Vec2, tick: number, dist = distanceField
   }
   return best;
 }
+
+/** Can a good player make par? A small beam search: each stroke, try shots all round, keep the few that end
+ *  closest. Returns the best stroke count found, or null if it couldn't make par. (tests/golf.ts, the editor.) */
+export function bestScore(h: Hole): number | null {
+  const dist = distanceField(h), ring = ringDirs(48);
+  const powers = Array.from({ length: 12 }, (_, i) => (i + 1) / 12);
+  let beam: Vec2[] = [h.tee];
+  for (let stroke = 1; stroke <= h.par; stroke++) {
+    const ends: { p: Vec2; d: number }[] = [];
+    for (const from of beam) for (const dir of ring) for (const pw of powers) {
+      const b = simulateShot(h, from, dir, pw).ball;
+      if (b.state === 'sunk') return stroke;
+      if (b.state === 'stopped') ends.push({ p: b.pos, d: dist(b.pos) });
+    }
+    ends.sort((a, b) => a.d - b.d);
+    beam = [];
+    for (const e of ends) { if (beam.length >= 5) break; if (beam.every((p) => Math.abs(p.x - e.p.x) + Math.abs(p.z - e.p.z) > 0.3)) beam.push(e.p); }
+  }
+  return null;
+}
+
+/** A hole-in-one should always be possible, if hard (docs/golf.md checklist): any line from the tee, at a few moments of the hole clock. */
+export function hasAce(h: Hole): boolean {
+  for (const tick of h.gates?.length ? [0, 120, 240, 360] : [0]) for (const dir of ringDirs(720)) for (let i = 1; i <= 40; i++) if (simulateShot(h, h.tee, dir, i / 40, 240 * 30, tick).ball.state === 'sunk') return true;
+  return false;
+}
+
+/** Shots from the tee in a fan, every power: how many leave the course (a gap in the walls) or never stop. */
+export function teeShotFaults(h: Hole): { escaped: number; stuck: number } {
+  const bb = holeBounds(h);
+  let escaped = 0, stuck = 0;
+  for (let k = -40; k <= 40; k++) {
+    const x = k / 40, d = { x, z: Math.sqrt(Math.max(0, 1 - x * x)) || 0.001 };
+    for (let i = 1; i <= 20; i++) {
+      const b = simulateShot(h, h.tee, d, i / 20).ball;
+      if (b.pos.x < bb.x0 - 0.01 || b.pos.x > bb.x1 + 0.01 || b.pos.z < bb.z0 - 0.01 || b.pos.z > bb.z1 + 0.01) escaped++;
+      if (b.state === 'rolling') stuck++;
+    }
+  }
+  return { escaped, stuck };
+}

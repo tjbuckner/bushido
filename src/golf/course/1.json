@@ -1,0 +1,21 @@
+{
+  "name": "Dojo floor",
+  "jp": "道場",
+  "par": 2,
+  "note": "Learn the power: a polished floor runs fast and straight, two pillars to keep it honest.",
+  "tee": {"x":0,"z":0},
+  "cup": {"x":0,"z":8.4},
+  "roll": 0.75,
+  "look": {"ground":["#9a6a3a","#8e6036"],"rail":"#3a2414","scenery":"dojo"},
+  "walls": [
+    {"a":{"x":-0.6,"z":-0.6},"b":{"x":0.6,"z":-0.6}},
+    {"a":{"x":0.6,"z":-0.6},"b":{"x":0.6,"z":10.2}},
+    {"a":{"x":0.6,"z":10.2},"b":{"x":-0.6,"z":10.2}},
+    {"a":{"x":-0.6,"z":10.2},"b":{"x":-0.6,"z":-0.6}}
+  ],
+  "posts": [
+    {"at":{"x":-0.3,"z":3.8},"r":0.11,"kind":"pillar"},
+    {"at":{"x":0.33,"z":5.8},"r":0.11,"kind":"pillar"}
+  ],
+  "zones": []
+}

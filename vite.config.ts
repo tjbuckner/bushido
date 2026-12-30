@@ -6,6 +6,9 @@ import type { Plugin } from 'vite';
 function playLog(): Plugin {
   return {
     name: 'play-log',
+    // A saved course hole (the editor) must not live-reload open pages: the editor would reload mid-edit.
+    // The game picks the new file up on its next load (the editor's Play reloads it).
+    handleHotUpdate(ctx) { if (ctx.file.replace(/\\/g, '/').includes('/src/golf/course/')) return []; },
     configureServer(server) {
       // Frame-rate samples (every 5 s from the game page): one JSON line each, logs/perf/<session>.jsonl.
       server.middlewares.use('/__perflog', (req, res) => {
@@ -35,6 +38,24 @@ function playLog(): Plugin {
             res.statusCode = 204;
           } catch { res.statusCode = 400; }
           res.end();
+        });
+      });
+      // Mini-golf hole editor (golf/edit.html): GET /__golfhole?n=3 reads src/golf/course/3.json, POST writes it.
+      // The editor formats the file (holefile.ts formatHole); this only checks it's a hole before writing.
+      server.middlewares.use('/__golfhole', (req, res) => {
+        const n = Number(new URL(req.url ?? '', 'http://x').searchParams.get('n'));
+        if (!Number.isInteger(n) || n < 1 || n > 9) { res.statusCode = 400; res.end('n must be 1-9'); return; }
+        const file = resolve(import.meta.dirname, 'src/golf/course', `${n}.json`);
+        if (req.method !== 'POST') { res.setHeader('Content-Type', 'application/json'); res.end(readFileSync(file)); return; }
+        let body = '';
+        req.on('data', (c: Buffer) => { body += c; if (body.length > 1e6) req.destroy(); });
+        req.on('end', () => {
+          try {
+            const h = JSON.parse(body) as { name?: unknown; par?: unknown; tee?: unknown; cup?: unknown; walls?: unknown };
+            if (typeof h.name !== 'string' || typeof h.par !== 'number' || !h.tee || !h.cup || !Array.isArray(h.walls)) throw new Error('not a hole');
+            writeFileSync(file, body);
+            res.statusCode = 204; res.end();
+          } catch (e) { res.statusCode = 400; res.end(String(e)); }
         });
       });
       server.middlewares.use('/__playlog', (req, res) => {
@@ -159,6 +180,7 @@ export default defineConfig({
         voice: resolve(import.meta.dirname, 'voice.html'),
         paint: resolve(import.meta.dirname, 'paint.html'),
         golf: resolve(import.meta.dirname, 'golf/index.html'),
+        golfEdit: resolve(import.meta.dirname, 'golf/edit.html'),
       },
     },
   },

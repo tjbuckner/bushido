@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>Samurai mini-golf · hole editor</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #101014; color: #f0e8d8; font: 13px/1.35 ui-monospace, Consolas, monospace; overflow: hidden; }
+      body { display: grid; grid-template-columns: 300px 1fr var(--pw, 38%); }
+      body.nopreview { --pw: 0px; }
+      #side { overflow-y: auto; background: #17130f; border-right: 1px solid #3a3026; padding: 10px 12px 40px; }
+      h1 { font: bold 16px/1.2 Georgia, 'Yu Mincho', serif; margin: 0 0 8px; letter-spacing: 1px; } h1 .jp { color: #e04a3a; }
+      h2 { font-size: 11px; letter-spacing: 2px; color: #b8ae9c; margin: 14px 0 6px; border-bottom: 1px solid #3a3026; padding-bottom: 3px; text-transform: uppercase; }
+      .row { display: flex; gap: 6px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+      .row > label { flex: 0 0 92px; color: #b8ae9c; }
+      input, select, textarea, button { font: inherit; color: #f0e8d8; background: #241e18; border: 1px solid #4a3e32; border-radius: 3px; padding: 3px 5px; }
+      input[type=number] { width: 70px; } input[type=text], textarea, select { flex: 1; min-width: 0; } textarea { height: 54px; resize: vertical; }
+      input[type=color] { width: 40px; height: 24px; padding: 1px; }
+      button { cursor: pointer; } button:hover { border-color: #b8ae9c; } button.on { background: #d0101a; border-color: #f0e8d8; color: #fff; }
+      button.primary { background: #3a5a2a; border-color: #6a9a4a; }
+      #tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+      #tools button { padding: 5px 2px; } #tools kbd { color: #b8ae9c; font-size: 10px; }
+      .note { color: #b8ae9c; font-size: 12px; margin: 4px 0; }
+      #warn div { margin: 2px 0; } .bad { color: #ff7a5a; } .ok { color: #8fd06a; } .info { color: #b8ae9c; }
+      #status { min-height: 1.3em; }
+      .dirs { display: grid; grid-template-columns: repeat(3, 28px); gap: 2px; } .dirs button { padding: 2px 0; }
+      #stage { position: relative; overflow: hidden; }
+      #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      #readout { position: absolute; left: 8px; bottom: 6px; color: #b8ae9c; pointer-events: none; text-shadow: 0 1px 0 #000; }
+      #hint { position: absolute; left: 8px; top: 6px; color: #b8ae9c; pointer-events: none; text-shadow: 0 1px 0 #000; max-width: 70%; }
+      #preview { display: flex; flex-direction: column; border-left: 1px solid #3a3026; min-width: 0; }
+      body.nopreview #preview { display: none; }
+      #preview .bar { display: flex; gap: 6px; padding: 6px; background: #17130f; align-items: center; }
+      #preview iframe { flex: 1; border: 0; width: 100%; background: #000; }
+      a { color: #e04a3a; }
+    </style>
+  </head>
+  <body>
+    <div id="side">
+      <h1>Hole editor <span class="jp">設計</span></h1>
+      <div class="row"><label>Hole</label><select id="slot"></select></div>
+      <div class="row"><button id="save" class="primary" title="Ctrl+S">Save</button><button id="revert">Revert</button><button id="download">Download</button><button id="blank">New blank</button></div>
+      <div id="status" class="note"></div>
+      <h2>Tools</h2>
+      <div id="tools"></div>
+      <div id="toolopts"></div>
+      <h2 id="propsTitle">Hole</h2>
+      <div id="props"></div>
+      <h2>Problems</h2>
+      <div id="warn"></div>
+      <div class="row"><button id="check" title="the same checks as tests/golf.ts">Run checks</button></div>
+      <div id="checks"></div>
+      <h2>Keys</h2>
+      <div class="note">Drag to move · Del removes · double-click a wall to add a corner · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+D duplicate ·
+        arrows nudge · wheel zooms · right-drag or Space-drag pans · F fits the hole · hold Alt: no snapping</div>
+    </div>
+    <div id="stage"><canvas id="cv"></canvas><div id="hint"></div><div id="readout"></div></div>
+    <div id="preview">
+      <div class="bar"><button id="play" class="primary">▶ Play this hole</button><a id="newtab" href="./?draft=1" target="_blank">open in a tab</a><span style="flex:1"></span><button id="hidepv" title="hide the preview">⇥</button></div>
+      <iframe id="pv" title="preview"></iframe>
+    </div>
+    <script type="module" src="../src/golf/editor.ts"></script>
+  </body>
+</html>

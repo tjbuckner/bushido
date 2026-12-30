@@ -1,0 +1,25 @@
+{
+  "name": "Zen garden",
+  "jp": "枯山水",
+  "par": 3,
+  "note": "Kare-sansui: raked gravel is slow and full of rocks. Straight across it is the short way (full power, thread the rocks); the moss path round the edge is safe but long.",
+  "tee": {"x":0,"z":0},
+  "cup": {"x":1.2,"z":7.9},
+  "look": {"ground":["#4a6236","#445a32"],"rail":"#2a2620","scenery":"zen"},
+  "walls": [
+    {"a":{"x":-2,"z":-0.6},"b":{"x":2,"z":-0.6}},
+    {"a":{"x":2,"z":-0.6},"b":{"x":2,"z":9}},
+    {"a":{"x":2,"z":9},"b":{"x":-2,"z":9}},
+    {"a":{"x":-2,"z":9},"b":{"x":-2,"z":-0.6}}
+  ],
+  "posts": [
+    {"at":{"x":0.85,"z":3},"r":0.25,"kind":"rock"},
+    {"at":{"x":0.2,"z":4.6},"r":0.28,"kind":"rock"},
+    {"at":{"x":1.55,"z":4.5},"r":0.3,"kind":"rock"},
+    {"at":{"x":-0.55,"z":6.2},"r":0.25,"kind":"rock"},
+    {"at":{"x":1.75,"z":6.3},"r":0.2,"kind":"rock"}
+  ],
+  "zones": [
+    {"name":"gravel","x0":-1.2,"z0":0.8,"x1":2,"z1":7,"friction":1.6,"colour":"#948e7e"}
+  ]
+}
