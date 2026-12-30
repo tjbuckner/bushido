@@ -59,7 +59,7 @@ export class Golfer {
   private t = 0;
   private head: Mesh;
   /** Retiring: where to walk to, and what to watch once there (world x, z; null = the cup). */
-  private spot: { x: number; z: number } | null = null;
+  private spot: { x: number; z: number; y?: number } | null = null;
   private walkPhase = 0;
   watchAt: { x: number; z: number } | null = null;
 
@@ -91,7 +91,7 @@ export class Golfer {
   /** Back to the address position (the ball has stopped and they've walked up to it). */
   ready(): void { this.set('address'); this.swing = 0; this.face('neutral'); this.spot = null; this.head.setEnabled(true); }
   /** Finished the hole: after the cheer (or slump), sheathe, then walk to `spot` and watch. */
-  retire(spot: { x: number; z: number }, after = 1.2): void { this.spot = spot; this.retireIn = after; }
+  retire(spot: { x: number; z: number; y?: number }, after = 1.2): void { this.spot = spot; this.retireIn = after; }
   get retired(): boolean { return this.mood === 'watch' || this.mood === 'walk' || this.mood === 'sheathe' || this.retireIn > 0; }
   private retireIn = 0;
   setVisible(on: boolean): void { this.puppet.root.setEnabled(on); }
@@ -111,6 +111,9 @@ export class Golfer {
       const speed = 0.7 * GOLFER_SCALE * this.look.scale, step = Math.min(d, speed * dt);
       if (d > 0.02) {
         root.position.x += (dx / d) * step; root.position.z += (dz / d) * step;
+        // Step down onto the plinth beside the course as they leave it (spread over the last ~0.4 m).
+        const ty = this.spot.y ?? 0;
+        if (d < 0.4) root.position.y += (ty - root.position.y) * Math.min(1, step / d);
         root.rotation.y = turnTo(root.rotation.y, Math.atan2(dx, dz), dt * 8);
         this.walkPhase += step / (STRIDE * GOLFER_SCALE * this.look.scale);
       } else this.set('watch');

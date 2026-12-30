@@ -291,18 +291,28 @@ function startHole(k: number): void {
   callout(h.jp, `HOLE ${holeK + 1} · ${h.name.toUpperCase()} · PAR ${h.par}`, 2.6);
 }
 /** Spots beside the green, near the cup and off the course, where finished players stand and watch. */
-let spots: Vec2[] = [];
-function watchSpots(h: Hole): Vec2[] {
+let spots: (Vec2 & { y: number })[] = [];
+function watchSpots(h: Hole): (Vec2 & { y: number })[] {
   const segD = (p: Vec2, a: Vec2, b: Vec2) => { const ex = b.x - a.x, ez = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * ex + (p.z - a.z) * ez) / (ex * ex + ez * ez || 1))); return Math.hypot(p.x - a.x - ex * t, p.z - a.z - ez * t); };
+  // Stay on the dark plinth round the course (it reaches 0.6 m past the walls), never out over the void.
+  const xs = h.walls.flatMap((w) => [w.a.x, w.b.x]), zs = h.walls.flatMap((w) => [w.a.z, w.b.z]);
+  const onBase = (p: Vec2) => p.x > Math.min(...xs) - 0.45 && p.x < Math.max(...xs) + 0.45 && p.z > Math.min(...zs) - 0.45 && p.z < Math.max(...zs) + 0.45;
   const cand: Vec2[] = [];
   for (const r of [0.9, 1.2, 1.5, 1.9, 2.4]) for (let k = 0; k < 32; k++) {
     const a = (k / 32) * Math.PI * 2, p = { x: h.cup.x + Math.sin(a) * r, z: h.cup.z + Math.cos(a) * r };
-    if (!inside(h, p) && h.walls.every((w) => segD(p, w.a, w.b) > 0.25)) cand.push(p);
+    if (!inside(h, p) && onBase(p) && h.walls.every((w) => segD(p, w.a, w.b) > 0.25)) cand.push(p);
   }
   const out: Vec2[] = [];
-  for (const p of cand) if (out.every((q) => Math.hypot(p.x - q.x, p.z - q.z) > 0.5)) out.push(p);
-  return out.length ? out : [{ x: h.cup.x + 1, z: h.cup.z + 1 }];
+  // The camera looks at the cup from the putting side, so fill spots beside and behind the cup first:
+  // a watcher in front of it walks straight into the lens.
+  const fx = h.cup.x - h.tee.x, fz = h.cup.z - h.tee.z, fl = Math.hypot(fx, fz) || 1;
+  const behind = (p: Vec2) => ((p.x - h.cup.x) * fx + (p.z - h.cup.z) * fz) / fl / Math.hypot(p.x - h.cup.x, p.z - h.cup.z);
+  const ok = cand.filter((p) => behind(p) > -0.3);
+  for (const p of (ok.length ? ok : cand).sort((a, b) => behind(b) - behind(a))) if (out.every((q) => Math.hypot(p.x - q.x, p.z - q.z) > 0.5)) out.push(p);
+  return (out.length ? out : [{ x: h.cup.x, z: Math.max(...zs) + 0.35 }]).map((p) => ({ ...p, y: BASE_TOP }));
 }
+/** The plinth's top, below the felt (see buildHole). */
+const BASE_TOP = -0.16;
 const spotFor = (id: string) => spots[Math.max(0, online.party ? online.ids().indexOf(id) : 0) % spots.length]!;
 /** The meter's distance marks: how far a putt rolls on this hole's flat ground at each height (power is speed, so distance grows as its square). */
 const FT = 3.28084;
