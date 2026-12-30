@@ -94,6 +94,19 @@ Reaching the far side part-way down it hits the lip: straight on and fast = clim
 rides round and spins out sideways (horseshoe), otherwise knocked back in. Dead centre holds up to ~1.7 m/s,
 the very edge only dying putts. The ball visibly dips as it drops.
 
+## UI pass (2026-12-29, from the screenshot research in research/mini-golf)
+- **Hole badge** top-left: a red flag with the number, then kanji + name, par, strokes, distance to the cup (feet).
+- **Meter in feet:** marks at 5/10/20/30/40 ft for how far a putt rolls on this hole's flat ground, and the putt's
+  distance above it while charging (feet: the owner's call; course metres x 3.28).
+- **Slope marks, G cycles:** arrows (chevrons), grid (faint lines + dots drifting downhill, like Everybody's Golf), or both. Saved.
+- **Callouts:** big kanji + English for the hole title, results (一発 hole in one, 鷲 eagle, 見事 birdie, 良し par,
+  惜 bogey, 無念 worse), lip-outs (惜しい SO CLOSE) and water (池). Brush font if the PC has one (HG行書体), else Mincho.
+- **Player colours** by join order (`colourOf`, the same on every screen): a ring under each ball, the name tag's edge,
+  and the **standings** sidebar (place, colour, name, ± par, this hole; ties share a place).
+- **Putter:** the katana is hidden; a putter (grip, red ferrule, shaft, head) sits on the weapon bone.
+- **Watchers:** holed out (or picked up), a samurai plays the duel game's chiburi + noto (the putter goes home in the
+  scabbard), walks to a spot beside the green near the cup and stands watching whoever is putting. Solo waits 4.6 s for it.
+
 ## Room flow (done 2026-12-29)
 - **Shot clock:** once half the room has finished a hole, each putt of the rest has 20 s; out of time = picked
   up at strokes + 2, never better than par + 2 (idling must not pay).

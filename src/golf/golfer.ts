@@ -1,5 +1,10 @@
 import type { Scene } from '@babylonjs/core/scene';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { Puppet, preloadLooks, type CharacterLook } from '../render/puppet';
+import { flat } from '../render/ps1';
+import { victoryPose, walkPose, STRIDE } from '../render/anim';
 import { MUSASHI, ROSTER } from '../render/characters';
 import { solvePose, type Pose } from '../sim/skeleton';
 import { v3, type Vec3 } from '../sim/types';
@@ -7,11 +12,13 @@ import type { Expression } from '../render/faces';
 
 /**
  * The samurai at the ball (presentation only: the physics never sees them). They stand side-on,
- * the ball in front of their feet, and putt with the sheathed katana, hands together, tip down
- * behind the ball. The putt goes toward their left (fighter-local -x).
+ * the ball in front of their feet, and putt with a putter where the katana would be (shaft, head,
+ * a red ferrule), hands together, head down behind the ball. The putt goes toward their left (fighter-local -x).
  *
  * The backswing follows the power meter while charging; letting go plays a quick stroke, then a
- * hold; holing out raises both arms, the pond or a pick-up slumps them.
+ * hold; holing out raises both arms, the pond or a pick-up slumps them. Finished, they `retire`:
+ * the duel game's chiburi and noto (flick, slide the putter home into the scabbard), then walk off
+ * to a spot beside the green and stand watching whoever is still putting.
  */
 
 export const GOLFERS: CharacterLook[] = ROSTER.filter((l) => l.id === 'musashi' || l.id === 'yojimbo' || l.id === 'ninja');
@@ -24,7 +31,21 @@ const BALL_AHEAD = 0.46;
 const HANDS: Vec3 = v3(0.02, 0.8, 0.26);
 const BLADE = 0.78;   // hands to tip along the weapon bone (katana reach)
 
-type Mood = 'address' | 'stroke' | 'cheer' | 'slump';
+type Mood = 'address' | 'stroke' | 'cheer' | 'slump' | 'sheathe' | 'walk' | 'watch';
+/** The putter, built on the weapon bone (+y from the hands toward the head), in fighter units. */
+function buildPutter(scene: Scene, bone: TransformNode): Mesh[] {
+  const grip = MeshBuilder.CreateCylinder('putter-grip', { height: 0.26, diameterTop: 0.04, diameterBottom: 0.034, tessellation: 6 }, scene);
+  grip.position.y = 0.06; grip.material = flat(scene, '#1c1612');
+  const ferrule = MeshBuilder.CreateCylinder('putter-ferrule', { height: 0.035, diameter: 0.042, tessellation: 6 }, scene);
+  ferrule.position.y = 0.205; ferrule.material = flat(scene, '#c81e16');   // red: the film look keeps it
+  const shaft = MeshBuilder.CreateCylinder('putter-shaft', { height: BLADE - 0.24, diameter: 0.018, tessellation: 5 }, scene);
+  shaft.position.y = 0.22 + (BLADE - 0.24) / 2; shaft.material = flat(scene, '#b8bcc0');
+  const head = MeshBuilder.CreateBox('putter-head', { width: 0.08, height: 0.07, depth: 0.28 }, scene);
+  head.position.set(0, BLADE - 0.02, 0.08); head.material = flat(scene, '#2a2a2e');
+  const out = [grip, ferrule, shaft, head];
+  for (const m of out) { m.parent = bone; m.convertToFlatShadedMesh(); }
+  return out;
+}
 const ease = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
 
 export async function preloadGolfers(scene: Scene): Promise<void> { await preloadLooks(scene, GOLFERS); }
@@ -36,10 +57,21 @@ export class Golfer {
   private swing = 0;       // -1 follow-through .. 0 at the ball .. 1 full backswing
   private from = 0;        // the backswing the stroke started from
   private t = 0;
+  private head: Mesh;
+  /** Retiring: where to walk to, and what to watch once there (world x, z; null = the cup). */
+  private spot: { x: number; z: number } | null = null;
+  private walkPhase = 0;
+  watchAt: { x: number; z: number } | null = null;
 
   constructor(scene: Scene, readonly look: CharacterLook, ghost = false) {
     this.puppet = new Puppet(scene, look);
     this.puppet.root.scaling.setAll(GOLFER_SCALE);
+    // The katana stays at home: hide every mesh on the weapon bone and give them a putter.
+    const wb = this.puppet.bones.weapon;
+    for (const m of this.puppet.root.getChildMeshes()) { for (let n = m.parent; n; n = n.parent) if (n === wb) { m.setEnabled(false); break; } }
+    const putter = buildPutter(scene, wb);
+    this.head = putter[3]!;
+    this.puppet.meshes.push(...putter);
     if (ghost) this.puppet.setVisibility(0.45);
   }
 
@@ -57,7 +89,11 @@ export class Golfer {
   cheer(): void { this.set('cheer'); this.face('yell'); }
   slump(): void { this.set('slump'); this.face('grimace'); }
   /** Back to the address position (the ball has stopped and they've walked up to it). */
-  ready(): void { this.set('address'); this.swing = 0; this.face('neutral'); }
+  ready(): void { this.set('address'); this.swing = 0; this.face('neutral'); this.spot = null; this.head.setEnabled(true); }
+  /** Finished the hole: after the cheer (or slump), sheathe, then walk to `spot` and watch. */
+  retire(spot: { x: number; z: number }, after = 1.2): void { this.spot = spot; this.retireIn = after; }
+  get retired(): boolean { return this.mood === 'watch' || this.mood === 'walk' || this.mood === 'sheathe' || this.retireIn > 0; }
+  private retireIn = 0;
   setVisible(on: boolean): void { this.puppet.root.setEnabled(on); }
   dispose(): void { this.puppet.dispose(); }
 
@@ -66,6 +102,21 @@ export class Golfer {
 
   update(dt: number): void {
     this.t += dt; this.moodT += dt;
+    if (this.retireIn > 0 && (this.retireIn -= dt) <= 0) { this.retireIn = 0; if (this.spot) { this.set('sheathe'); this.face('neutral'); } }
+    if (this.mood === 'sheathe' && this.moodT > SHEATHE_END - SHEATHE_START) this.set('walk');
+    const root = this.puppet.root;
+    if (this.mood === 'walk' && this.spot) {
+      // Walk there (feet planted: the walk cycle advances with the distance covered), then turn to watch.
+      const dx = this.spot.x - root.position.x, dz = this.spot.z - root.position.z, d = Math.sqrt(dx * dx + dz * dz);
+      const speed = 0.7 * GOLFER_SCALE * this.look.scale, step = Math.min(d, speed * dt);
+      if (d > 0.02) {
+        root.position.x += (dx / d) * step; root.position.z += (dz / d) * step;
+        root.rotation.y = turnTo(root.rotation.y, Math.atan2(dx, dz), dt * 8);
+        this.walkPhase += step / (STRIDE * GOLFER_SCALE * this.look.scale);
+      } else this.set('watch');
+    }
+    if (this.mood === 'watch' && this.watchAt) root.rotation.y = turnTo(root.rotation.y, Math.atan2(this.watchAt.x - root.position.x, this.watchAt.z - root.position.z), dt * 3);
+    this.head.setEnabled(!(this.mood === 'walk' || this.mood === 'watch' || (this.mood === 'sheathe' && this.moodT > 2.15 - SHEATHE_START)));   // home in the scabbard
     if (this.mood === 'stroke') {
       // Forward through the ball in 0.12 s, follow through, hold the finish.
       const u = ease(this.moodT / 0.16);
@@ -77,6 +128,13 @@ export class Golfer {
 
   private pose(): Pose {
     const breathe = Math.sin(this.t * 2.2) * 0.006;
+    // Every weapon goes home like a katana (the putter is the same length).
+    const katana = { ...this.look.weapon, id: 'katana' };
+    if (this.mood === 'sheathe') return victoryPose(katana, SHEATHE_START + this.moodT);
+    if (this.mood === 'walk' || this.mood === 'watch') {
+      const p = victoryPose(katana, SHEATHE_END);
+      return this.mood === 'walk' ? walkPose(p, this.walkPhase, 1) : { ...p, hips: v3(p.hips.x, p.hips.y + breathe, p.hips.z) };
+    }
     if (this.mood === 'cheer') {
       // Both arms up, blade to the sky; a little hop.
       const up = ease(this.moodT / 0.3), hop = Math.max(0, Math.sin(Math.min(this.moodT, 0.6) * Math.PI / 0.6)) * 0.06;
@@ -115,3 +173,7 @@ export class Golfer {
 }
 
 const lerp3 = (a: Vec3, b: Vec3, t: number) => v3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
+/** The part of the duel game's victory (anim.ts victoryPose) we play: from the raised blade, chiburi, noto, hand on the hilt. */
+const SHEATHE_START = 0.4, SHEATHE_END = 3.5;
+/** Turn an angle toward `to` by the short way, at most `k` of the gap. */
+const turnTo = (from: number, to: number, k: number) => { const d = Math.atan2(Math.sin(to - from), Math.cos(to - from)); return from + d * Math.min(1, k); };

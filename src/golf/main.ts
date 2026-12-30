@@ -9,7 +9,8 @@ import { createScene } from '../render/setup';
 import { LOOK, LOOKS, flat, ps1Material, type LookId } from '../render/ps1';
 import { BALL, fromWater, newBall, shoot, stepBall, type Ball, type Hole, type Vec2 } from './physics';
 import { previewPath } from './preview';
-import { GolfOnline, type ShotMsg } from './online';
+import { GolfOnline, PLAYER_COLOURS, type ShotMsg } from './online';
+import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { MAX_STROKES } from './round';
 import { bestShot, distanceField } from './plan';
 import { flatOwn } from '../render/ps1';
@@ -69,17 +70,28 @@ function inside(h: Hole, p: Vec2): boolean {
 }
 
 let scenery: Scenery | null = null;
-/** Slope chevrons: position in the zone as u (0..1 downhill) and v (0..1 across). */
-let flows: { mesh: Mesh; x0: number; x1: number; z0: number; z1: number; dx: number; dz: number; u: number; v: number; speed: number }[] = [];
+/**
+ * Slope markings: chevrons (arrows) or a grid of dots (like Everybody's Golf's green grid) drifting downhill, or both;
+ * G cycles, saved. Each marker's position in its zone is u (0..1 downhill) and v (0..1 across).
+ */
+type SlopeStyle = 'arrows' | 'grid' | 'both';
+let slopeStyle: SlopeStyle = (['arrows', 'grid', 'both'] as const).find((s) => s === localStorage.getItem('chanbara.golf.slopes')) ?? 'arrows';
+let flows: { mesh: Mesh; kind: 'arrows' | 'grid'; x0: number; x1: number; z0: number; z1: number; dx: number; dz: number; u: number; v: number; speed: number }[] = [];
+let gridLines: Mesh[] = [];
+function showSlopes(): void {
+  for (const f of flows) f.mesh.setEnabled(slopeStyle === 'both' || slopeStyle === f.kind);
+  for (const l of gridLines) l.setEnabled(slopeStyle !== 'arrows');
+}
 function updateFlows(dt: number): void {
   for (const f of flows) {
+    if (!f.mesh.isEnabled()) continue;
     f.u = (f.u + f.speed * dt) % 1;
     const ax = Math.abs(f.dx) > Math.abs(f.dz);
     // u runs downhill: from the uphill edge to the downhill edge of the zone.
     const along = ax ? (f.dx > 0 ? f.x0 + (f.x1 - f.x0) * f.u : f.x1 - (f.x1 - f.x0) * f.u) : (f.dz > 0 ? f.z0 + (f.z1 - f.z0) * f.u : f.z1 - (f.z1 - f.z0) * f.u);
     const across = ax ? f.z0 + (f.z1 - f.z0) * f.v : f.x0 + (f.x1 - f.x0) * f.v;
     f.mesh.position.set(ax ? along : across, 0.004, ax ? across : along);
-    f.mesh.visibility = Math.min(1, f.u * 5, (1 - f.u) * 5);   // fade in and out at the ends
+    f.mesh.visibility = Math.min(1, f.u * (f.kind === 'grid' ? 12 : 5), (1 - f.u) * (f.kind === 'grid' ? 12 : 5));   // fade in and out at the ends
   }
 }
 function buildHole(h: Hole): void {
@@ -127,7 +139,7 @@ function buildHole(h: Hole): void {
   built.push(base);
   // Slopes: rows of chevrons that drift downhill, faster where it's steeper (like the moving dots golf
   // games draw on greens). Placed in a grid over the zone; each slides along the slope and wraps round.
-  flows = [];
+  flows = []; gridLines = [];
   const chevMat = flatOwn(scene, '#f0f4e0', 'chev');
   chevMat.alpha = 0.8; chevMat.disableLighting = true; chevMat.emissiveColor = Color3.FromHexString('#c8d0b8');
   for (const z of h.zones) if (z.slope) {
@@ -144,9 +156,26 @@ function buildHole(h: Hole): void {
       tri.scaling.y = 0.6;   // flatter: reads as an arrowhead
       tri.material = chevMat;
       built.push(tri);
-      flows.push({ mesh: tri, x0, x1, z0, z1, dx, dz, u: (i + (j % 2) * 0.5) / nu, v: (j + 0.5) / nv, speed: (0.12 + len * 0.12) / Math.max(0.5, along) });
+      flows.push({ mesh: tri, kind: 'arrows', x0, x1, z0, z1, dx, dz, u: (i + (j % 2) * 0.5) / nu, v: (j + 0.5) / nv, speed: (0.12 + len * 0.12) / Math.max(0.5, along) });
+    }
+    // The grid: faint lines along and across the slope, dots sliding down the along-lines (all at one
+    // speed, so the lattice moves as one and wraps without a seam).
+    const G = 0.3, gu = Math.max(1, Math.round(along / G)), gv = Math.max(1, Math.round(across / G));
+    const ax = Math.abs(dx) > Math.abs(dz), P = (u: number, v: number) => (ax ? new Vector3(x0 + (x1 - x0) * u, 0.003, z0 + (z1 - z0) * v) : new Vector3(x0 + (x1 - x0) * v, 0.003, z0 + (z1 - z0) * u));
+    const lines: Vector3[][] = [];
+    for (let j = 0; j <= gv; j++) lines.push([P(0, j / gv), P(1, j / gv)]);
+    for (let i = 0; i <= gu; i++) lines.push([P(i / gu, 0), P(i / gu, 1)]);
+    const ls = MeshBuilder.CreateLineSystem('slopegrid', { lines }, scene);
+    ls.color = Color3.FromHexString('#8c9680'); ls.alpha = 0.5;
+    built.push(ls); gridLines.push(ls);
+    for (let i = 0; i < gu; i++) for (let j = 1; j < gv; j++) {
+      const dot = MeshBuilder.CreateDisc('slopedot', { radius: 0.022, tessellation: 5 }, scene);
+      dot.rotation.x = Math.PI / 2; dot.material = chevMat;
+      built.push(dot);
+      flows.push({ mesh: dot, kind: 'grid', x0, x1, z0, z1, dx, dz, u: i / gu, v: j / gv, speed: (0.12 + len * 0.12) / Math.max(0.5, along) });
     }
   }
+  showSlopes();
   // Walls: dark wooden rails.
   for (const w of h.walls) {
     const dx = w.b.x - w.a.x, dz = w.b.z - w.a.z, len = Math.sqrt(dx * dx + dz * dz);
@@ -216,6 +245,15 @@ function buildHole(h: Hole): void {
 
 ballMesh = MeshBuilder.CreateSphere('ball', { diameter: BALL.r * 2, segments: 6 }, scene);
 ballMesh.material = flat(scene, '#f4f0e6');
+/** A ring on the ground under a ball, in its player's colour (Golf With Your Friends does this): whose ball is whose at a glance. */
+const makeRing = (name: string, hex: string) => {
+  const r = MeshBuilder.CreateTorus(name, { diameter: BALL.r * 3.4, thickness: 0.018, tessellation: 12 }, scene);
+  const m = flatOwn(scene, hex, name); m.disableLighting = true; m.emissiveColor = Color3.FromHexString(hex);
+  r.material = m;
+  return r;
+};
+const setRingColour = (r: Mesh, hex: string) => { const m = r.material as StandardMaterial; m.diffuseColor = Color3.FromHexString(hex); m.emissiveColor = Color3.FromHexString(hex); };
+const myRing = makeRing('ring-me', PLAYER_COLOURS[0]!);
 for (let i = 0; i < PREVIEW_DOTS; i++) {
   const d = MeshBuilder.CreateSphere('aim', { diameter: 0.035, segments: 3 }, scene);
   d.material = flat(scene, '#f4f0e6');
@@ -248,7 +286,45 @@ function startHole(k: number): void {
   camera.radius = 3.6; camera.beta = 0.95;
   fly = FLY; sink = null; tick = 0;
   buildHole(h);
-  say(`${h.jp}  ${h.name.toUpperCase()} · PAR ${h.par}`, 2.5);
+  spots = watchSpots(h);
+  buildTicks(h);
+  callout(h.jp, `HOLE ${holeK + 1} · ${h.name.toUpperCase()} · PAR ${h.par}`, 2.6);
+}
+/** Spots beside the green, near the cup and off the course, where finished players stand and watch. */
+let spots: Vec2[] = [];
+function watchSpots(h: Hole): Vec2[] {
+  const segD = (p: Vec2, a: Vec2, b: Vec2) => { const ex = b.x - a.x, ez = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * ex + (p.z - a.z) * ez) / (ex * ex + ez * ez || 1))); return Math.hypot(p.x - a.x - ex * t, p.z - a.z - ez * t); };
+  const cand: Vec2[] = [];
+  for (const r of [0.9, 1.2, 1.5, 1.9, 2.4]) for (let k = 0; k < 32; k++) {
+    const a = (k / 32) * Math.PI * 2, p = { x: h.cup.x + Math.sin(a) * r, z: h.cup.z + Math.cos(a) * r };
+    if (!inside(h, p) && h.walls.every((w) => segD(p, w.a, w.b) > 0.25)) cand.push(p);
+  }
+  const out: Vec2[] = [];
+  for (const p of cand) if (out.every((q) => Math.hypot(p.x - q.x, p.z - q.z) > 0.5)) out.push(p);
+  return out.length ? out : [{ x: h.cup.x + 1, z: h.cup.z + 1 }];
+}
+const spotFor = (id: string) => spots[Math.max(0, online.party ? online.ids().indexOf(id) : 0) % spots.length]!;
+/** The meter's distance marks: how far a putt rolls on this hole's flat ground at each height (power is speed, so distance grows as its square). */
+const FT = 3.28084;
+const flatFeet = (h: Hole, p: number) => ((p * BALL.maxSpeed) ** 2 / (2 * BALL.roll * (h.roll ?? 1))) * FT;
+function buildTicks(h: Hole): void {
+  const el = document.getElementById('ticks')!;
+  el.innerHTML = '';
+  for (const ft of [5, 10, 20, 30, 40, 50]) {
+    const p = Math.sqrt((ft / FT) * 2 * BALL.roll * (h.roll ?? 1)) / BALL.maxSpeed;
+    if (p > 1) break;
+    const t = document.createElement('div');
+    t.className = 'tick'; t.style.bottom = `${(p * 100).toFixed(1)}%`; t.textContent = `${ft}`;
+    el.appendChild(t);
+  }
+}
+/** A big brush-lettered callout (kanji, and a line of English under it). */
+const calloutEl = document.getElementById('callout')!;
+let calloutUntil = 0;
+function callout(jp: string, en: string, secs = 2.2, red = false): void {
+  calloutEl.innerHTML = `<div class="jp${red ? ' red' : ''}">${jp}</div><div class="en">${en}</div>`;
+  calloutEl.classList.remove('on'); void calloutEl.offsetWidth; calloutEl.classList.add('on');
+  calloutUntil = performance.now() + secs * 1000;
 }
 /** The aim straight at the cup, if no wall is in the way (a helpful start; the player still adjusts). */
 function aimAtCup(h: Hole, from: Vec2): number | null {
@@ -320,15 +396,15 @@ function finishHole(n: number, sunk: boolean): void {
   holeDone = true; finishedWith = n; finishedAt = performance.now(); clockEnd = 0;
   const h = HOLES[holeK]!;
   logHole(h, n, sunk);
-  if (!sunk) say(`PICKED UP · ${n}`, 2.5);
+  if (!sunk) { say(`PICKED UP · ${n}`, 2.5); me.retire(spotFor(online.me), 1.4); }
   if (online.party) {
     online.done(holeK, n);
     window.setTimeout(() => { const w = online.waitingFor(); if (holeDone && w.length && online.round.hole === holeK) say(`Waiting for ${w.join(', ')}…`, 30); }, 2400);
     return;
   }
-  card[holeK] = n;
+  card[holeK] = n; const k = holeK;
   void h;
-  window.setTimeout(() => { if (holeDone) startHole(holeK + 1); }, 2600);
+  window.setTimeout(() => { if (holeDone && holeK === k) startHole(holeK + 1); }, sunk ? 4600 : 2600);   // time for the cheer and the sheathe
 }
 /** Is there a hole to play? (Online: only during a round. Solo: always.) */
 const playing = () => !online.party || online.round.playing;
@@ -348,31 +424,32 @@ let holeDone = false, botNext = 0, plan: ReturnType<typeof distanceField> | null
 const BOT = new URLSearchParams(location.search).get('bot') === '1';   // dev/tests: a bot putts for you
 
 // ---- other players: ghost balls (each replays its owner's shots exactly) with name tags ----
-interface Ghost { ball: Ball; tick: number; mesh: Mesh; tag: HTMLElement; sinkAt: number; n: number; golfer: Golfer }
+interface Ghost { ball: Ball; tick: number; mesh: Mesh; tag: HTMLElement; sinkAt: number; n: number; golfer: Golfer; ring: Mesh }
 /** Where every shot ended, mine and the ghosts' (tests compare them across browsers: they must match exactly). */
 type ShotEnd = { id: string; hole: number; n: number; x: number; z: number; state: string };
 const shotLog: ShotEnd[] = [];
 const ghosts = new Map<string, Ghost>();
-const GHOST_COLOURS = ['#d0101a', '#6fa0ff', '#7ccf6a', '#e0a040', '#e07ab8', '#9be0e0', '#c0a0ff'];
+
 const tags = document.getElementById('tags')!;
 function ghostOf(id: string): Ghost {
   let g = ghosts.get(id);
   if (!g) {
     const mesh = MeshBuilder.CreateSphere(`ghost-${id}`, { diameter: BALL.r * 2, segments: 6 }, scene);
-    const mat = flatOwn(scene, GHOST_COLOURS[ghosts.size % GHOST_COLOURS.length]!, `ghost-${id}`);
+    const mat = flatOwn(scene, '#f4f0e6', `ghost-${id}`);
     mat.alpha = 0.6;
     mesh.material = mat;
     const tag = document.createElement('div');
     tag.className = 'tag';
     tags.appendChild(tag);
     const golfer = new Golfer(scene, golferLook(online.party?.member(id)?.look), true);
-    g = { ball: newBall(HOLES[holeK]!.tee), tick: 0, mesh, tag, sinkAt: 0, n: 0, golfer };
+    g = { ball: newBall(HOLES[holeK]!.tee), tick: 0, mesh, tag, sinkAt: 0, n: 0, golfer, ring: makeRing(`ring-${id}`, online.colourOf(id)) };
     ghosts.set(id, g);
   }
   return g;
 }
 function resetGhosts(h: Hole): void {
-  for (const id of online.ids()) if (id !== online.me) { const g = ghostOf(id); g.ball = newBall(h.tee); g.sinkAt = 0; g.golfer.ready(); standAt(g.golfer, h, h.tee); }
+  for (const id of online.ids()) if (id !== online.me) { const g = ghostOf(id); g.ball = newBall(h.tee); g.sinkAt = 0; g.golfer.ready(); standAt(g.golfer, h, h.tee); setRingColour(g.ring, online.colourOf(id)); }
+  setRingColour(myRing, online.party ? online.colourOf(online.me) : PLAYER_COLOURS[0]!);
 }
 function ghostShot(id: string, m: ShotMsg): void {
   if (m.hole !== holeK) return;
@@ -383,7 +460,7 @@ function ghostShot(id: string, m: ShotMsg): void {
   g.tick = m.tick; g.n = m.n;
   g.golfer.ready(); g.golfer.place(m.from.x, m.from.z, Math.atan2(m.dir.x, m.dir.z)); g.golfer.backswing(m.power); g.golfer.stroke();
 }
-function dropGhost(id: string): void { const g = ghosts.get(id); if (g) { g.mesh.dispose(); g.tag.remove(); g.golfer.dispose(); ghosts.delete(id); } }
+function dropGhost(id: string): void { const g = ghosts.get(id); if (g) { g.mesh.dispose(); g.ring.dispose(); g.tag.remove(); g.golfer.dispose(); ghosts.delete(id); } }
 /** Put a golfer at a ball, facing the cup if there's a clear line. */
 function standAt(gf: Golfer, h: Hole, at: Vec2): void { gf.place(at.x, at.z, aimAtCup(h, at) ?? Math.atan2(h.cup.x - at.x, h.cup.z - at.z)); }
 
@@ -404,6 +481,11 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR' && !online.party) startHole(holeK);
   if (e.code === 'KeyN' && !online.party) startHole(holeK + 1);
   if (e.code === 'KeyL') setLook(lookK + 1);
+  if (e.code === 'KeyG') {
+    slopeStyle = slopeStyle === 'arrows' ? 'grid' : slopeStyle === 'grid' ? 'both' : 'arrows';
+    localStorage.setItem('chanbara.golf.slopes', slopeStyle); showSlopes();
+    say(`SLOPES: ${slopeStyle.toUpperCase()}`, 1.2);
+  }
   if (e.code === 'KeyP') togglePs1();
   if (e.code === 'KeyC') toggleCrt();
 });
@@ -444,7 +526,7 @@ showTouch(matchMedia('(pointer: coarse)').matches);
 // Mouse: move left/right while not charging to aim.
 canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !charging && e.buttons === 0 && ball.state === 'stopped') aim += e.movementX * 0.004; });
 
-const hud = document.getElementById('hud')!, msg = document.getElementById('msg')!, bar = document.getElementById('bar')!, fill = document.getElementById('fill')!;
+const hud = document.getElementById('hud')!, msg = document.getElementById('msg')!, bar = document.getElementById('bar')!, fill = document.getElementById('fill')!, ftEl = document.getElementById('ft')!;
 let acc = 0, last = performance.now();
 engine.runRenderLoop(() => {
   const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000);
@@ -461,17 +543,21 @@ engine.runRenderLoop(() => {
     const pre = { ...ball.pos }, wasRollingNow = ball.state === 'rolling';
     const ev = stepBall(ball, h, tick);
     tick++;
-    if (ev === 'wall') sfx.wall(Math.hypot(ball.vel.x, ball.vel.z));
+    if (ev === 'wall' || ev === 'lip') sfx.wall(Math.hypot(ball.vel.x, ball.vel.z));
+    if (ev === 'lip') callout('惜しい', 'SO CLOSE', 1.4);
     if (wasRollingNow && ball.state !== 'rolling') shotLog.push({ id: online.me || 'me', hole: holeK, n: strokes, x: ball.pos.x, z: ball.pos.z, state: ball.state });
     if (ev === 'sunk') {
       sink = { from: pre, at: now };
-      say(strokes === 1 ? 'HOLE IN ONE!  一発' : `IN!  ${scoreName(strokes - h.par)} · ${strokes} strokes`, 3);
+      const d = strokes - h.par;
+      if (strokes === 1) callout('一発', 'HOLE IN ONE!', 3.2, true);
+      else callout(d <= -2 ? '鷲' : d === -1 ? '見事' : d === 0 ? '良し' : d === 1 ? '惜' : '無念', `${scoreName(d)} · ${strokes} strokes`, 3, d < 0);
       if (strokes <= h.par) { me.cheer(); sfx.chime(); } else me.slump();
+      me.retire(spotFor(online.me), 1.3);
       sfx.cup();
       finishHole(strokes, true);
     }
     if (ev === 'water') {
-      say('INTO THE POND · +1 stroke', 1.6); strokes++;
+      callout('池', 'INTO THE WATER · +1 stroke', 1.6); strokes++;
       sfx.splash();
       me.slump();
       const b = ball;
@@ -482,7 +568,7 @@ engine.runRenderLoop(() => {
       if (g.ball.state !== 'rolling') continue;
       const gev = stepBall(g.ball, h, g.tick++);
       if (g.ball.state !== 'rolling') shotLog.push({ id: [...ghosts].find(([, x]) => x === g)![0], hole: holeK, n: g.n, x: g.ball.pos.x, z: g.ball.pos.z, state: g.ball.state });
-      if (gev === 'wall') sfx.wall(Math.hypot(g.ball.vel.x, g.ball.vel.z), 0.3);
+      if (gev === 'wall' || gev === 'lip') sfx.wall(Math.hypot(g.ball.vel.x, g.ball.vel.z), 0.3);
       if (gev === 'sunk') { g.sinkAt = now; g.golfer.cheer(); sfx.cup(0.5); }
       if (gev === 'water') { const gb = g.ball; g.golfer.slump(); sfx.splash(0.4); window.setTimeout(() => { if (g.ball === gb) { fromWater(gb); g.golfer.ready(); standAt(g.golfer, h, gb.pos); } }, 700); }
       if ((g.ball.state as Ball['state']) === 'stopped') { const gf = g.golfer, gb = g.ball; window.setTimeout(() => { if (g.ball === gb && gb.state === 'stopped') { gf.ready(); standAt(gf, h, gb.pos); } }, 600); }
@@ -497,8 +583,15 @@ engine.runRenderLoop(() => {
   scenery?.update(now / 1000);
   updateFlows(dt);
   scenery?.occlude(camera.position, { x: camera.target.x, y: Math.max(0.1, camera.target.y), z: camera.target.z });
-  // Ghost samurai leave the green a few seconds after holing out.
-  for (const g of ghosts.values()) { g.golfer.setVisible(!(g.ball.state === 'sunk' && now - g.sinkAt > 3200)); g.golfer.update(dt); }
+  // Finished samurai sheathe their putters and walk off to stand by the green, watching whoever is still putting.
+  const focus = !holeDone ? ball.pos : ghosts.get(watching)?.ball.pos ?? h.cup;
+  for (const [id, g] of ghosts) {
+    if (online.round.row(id)[holeK] != null && !g.golfer.retired && g.ball.state !== 'rolling')
+      g.golfer.retire(spotFor(id), g.ball.state === 'sunk' ? Math.max(0.05, 1.3 - (now - g.sinkAt) / 1000) : 0.6);
+    g.golfer.watchAt = focus;
+    g.golfer.update(dt);
+  }
+  me.watchAt = focus;
   // Shot clock: runs while I'm at rest and it's my turn to be quick.
   if (online.active && !holeDone && online.ids().length >= 2) {
     const ids = online.ids(), done = ids.filter((id) => online.round.row(id)[online.round.hole] !== null).length;
@@ -529,6 +622,8 @@ engine.runRenderLoop(() => {
     ballMesh.position.set(sink.from.x + (h.cup.x - sink.from.x) * Math.min(1, t * 2), BALL.r - d0 - e * (CUP_DEPTH - 0.002 - d0), sink.from.z + (h.cup.z - sink.from.z) * Math.min(1, t * 2));
   } else ballMesh.position.set(ball.pos.x, BALL.r - ball.drop, ball.pos.z);   // dips while it drops into the cup
   ballMesh.isVisible = ball.state !== 'water';
+  myRing.isVisible = ball.state !== 'water' && ball.state !== 'sunk' && ball.drop === 0;
+  myRing.position.set(ball.pos.x, 0.008, ball.pos.z);
   const showAim = ball.state === 'stopped';
   // The preview: where the ball heads, straight and off the walls, for a short way only (slopes and sand
   // aren't shown: reading the green is the player's job). It grows with the meter while charging.
@@ -584,21 +679,30 @@ engine.runRenderLoop(() => {
     const sunkFor = g.ball.state === 'sunk' ? now - g.sinkAt : -1;
     g.mesh.isVisible = g.ball.state !== 'water' && sunkFor < 300;
     g.mesh.position.set(g.ball.pos.x, sunkFor >= 0 ? BALL.r - Math.max(Math.min(1, sunkFor / 220) * CUP_DEPTH, Math.min(g.ball.drop, CUP_DEPTH)) : BALL.r - g.ball.drop, g.ball.pos.z);
+    g.ring.isVisible = g.mesh.isVisible && sunkFor < 0 && g.ball.drop === 0;
+    g.ring.position.set(g.ball.pos.x, 0.008, g.ball.pos.z);
     const sp = Vector3.Project(new Vector3(g.ball.pos.x, 0.22, g.ball.pos.z), Matrix.Identity(), tm, vp);
     const show = g.mesh.isVisible && sp.z > 0 && sp.z < 1;
     g.tag.style.display = show ? 'block' : 'none';
-    if (show) { g.tag.textContent = online.nameOf(id); g.tag.style.transform = `translate(${Math.round(sp.x)}px, ${Math.round(sp.y)}px) translate(-50%, -100%)`; }
+    if (show) { g.tag.textContent = online.nameOf(id); g.tag.style.borderLeftColor = online.colourOf(id); g.tag.style.transform = `translate(${Math.round(sp.x)}px, ${Math.round(sp.y)}px) translate(-50%, -100%)`; }
   }
-  // HUD.
+  // HUD: the hole badge (number, name, par), strokes and the distance to the cup in feet.
   const total = card.reduce<number>((s, v) => s + (v ?? 0), 0), parSum = HOLES.reduce((s, x, i) => s + (card[i] !== null ? x.par : 0), 0);
-  hud.textContent = (holeDone && online.party && watching && now - finishedAt > 3000 ? `WATCHING ${online.nameOf(watching)} (←/→ switch)   ·   ` : '') + `HOLE ${holeK + 1}/${HOLES.length} · ${h.name} · PAR ${h.par} · STROKES ${strokes}` + (online.party ? '' : `   ·   CARD ${total}${parSum ? ` (${total - parSum >= 0 ? '+' : ''}${total - parSum})` : ''}`);
+  const toCup = Math.round(Math.hypot(h.cup.x - ball.pos.x, h.cup.z - ball.pos.z) * FT);
+  const badge = `<div class="num">${holeK + 1}</div><div class="info"><div class="nm"><span class="jp">${h.jp}</span> ${h.name.toUpperCase()}</div>`
+    + `<div class="ln">PAR ${h.par} · STROKE ${strokes}${ball.state !== 'sunk' ? ` · CUP ${toCup} ft` : ''}</div>`
+    + `<div class="sub">${holeDone && online.party && watching && now - finishedAt > 3000 ? `WATCHING ${online.nameOf(watching)} · ←/→ switch`
+      : online.party ? `HOLE ${holeK + 1} OF ${HOLES.length}` : `HOLE ${holeK + 1} OF ${HOLES.length} · CARD ${total}${parSum ? ` (${total - parSum >= 0 ? '+' : ''}${total - parSum})` : ''}`}</div></div>`;
+  if (hud.innerHTML !== badge) hud.innerHTML = badge;
   msg.textContent = now < messageUntil ? message : '';
+  if (now > calloutUntil) calloutEl.classList.remove('on');
   bar.style.visibility = charging ? 'visible' : 'hidden';
   if (charging) {
     // Beside the ball, on the open side (the samurai stands to its left on screen), clamped to the screen.
     const sp = Vector3.Project(new Vector3(ball.pos.x, 0.12, ball.pos.z), Matrix.Identity(), tm, vp);
-    const x = Math.min(innerWidth - 30, Math.max(10, sp.x + 72)), y = Math.min(innerHeight - 130, Math.max(10, sp.y - 100));
+    const x = Math.min(innerWidth - 60, Math.max(40, sp.x + 72)), y = Math.min(innerHeight - 170, Math.max(30, sp.y - 130));
     bar.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    ftEl.textContent = `${Math.round(flatFeet(h, meter()))} ft`;
   }
   fill.style.height = `${Math.round(meter() * 100)}%`;
   scene.render();

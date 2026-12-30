@@ -109,7 +109,7 @@ function bounceOff(b: Ball, cx: number, cz: number, reach: number): void {
 }
 
 /** One physics step. Returns events for sound and effects. */
-export function stepBall(b: Ball, h: Hole, tick = 0): 'wall' | 'sunk' | 'water' | null {
+export function stepBall(b: Ball, h: Hole, tick = 0): 'wall' | 'lip' | 'sunk' | 'water' | null {
   if (b.state !== 'rolling') return null;
   const dt = BALL.dt, g = ground(h, b.pos);
   g.f *= h.roll ?? 1;
@@ -119,7 +119,7 @@ export function stepBall(b: Ball, h: Hole, tick = 0): 'wall' | 'sunk' | 'water' 
   const fr = BALL.roll * g.f * dt;
   if (sp > fr) { b.vel.x -= (b.vel.x / sp) * fr; b.vel.z -= (b.vel.z / sp) * fr; } else { b.vel.x = 0; b.vel.z = 0; }
   b.pos.x += b.vel.x * dt; b.pos.z += b.vel.z * dt;
-  let ev: 'wall' | null = null;
+  let ev: 'wall' | 'lip' | null = null;
   const before = b.vel.x * b.vel.x + b.vel.z * b.vel.z;
   for (const w of h.walls) collideWall(b, w);
   for (const p of h.posts) bounceOff(b, p.at.x, p.at.z, p.r + BALL.r);
@@ -141,11 +141,11 @@ export function stepBall(b: Ball, h: Hole, tick = 0): 'wall' | 'sunk' | 'water' 
     if (vn * vn > climb) {   // climbs straight back out, losing the speed it took to get up again
       const out = Math.sqrt(vn * vn - climb);
       b.vel.x += (out - vn) * nx; b.vel.z += (out - vn) * nz;
-      b.drop = 0; b.dropV = 0; ev = 'wall';
+      b.drop = 0; b.dropV = 0; ev = 'lip';
     } else if (v2 > climb * CUP.rideOut) {   // a glancing hit: rides round the lip and spins out sideways (a horseshoe)
       const t = Math.sqrt(tx * tx + tz * tz) || 1, out = Math.sqrt(v2 - climb * CUP.rideOut);
       b.vel.x = (tx / t) * out; b.vel.z = (tz / t) * out;
-      b.drop = 0; b.dropV = 0; ev = 'wall';
+      b.drop = 0; b.dropV = 0; ev = 'lip';
     } else {                 // knocked back in
       b.pos.x = h.cup.x + nx * R * 0.999; b.pos.z = h.cup.z + nz * R * 0.999;
       if (vn > 0) { b.vel.x -= (1 + CUP.lipBounce) * vn * nx; b.vel.z -= (1 + CUP.lipBounce) * vn * nz; }

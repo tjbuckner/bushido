@@ -30,6 +30,8 @@ export interface GolfHooks {
 const NAME_KEY = 'chanbara.name';
 const BETWEEN_HOLES_MS = 4500, FINAL_CARD_MS = 9000;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+/** Player colours, in join order (red first: the film look keeps it; the rest still differ in brightness). */
+export const PLAYER_COLOURS = ['#d0101a', '#6fa0ff', '#7ccf6a', '#f0c64e', '#e07ab8', '#9be0e0', '#c0a0ff', '#f0f0f0'];
 
 export class GolfOnline {
   party: Party | null = null;
@@ -53,6 +55,8 @@ export class GolfOnline {
   get me(): string { return this.party?.me ?? ''; }
   ids(): string[] { return this.party?.members.map((m) => m.id) ?? []; }
   nameOf(id: string): string { return this.party?.member(id)?.name ?? id; }
+  /** Each player's colour: by their place in the member list, which every screen shares (ball ring, tag, sidebar). */
+  colourOf(id: string): string { const i = this.ids().indexOf(id); return PLAYER_COLOURS[(i < 0 ? 0 : i) % PLAYER_COLOURS.length]!; }
 
   // ---- rooms ----
 
@@ -238,18 +242,20 @@ export class GolfOnline {
 
   invite(): string { return `${location.origin}${location.pathname}?room=${this.party?.code ?? ''}`; }
 
-  /** The scoreboard in the corner: everyone's total against par, and this hole (✓ = holed out). */
+  /** The standings down the side: place, each player's colour, name, total against par, and this hole (✓ = holed out). */
   private renderBoard(): void {
     const B = this.el.board;
     if (!this.active) { B.style.display = 'none'; return; }
     B.style.display = 'block';
     const pars = this.hooks.holes.map((h) => h.par);
-    const rows = this.ids().map((id) => {
-      const done = this.round.row(id)[this.round.hole];
-      const tp = this.round.toPar(id, pars);
-      return `<tr${id === this.me ? ' class="me"' : ''}><td>${esc(this.nameOf(id))}</td><td>${tp === 0 ? 'E' : tp > 0 ? `+${tp}` : tp}</td><td>${done !== null ? `✓ ${done}` : this.live.get(id) ?? 0}</td></tr>`;
+    const st = this.ids().map((id) => ({ id, tp: this.round.toPar(id, pars) })).sort((a, b) => a.tp - b.tp);
+    const rows = st.map(({ id, tp }, i) => {
+      const done = this.round.row(id)[this.round.hole], place = `${st.findIndex((s) => s.tp === tp) + 1}`;   // ties share a place
+      const c = this.colourOf(id);
+      return `<li${id === this.me ? ' class="me"' : ''} style="border-left-color:${c}"><span class="pl">${place}</span><span class="sw" style="background:${c}"></span><span class="nm">${esc(this.nameOf(id))}</span>`
+        + `<span class="tp">${tp === 0 ? 'E' : tp > 0 ? `+${tp}` : tp}</span><span class="now">${done !== null ? `✓${done}` : `${this.live.get(id) ?? 0}`}</span></li>`;
     });
-    B.innerHTML = `<table><tr><th>HOLE ${this.round.hole + 1}</th><th>±</th><th>NOW</th></tr>${rows.join('')}</table>`;
+    B.innerHTML = `<div class="bh">STANDINGS · 順位</div><ol>${rows.join('')}</ol>`;
   }
 
   /** The scorecard: after each hole for a few seconds, and at the end with the standings. */

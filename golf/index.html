@@ -7,12 +7,31 @@
     <style>
       html, body { margin: 0; height: 100%; background: #101014; overflow: hidden; color: #f0e8d8; font: 14px/1.3 ui-monospace, Consolas, monospace; }
       #c { width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
-      #hud { position: fixed; left: 12px; top: 10px; text-shadow: 0 1px 0 #000; }
+      /* The hole badge, top-left (Everybody's Golf / Mario Golf put it there): a red flag with the number, then the hole. */
+      #hud { position: fixed; left: 12px; top: 10px; display: flex; align-items: stretch; gap: 0; text-shadow: 0 1px 0 #000; }
+      #hud .num { min-width: 44px; padding: 2px 8px 4px; background: #d0101a; color: #fff; font: bold 34px/1 Georgia, 'Yu Mincho', serif; text-align: center;
+        border: 2px solid #f0e8d8; clip-path: polygon(0 0, 100% 0, 88% 50%, 100% 100%, 0 100%); padding-right: 14px; display: flex; align-items: center; justify-content: center; }
+      #hud .info { padding: 2px 12px 3px 8px; background: #120e0cd8; border: 1px solid #6a5a48; border-left: 0; }
+      #hud .nm { font-weight: bold; letter-spacing: 1px; } #hud .nm .jp { color: #e04a3a; font-family: 'Yu Mincho', 'MS Mincho', serif; }
+      #hud .ln { color: #f0e8d8; } #hud .sub { color: #b8ae9c; font-size: 12px; }
+      /* Callouts: big brush kanji with a line of English (見事 BIRDIE). Restarted by toggling .on. */
+      #callout { position: fixed; left: 0; right: 0; top: 24%; text-align: center; pointer-events: none; opacity: 0; }
+      #callout.on { animation: callout 0.45s cubic-bezier(.2,1.6,.4,1) forwards; }
+      @keyframes callout { 0% { opacity: 0; transform: scale(1.8) rotate(-6deg); } 100% { opacity: 1; transform: scale(1) rotate(-3deg); } }
+      #callout .jp { font: 900 92px/1.05 'HGGyoshotai', 'HG行書体', 'Yu Mincho', 'Hiragino Mincho ProN', 'MS Mincho', serif; color: #f4ecdc;
+        -webkit-text-stroke: 3px #000; paint-order: stroke fill; text-shadow: 4px 5px 0 #000a; }
+      #callout .jp.red { color: #e0201a; }
+      #callout .en { display: inline-block; margin-top: 4px; padding: 2px 14px; background: #000b; font-weight: bold; font-size: 18px; letter-spacing: 3px; }
       #help { position: fixed; left: 12px; bottom: 10px; color: #b8ae9c; text-shadow: 0 1px 0 #000; }
       #msg { position: fixed; left: 0; right: 0; top: 38%; text-align: center; font-size: 30px; font-weight: bold; letter-spacing: 2px; text-shadow: 0 2px 0 #000; }
       /* The power meter stands beside the ball (placed each frame by main.ts). */
-      #bar { position: fixed; left: 0; top: 0; width: 14px; height: 120px; border: 2px solid #f0e8d8; background: #0008; visibility: hidden; box-shadow: 0 0 0 2px #0008; }
+      #bar { position: fixed; left: 0; top: 0; width: 14px; height: 160px; border: 2px solid #f0e8d8; background: #0008; visibility: hidden; box-shadow: 0 0 0 2px #0008; }
       #fill { position: absolute; left: 0; right: 0; bottom: 0; background: #d0101a; }
+      /* Distance marks (feet on flat ground), and the putt's distance above the meter. */
+      #ticks { position: absolute; inset: 0; pointer-events: none; }
+      .tick { position: absolute; right: 100%; transform: translateY(50%); padding-right: 4px; font-size: 11px; color: #f0e8d8; text-shadow: 0 1px 0 #000; white-space: nowrap; }
+      .tick::after { content: ''; position: absolute; right: -16px; top: 50%; width: 16px; border-top: 1px solid #f0e8d8aa; }
+      #ft { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: 4px; font-weight: bold; white-space: nowrap; text-shadow: 0 1px 0 #000; }
       a { color: #d0101a; }
       body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
       /* Phones and tablets: a big PUTT button (hold, let go) and two small ones. Hidden with a mouse. */
@@ -37,13 +56,19 @@
       #lobby .code { font-size: 52px; letter-spacing: 10px; margin: 4px 0 10px; }
       #lobby .members { list-style: none; padding: 0; margin: 0 0 10px; text-align: left; } #lobby .members li { padding: 4px 8px; border-bottom: 1px solid #3a2e26; }
       #lobby .status { color: #f0c64e; min-height: 1em; } #lobby .note, #card .note { color: #8a8273; font-size: 12px; }
-      #board { position: fixed; right: 12px; top: 84px; display: none; background: #120e0ccc; border: 1px solid #6a5a48; padding: 6px 8px; }
-      #board table, #card table { border-collapse: collapse; } #board td, #board th { padding: 2px 8px; text-align: left; } #board th { color: #b8ae9c; font-weight: normal; }
-      #board tr.me td, #card tr.me td { color: #f0c64e; }
+      /* Standings down the side: place, colour, name, ± par, this hole. Each row's colour matches the ring under that player's ball. */
+      #board { position: fixed; right: 12px; top: 84px; display: none; min-width: 190px; background: #120e0ccc; border: 1px solid #6a5a48; padding: 4px 0; }
+      #board .bh { padding: 0 10px 4px; color: #b8ae9c; font-size: 12px; letter-spacing: 2px; border-bottom: 1px solid #3a2e26; }
+      #board ol { list-style: none; margin: 0; padding: 0; }
+      #board li { display: flex; align-items: center; gap: 7px; padding: 3px 10px 3px 6px; border-left: 4px solid; }
+      #board li.me { background: #ffffff14; } #board li.me .nm { color: #f0c64e; }
+      #board .pl { width: 14px; color: #b8ae9c; text-align: right; } #board .sw { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #000; }
+      #board .nm { flex: 1; } #board .tp { width: 30px; text-align: right; font-weight: bold; } #board .now { width: 30px; text-align: right; color: #b8ae9c; }
+      #card table { border-collapse: collapse; } #card tr.me td { color: #f0c64e; }
       #card { display: none; } #card h2 { margin: 0 0 10px; letter-spacing: 2px; }
       #card td, #card th { padding: 3px 7px; border: 1px solid #3a2e26; } #card tr.par td { color: #8a8273; } #card td:first-child { text-align: left; }
       #tags { position: fixed; inset: 0; pointer-events: none; }
-      .tag { position: absolute; left: 0; top: 0; padding: 1px 5px; background: #000a; font-size: 12px; white-space: nowrap; }
+      .tag { position: absolute; left: 0; top: 0; padding: 1px 5px; background: #000a; font-size: 12px; white-space: nowrap; border-left: 4px solid transparent; }
     </style>
   </head>
   <body>
@@ -52,9 +77,10 @@
     <div id="hud"></div>
     <div id="board"></div>
     <div id="msg"></div>
+    <div id="callout"></div>
     <div id="touch"><button id="putt">PUTT</button><button class="tbtn" id="t-view" title="Overhead view">👁</button><button class="tbtn" id="t-restart" title="Restart hole">↺</button><button class="tbtn" id="t-next" title="Next hole">⇥</button></div>
-    <div id="bar"><div id="fill"></div></div>
-    <div id="help">←/→ or mouse: aim (Shift: fine) · hold Space or the mouse button, release to putt · hold Tab: overhead · wheel or −/+: zoom · ↑/↓: camera height · R restart · N next hole · L look · <a href="../tools.html">tools</a></div>
+    <div id="bar"><div id="fill"></div><div id="ticks"></div><div id="ft"></div></div>
+    <div id="help">←/→ or mouse: aim (Shift: fine) · hold Space or the mouse button, release to putt · hold Tab: overhead · wheel or −/+: zoom · ↑/↓: camera height · R restart · N next hole · G slope marks · L look · <a href="../tools.html">tools</a></div>
     <div id="card"></div>
     <div id="lobby"></div>
     <script type="module" src="/src/golf/main.ts"></script>
