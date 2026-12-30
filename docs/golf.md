@@ -142,7 +142,7 @@ The course is now 9 holes, par 28: Dojo, Bamboo, Koi, Castle, **Zen garden**, Wa
 |---|---|---|---|---|
 | 1 Dojo floor | 2 | 2.28 | 18% | 0 |
 | 2 Bamboo grove | 3 | 3.43 | 5% | 3% |
-| 3 Koi pond bridge | 3 | 3.48 | 0 | 3% |
+| 4 Castle gate | 3 | 3.46 | ~0.5% | 5% (gate widened 0.76 → 0.92 m on 2026-12-30; was 3.80, 12%) |
 | 4 Castle gate | 3 | 3.80 | 0 | 12% |
 | 5 Zen garden | 3 | 2.85 | 8-17% | 0 |
 | 6 Water wheel | 3 | 2.43 | 0 | 0 |

@@ -3,7 +3,7 @@ import { loop, type Block, type Gate, type Hole, type Post, type Wall } from './
 /** A solid block: its four walls for the physics, and the block for the page to draw. */
 const block = (x0: number, z0: number, x1: number, z1: number, height: number, colour: string): { walls: Wall[]; block: Block } =>
   ({ walls: loop([x0, z0], [x1, z0], [x1, z1], [x0, z1]), block: { x0, z0, x1, z1, height, colour } });
-const towerL = block(-1.5, 6.5, -0.38, 6.8, 0.7, '#8a8070'), towerR = block(0.38, 6.5, 1.5, 6.8, 0.7, '#8a8070');
+const towerL = block(-1.5, 6.5, -0.46, 6.8, 0.7, '#8a8070'), towerR = block(0.46, 6.5, 1.5, 6.8, 0.7, '#8a8070');
 const boat = block(0.6, 8, 1.4, 10.4, 0.35, '#5a3e26');
 const stubA = block(-1.3, 4.6, -0.7, 5.2, 0.2, '#8a1e1e'), stubB = block(-1.3, 6.8, -0.7, 7.4, 0.2, '#8a1e1e');   // the broken bridge's ends
 const snowbank = block(-1.6, 9.4, 0.95, 9.9, 0.3, '#dfe4e8');
