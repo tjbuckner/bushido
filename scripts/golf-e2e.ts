@@ -3,6 +3,7 @@
  * course in one room. Checks everyone finished with the same scorecard, and that every ghost ball
  * ended exactly where its owner's ball did (the physics is replayed on each screen).
  *   npx tsx scripts/golf-e2e.ts [players=3] [maxSeconds=420] [baseUrl]   (dev server or vite preview; GPU=1 for the real GPU)
+ *   MISS=1: the bots miss like people (aim ±2.5°, power ±6%) and putt off the beat, so balls spread out.
  *   IDLE_LAST=1: the last player never putts (the shot clock must pick them up every hole).
  *   KILL_HOST=40: close the host's browser 40 s in; the others must carry on under a new host and finish.
  */
@@ -27,9 +28,9 @@ try {
     await p.evaluateOnNewDocument((n) => localStorage.setItem('chanbara.name', n), i === 0 ? 'Hosty' : `Guest${i}`);
     pages.push(p);
   }
-  await pages[0]!.goto(`${BASE}?host=${code}&players=${N}&bot=1`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await pages[0]!.goto(`${BASE}?host=${code}&players=${N}&bot=1${process.env.MISS ? '&miss=1' : ''}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await sleep(4);
-  for (let i = 1; i < N; i++) { await pages[i]!.goto(`${BASE}?room=${code}${process.env.IDLE_LAST && i === N - 1 ? '' : '&bot=1'}`, { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(2); }
+  for (let i = 1; i < N; i++) { await pages[i]!.goto(`${BASE}?room=${code}${process.env.IDLE_LAST && i === N - 1 ? '' : '&bot=1'}${process.env.MISS ? '&miss=1' : ''}`, { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(2); }
   console.log(`room ${code}: ${N} players, up to ${MAX_S}s…`);
   const read = (p: Page) => p.evaluate(() => { const g = (globalThis as any).__golf; return { shots: g.shots, online: g.online } as Snap; });
   const KILL = Number(process.env.KILL_HOST ?? 0);

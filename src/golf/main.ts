@@ -326,7 +326,8 @@ function startHole(k: number): void {
   holeK = (k + HOLES.length) % HOLES.length;
   const h = HOLES[holeK]!;
   ball = newBall(h.tee);
-  strokes = 0; holeDone = false; clockEnd = 0; watching = ''; botNext = performance.now() + 3200; plan = null; pendingShot = false;
+  strokes = 0; holeDone = false; messageUntil = 0;   // a "Waiting for…" from the last hole goes
+  clockEnd = 0; watching = ''; botNext = performance.now() + 3200 + (BOT_MISS ? Math.random() * 3000 : 0); plan = null; pendingShot = false;
   me.ready();
   sfx.clappers(0.8);
   resetGhosts(h);
@@ -465,8 +466,16 @@ function finishHole(n: number, sunk: boolean): void {
   }
   card[holeK] = n; const k = holeK;
   void h;
-  window.setTimeout(() => { if (holeDone && holeK === k) startHole(holeK + 1); }, sunk ? 4600 : 2600);   // time for the cheer and the sheathe
+  // Solo: take your time (watch the walk, look back at the putt), then Space / click / tap moves on; it moves on by itself after a while.
+  window.setTimeout(() => { if (holeDone && holeK === k) say(`${document.body.classList.contains('touch') ? 'TAP' : 'SPACE'} · NEXT HOLE`, SOLO_WAIT); }, NEXT_READY * 1000);
+  window.setTimeout(() => { if (holeDone && holeK === k) startHole(holeK + 1); }, (NEXT_READY + SOLO_WAIT) * 1000);
 }
+/** Solo, after the last putt of a hole: seconds before Space/tap may move on (so a held Space doesn't skip the cheer), and then how long it waits for you. */
+const NEXT_READY = 1.5, SOLO_WAIT = 12;
+const soloNext = (): boolean => {
+  if (online.party || !holeDone || performance.now() - finishedAt < NEXT_READY * 1000) return false;
+  startHole(holeK + 1); return true;
+};
 /** Is there a hole to play? (Online: only during a round. Solo: always.) */
 const playing = () => !online.party || online.round.playing;
 const FIND_CAT = new URLSearchParams(location.search).has('cat');
@@ -484,6 +493,7 @@ let watching = '';
 function stillPlaying(): string[] { return online.ids().filter((id) => id !== online.me && online.round.row(id)[online.round.hole] === null && ghosts.has(id)); }
 let holeDone = false, botNext = 0, plan: ReturnType<typeof distanceField> | null = null;
 const BOT = new URLSearchParams(location.search).get('bot') === '1';   // dev/tests: a bot putts for you
+const BOT_MISS = new URLSearchParams(location.search).has('miss');   // &miss=1: and misses like a person
 
 // ---- other players: ghost balls (each replays its owner's shots exactly) with name tags ----
 interface Ghost { ball: Ball; tick: number; mesh: Mesh; tag: HTMLElement; sinkAt: number; n: number; golfer: Golfer; ring: Mesh }
@@ -535,6 +545,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Tab' || e.code === 'KeyV') overhead = true;
   if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoom = Math.min(2.2, zoom * 1.15);
   if (e.code === 'Equal' || e.code === 'NumpadAdd') zoom = Math.max(0.55, zoom / 1.15);
+  if ((e.code === 'Space' || e.code === 'Enter') && soloNext()) return;
   if (e.code === 'Space' && ball.state === 'stopped') { charging = true; chargeT = 0; }
   if (holeDone && online.party && (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'KeyA' || e.code === 'KeyD')) {
     const ids = stillPlaying(), i = ids.indexOf(watching);
@@ -558,6 +569,7 @@ const startCharge = () => { if (ball.state === 'stopped' && !charging) { chargin
 let touchAim: { id: number; x: number } | null = null;
 canvas.addEventListener('pointerdown', (e) => {
   if (fly > 0) { fly = 0; return; }
+  if (soloNext()) return;
   if (holeDone && online.party) { const ids = stillPlaying(); if (ids.length) watching = ids[(ids.indexOf(watching) + 1) % ids.length]!; return; }   // tap: watch the next player
   if (e.pointerType === 'touch') { showTouch(true); touchAim = { id: e.pointerId, x: e.clientX }; return; }
   startCharge();
@@ -571,7 +583,7 @@ window.addEventListener('pointerup', (e) => { if (touchAim?.id === e.pointerId) 
 window.addEventListener('pointercancel', (e) => { if (touchAim?.id === e.pointerId) touchAim = null; });
 // On-screen buttons for phones and tablets (shown when the device's main pointer is a finger, or on the first touch).
 const putt = document.getElementById('putt')!, touchUi = document.getElementById('touch')!;
-putt.addEventListener('pointerdown', (e) => { e.preventDefault(); putt.setPointerCapture(e.pointerId); startCharge(); });
+putt.addEventListener('pointerdown', (e) => { e.preventDefault(); if (soloNext()) return; putt.setPointerCapture(e.pointerId); startCharge(); });
 putt.addEventListener('pointerup', () => release());
 putt.addEventListener('pointercancel', () => { charging = false; });
 document.getElementById('t-restart')!.addEventListener('click', () => { if (!online.party) startHole(holeK); });
@@ -673,10 +685,16 @@ engine.runRenderLoop(() => {
   if (BOT && ball.state === 'stopped' && !holeDone && playing() && fly <= 0 && now > botNext) {
     plan ??= distanceField(h);
     const s = bestShot(h, ball.pos, tick + 19, plan, undefined, 10);   // planned for the moment the blade hits (80 ms)
+    if (BOT_MISS) {
+      // Miss like a person (golf-stats' bot: aim ±2.5°, power ±6%, 1 sigma). The shot itself is what's sent, so replays still match.
+      const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+      const a = Math.atan2(s.dir.x, s.dir.z) + gauss() * 2.5 * Math.PI / 180;
+      s.dir = { x: Math.sin(a), z: Math.cos(a) }; s.power = Math.max(0.05, Math.min(1, s.power * (1 + gauss() * 0.06)));
+    }
     aim = Math.atan2(s.dir.x, s.dir.z);
     me.place(ball.pos.x, ball.pos.z, aim);
     swingThen(s.dir, s.power);
-    botNext = now + 1800;
+    botNext = now + 1800 + (BOT_MISS ? Math.random() * 2500 : 0);   // people don't all putt on the same beat
   }
   // Came to rest: aim at the cup when there's a clear line (the camera swings round behind it).
   if (wasRolling && ball.state === 'stopped') { const a = aimAtCup(h, ball.pos); if (a !== null) aim = nearestTurn(aim, a); }
