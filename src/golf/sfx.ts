@@ -58,6 +58,8 @@ export const sfx = {
     tone(320, 190, 0.22, 0.45 * vol, 0.17); tone(640, 380, 0.12, 0.12 * vol, 0.17, 'triangle');
   },
   splash(vol = 1): void { hiss(900, 0.7, 0.45, 0.55 * vol, 0, 'lowpass'); hiss(2400, 1.5, 0.25, 0.25 * vol, 0.03); tone(260, 90, 0.18, 0.2 * vol); },
+  /** A frog that's had a ball land in its pond: ribbit. */
+  croak(vol = 1): void { for (const at of [0, 0.16]) { tone(210, 150, 0.09, 0.3 * vol, at, 'square'); tone(420, 300, 0.07, 0.08 * vol, at); } },
   /** Hyōshigi: two sharp wooden clacks, the start of a hole. */
   clappers(vol = 1): void {
     for (const at of [0, 0.32]) { tone(1900, 1700, 0.06, 0.35 * vol, at, 'square'); hiss(3500, 4, 0.05, 0.4 * vol, at); tone(800, 700, 0.1, 0.25 * vol, at, 'triangle'); }

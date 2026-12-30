@@ -6,7 +6,7 @@ const block = (x0: number, z0: number, x1: number, z1: number, height: number, c
 const towerL = block(-1.5, 6.5, -0.38, 6.8, 0.7, '#8a8070'), towerR = block(0.38, 6.5, 1.5, 6.8, 0.7, '#8a8070');
 const boat = block(0.6, 8, 1.4, 10.4, 0.35, '#5a3e26');
 const stubA = block(-1.3, 4.6, -0.7, 5.2, 0.2, '#8a1e1e'), stubB = block(-1.3, 6.8, -0.7, 7.4, 0.2, '#8a1e1e');   // the broken bridge's ends
-const snowbank = block(-1.6, 9.4, 0.85, 9.9, 0.3, '#dfe4e8');
+const snowbank = block(-1.6, 9.4, 0.95, 9.9, 0.3, '#dfe4e8');
 /** A torii's two pillars (the page draws the beams across each pair). Across x if `alongZ`, else across z. */
 const torii = (x: number, z: number, half: number, alongZ: boolean): Post[] => [-1, 1].map((s) => ({ at: alongZ ? { x: x + s * half, z } : { x, z: z + s * half }, r: 0.07, kind: 'torii' as const }));
 const rock = (x: number, z: number, r: number): Post => ({ at: { x, z }, r, kind: 'rock' });
@@ -91,7 +91,7 @@ export const COURSE: Hole[] = [
     // 7. A frozen stream: the bridge's middle has fallen in, so cross on the ice, which drifts you toward the
     //    open water. Past the snowbank, back left to the cup.
     name: 'Snow bridge', jp: '雪橋', par: 4,
-    tee: { x: 0, z: 0 }, cup: { x: -0.9, z: 11.4 },
+    tee: { x: 0, z: 0 }, cup: { x: -1.0, z: 10.7 },
     walls: [...loop([-1.6, -0.6], [1.6, -0.6], [1.6, 12.5], [-1.6, 12.5]), ...stubA.walls, ...stubB.walls, ...snowbank.walls],
     blocks: [stubA.block, stubB.block, snowbank.block],
     posts: [],

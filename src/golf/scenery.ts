@@ -25,6 +25,8 @@ export interface Scenery {
   /** Fade scenery standing between the camera and what it looks at (so a bamboo stalk never hides the ball). */
   occlude(cam: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }): void;
   dispose(): void;
+  /** Where the hole's hidden cat sits (world x, z). */
+  cat: { x: number; z: number };
 }
 
 const S = 0.6;
@@ -283,6 +285,36 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
     }
     default: env = { clear: '#101014', fog: [14, 40] };
   }
+  // The cat: one on every hole, somewhere just off the course (a different spot each hole), black with a red
+  // collar. It turns its head to follow the ball. Walkabout's reviewers loved a small find on every hole.
+  const catAt = around(0.8, 2.2);
+  const cat = new TransformNode('cat', scene); cat.parent = root; cat.position.set(catAt.x, 0, catAt.z);
+  cat.rotation.y = Math.atan2(cx - catAt.x, cz - catAt.z);   // facing the course
+  const catPart = (m: Mesh, x: number, y: number, z: number, col: string, parent: TransformNode = cat) => {
+    m.parent = parent; m.position.set(x, y, z); m.isPickable = false;
+    m.material = col === SHU ? flatOwn(scene, SHU, 'collar') : flat(scene, col); return m;
+  };
+  const fur = '#1a1716';
+  // Sitting: haunches low and wide at the back, chest up at the front, head on top.
+  catPart(MeshBuilder.CreateBox('cat', { width: 0.09, height: 0.06, depth: 0.12 }, scene), 0, 0.03, -0.03, fur);          // haunches
+  catPart(MeshBuilder.CreateBox('cat', { width: 0.065, height: 0.1, depth: 0.06 }, scene), 0, 0.075, 0.01, fur).rotation.x = -0.25;   // chest
+  catPart(MeshBuilder.CreateBox('cat', { width: 0.022, height: 0.022, depth: 0.15 }, scene), 0.05, 0.011, 0.0, fur).rotation.y = 0.35;   // tail curled round the paws
+  for (const s of [-1, 1]) catPart(MeshBuilder.CreateBox('cat', { width: 0.02, height: 0.08, depth: 0.02 }, scene), s * 0.022, 0.04, 0.045, fur);   // front legs
+  catPart(MeshBuilder.CreateBox('cat', { width: 0.07, height: 0.018, depth: 0.065 }, scene), 0, 0.125, 0.02, SHU);   // collar
+  const head = new TransformNode('cat-head', scene); head.parent = cat; head.position.set(0, 0.165, 0.025);
+  catPart(MeshBuilder.CreateBox('cat', { width: 0.08, height: 0.065, depth: 0.065 }, scene), 0, 0, 0, fur, head);
+  catPart(MeshBuilder.CreateBox('cat', { width: 0.035, height: 0.025, depth: 0.025 }, scene), 0, -0.012, 0.04, fur, head);   // muzzle
+  for (const s of [-1, 1]) {
+    const ear = catPart(MeshBuilder.CreateCylinder('cat', { height: 0.04, diameterTop: 0, diameterBottom: 0.035, tessellation: 4 }, scene), s * 0.024, 0.048, -0.005, fur, head);
+    ear.rotation.z = -s * 0.25;
+    catPart(MeshBuilder.CreateBox('cat', { width: 0.016, height: 0.012, depth: 0.004 }, scene), s * 0.02, 0.01, 0.0335, '#d8c040', head);   // eyes
+  }
+  const catHeadAt = (at: { x: number; z: number }) => {
+    // Turn the head toward the ball, at most 70° either side of the body, easing there.
+    const want = Math.atan2(at.x - (root.position.x + catAt.x), at.z - (root.position.z + catAt.z)) - cat.rotation.y;
+    const a = Math.atan2(Math.sin(want), Math.cos(want)), lim = 1.2;
+    head.rotation.y += (Math.max(-lim, Math.min(lim, a)) - head.rotation.y) * 0.08;
+  };
   scene.clearColor = Color4.FromColor3(Color3.FromHexString(env.clear));
   scene.fogColor = Color3.FromHexString(env.clear);
   scene.fogStart = env.fog[0]; scene.fogEnd = env.fog[1];
@@ -324,6 +356,7 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
     return true;
   };
   const occlude: Scenery['occlude'] = (cam, at) => {
+    catHeadAt(at);
     // Five sight lines: to the point looked at, and to the floor a metre round it (the ball, the samurai).
     const pts = [at, { x: at.x, y: 0, z: at.z }, { x: at.x + 1, y: 0, z: at.z }, { x: at.x - 1, y: 0, z: at.z }, { x: at.x, y: 0, z: at.z + 1 }, { x: at.x, y: 0, z: at.z - 1 }];
     for (const m of fadeable) {
@@ -332,5 +365,5 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
       if (m.visibility !== want) m.visibility += (want - m.visibility) * 0.25 + (Math.abs(want - m.visibility) < 0.02 ? want - m.visibility : 0);
     }
   };
-  return { root, update, occlude, dispose: () => root.dispose(false, true) };
+  return { root, update, occlude, dispose: () => root.dispose(false, true), cat: { x: catAt.x, z: catAt.z } };
 }

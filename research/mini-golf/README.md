@@ -76,8 +76,8 @@ What annoys them:
 
 Used in holes 7-9: readable hazards (rocks drawn at their real size, the ice's drift shown by slope marks and weaker
 than its grip, so a ball can still stop), each hole one idea plus a shortcut, no blind bends.
-Ideas for later: a hidden thing on every hole (a cat, a dropped sandal) for players to spot; night versions
-of the course; funny reactions to splashes and lip-outs; drop at the water's edge instead of back to the shot.
+Done 2026-12-30: drop at the water's edge (Koi pond pick-ups 8% → 3%), splashes answer back (frog, crab, a line
+for the place), a hidden cat on every hole. Still for later: night versions of the course, funny lip-out reactions.
 
 ## Still to research
 - Steam/Reddit comments on Everybody's Golf and Mario Golf (online play especially).

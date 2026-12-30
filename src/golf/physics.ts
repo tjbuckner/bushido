@@ -61,15 +61,18 @@ export const CUP = {
 };
 
 /** drop/dropV: how far the ball has fallen into the cup (m) and how fast (m/s); 0 on the green. */
-export interface Ball { pos: Vec2; vel: Vec2; state: 'rolling' | 'stopped' | 'sunk' | 'water'; last: Vec2; drop: number; dropV: number }
+/** mark/back: breadcrumbs along the shot (a dry spot, and one at least WATER_BACK before it): where a ball that goes in the water is dropped. */
+export interface Ball { pos: Vec2; vel: Vec2; state: 'rolling' | 'stopped' | 'sunk' | 'water'; last: Vec2; drop: number; dropV: number; mark: Vec2; back: Vec2 }
 
-export const newBall = (at: Vec2): Ball => ({ pos: { ...at }, vel: { x: 0, z: 0 }, state: 'stopped', last: { ...at }, drop: 0, dropV: 0 });
+export const newBall = (at: Vec2): Ball => ({ pos: { ...at }, vel: { x: 0, z: 0 }, state: 'stopped', last: { ...at }, drop: 0, dropV: 0, mark: { ...at }, back: { ...at } });
+/** A ball in the water is dropped this far (or up to twice this) back along its path from where it went in. */
+export const WATER_BACK = 0.15;
 
 /** Hit the ball: dir is any vector (normalised here), power 0..1. */
 export function shoot(b: Ball, dir: Vec2, power: number): void {
   const len = Math.sqrt(dir.x * dir.x + dir.z * dir.z) || 1;
   const s = Math.max(0, Math.min(1, power)) * BALL.maxSpeed;
-  b.last = { ...b.pos };
+  b.last = { ...b.pos }; b.mark = { ...b.pos }; b.back = { ...b.pos };
   b.vel = { x: (dir.x / len) * s, z: (dir.z / len) * s };
   b.state = 'rolling'; b.drop = 0; b.dropV = 0;
 }
@@ -154,14 +157,21 @@ export function stepBall(b: Ball, h: Hole, tick = 0): 'wall' | 'lip' | 'sunk' | 
   }
   const sp2 = Math.sqrt(b.vel.x * b.vel.x + b.vel.z * b.vel.z);
   if (ground(h, b.pos).water) { b.state = 'water'; b.vel = { x: 0, z: 0 }; return 'water'; }
+  // Breadcrumbs: every WATER_BACK of travel, the last dry mark becomes `back` (always a spot the ball really rolled over).
+  const mx = b.pos.x - b.mark.x, mz = b.pos.z - b.mark.z;
+  if (mx * mx + mz * mz >= WATER_BACK * WATER_BACK) { b.back = b.mark; b.mark = { x: b.pos.x, z: b.pos.z }; }
   // Stopped: slow, and the slope here can't beat friction at rest (never while it's dropping into the cup).
   const pull = Math.sqrt(g.sx * g.sx + g.sz * g.sz);
   if (!over && b.drop === 0 && sp2 < BALL.stopSpeed && pull < BALL.roll * g.f * 1.2) { b.state = 'stopped'; b.vel = { x: 0, z: 0 }; }
   return ev;
 }
 
-/** Water: back to where the shot was taken (the stroke still counts, plus one penalty stroke). */
-export function fromWater(b: Ball): void { b.pos = { ...b.last }; b.vel = { x: 0, z: 0 }; b.state = 'stopped'; }
+/**
+ * Water: dropped beside where it went in, like real mini golf (the stroke counts, plus one penalty stroke).
+ * Reviews of other golf games single out "back to where you shot from" as the disheartening version.
+ * The drop is a breadcrumb 0.15-0.3 m back along the ball's own path, so it is always dry ground it rolled over.
+ */
+export function fromWater(b: Ball): void { b.pos = { ...b.back }; b.vel = { x: 0, z: 0 }; b.state = 'stopped'; b.drop = 0; b.dropV = 0; }
 
 /** Run a whole shot to the end (tests, ghost replays). Returns the end state and how many steps it took. */
 export function simulateShot(h: Hole, from: Vec2, dir: Vec2, power: number, maxSteps = 240 * 30, startTick = 0): { ball: Ball; steps: number } {

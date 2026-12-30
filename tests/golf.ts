@@ -1,5 +1,5 @@
 // Samurai mini-golf: balls stay in bounds and stop, every course hole can be made in par (par 3s in one), ground types and the wheel work.
-import { simulateShot, gateClosed, BALL, type Hole, type Vec2 } from '../src/golf/physics';
+import { simulateShot, gateClosed, fromWater, BALL, type Hole, type Vec2 } from '../src/golf/physics';
 import { COURSE, TEST_HOLES } from '../src/golf/holes';
 import { distanceField, ringDirs } from '../src/golf/plan';
 import { Round, MAX_STROKES } from '../src/golf/round';
@@ -60,6 +60,23 @@ const t = TEST_HOLES[1]!;
 const soft = simulateShot(t, { x: 0, z: 1 }, { x: 0, z: 1 }, 0.3).ball;
 check(soft.pos.z < 2.2, `a soft putt up the ramp rolls back down (ended at z ${soft.pos.z.toFixed(2)})`);
 check(simulateShot(t, { x: 0.9, z: 3.8 }, { x: 0, z: 1 }, 0.4).ball.state === 'water', 'a putt into the pond is lost in the water');
+{
+  // Dropped beside where it went in (the pond's near edge is z 4.4), on dry ground, not back at the start.
+  const wet = simulateShot(t, { x: 0.9, z: 3.8 }, { x: 0, z: 1 }, 0.4).ball;
+  fromWater(wet);
+  check(wet.state === 'stopped' && wet.pos.z > 4.05 && wet.pos.z < 4.4 && Math.abs(wet.pos.x - 0.9) < 1e-9, `a ball in the water is dropped just before where it went in (z ${wet.pos.z.toFixed(2)})`);
+  // Every course water hole: wherever a ball goes in, the drop is dry ground inside the walls.
+  let bad = 0, n = 0;
+  for (const h of COURSE) if (h.zones.some((z) => z.water)) for (const d of ring) for (const p of [0.35, 0.6, 0.85]) {
+    const b = simulateShot(h, h.tee, d, p).ball;
+    if (b.state !== 'water') continue;
+    n++; fromWater(b);
+    const wetHere = h.zones.some((z) => z.water && b.pos.x >= Math.min(z.x0, z.x1) && b.pos.x <= Math.max(z.x0, z.x1) && b.pos.z >= Math.min(z.z0, z.z1) && b.pos.z <= Math.max(z.z0, z.z1));
+    const bb = bounds(h);
+    if (wetHere || b.pos.x < bb.x0 || b.pos.x > bb.x1 || b.pos.z < bb.z0 || b.pos.z > bb.z1) bad++;
+  }
+  check(bad === 0, `water drops on the course are always dry and in bounds (${n} splashes, ${bad} bad)`);
+}
 const sandy = simulateShot(t, { x: -0.9, z: 3.8 }, { x: 0, z: 1 }, 0.4).ball, plain = simulateShot(TEST_HOLES[0]!, { x: 0, z: 0 }, { x: 0, z: 1 }, 0.4).ball;
 check(sandy.pos.z - 3.8 < plain.pos.z, `sand stops the ball sooner (${(sandy.pos.z - 3.8).toFixed(2)} m vs ${plain.pos.z.toFixed(2)} m on felt)`);
 check(simulateShot({ ...t, zones: [] }, { x: t.cup.x, z: t.cup.z - 2 }, { x: 0, z: 1 }, 1).ball.state !== 'sunk', 'a full-power ball skims over the cup');

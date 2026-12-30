@@ -18,6 +18,7 @@ import { Matrix } from '@babylonjs/core/Maths/math.vector';
 import { Golfer, golferLook, preloadGolfers } from './golfer';
 import { buildScenery, type Scenery } from './scenery';
 import { sfx } from './sfx';
+import { makeSplashes, type Critter } from './splash';
 import { COURSE, TEST_HOLES, WHEEL } from './holes';
 import { TransformNode as TNode } from '@babylonjs/core/Meshes/transformNode';
 
@@ -94,7 +95,21 @@ function updateFlows(dt: number): void {
     f.mesh.visibility = Math.min(1, f.u * (f.kind === 'grid' ? 12 : 5), (1 - f.u) * (f.kind === 'grid' ? 12 : 5));   // fade in and out at the ends
   }
 }
+const splashes = makeSplashes(scene);
+/** Into the water: a line that fits the place (picked at random; looks only), and who answers from the water. */
+const SPLASH_LINES: Record<string, [string, string][]> = {
+  pond: [['鯉', 'THE KOI SAY THANKS'], ['蛙', 'A FROG MOVES OUT']],
+  mill: [['水', 'DOWN THE MILL RACE'], ['蛙', 'A FROG MOVES OUT']],
+  beach: [['海', 'LOST AT SEA'], ['蟹', 'THE CRAB OBJECTS']],
+  snow: [['冷', 'BRRR'], ['氷', 'THROUGH THE ICE']],
+};
+const CRITTER: Record<string, Critter> = { pond: 'frog', mill: 'frog', beach: 'crab' };
+function splashLine(h: Hole): [string, string] {
+  const lines: [string, string][] = [['池', 'PLOP'], ...(SPLASH_LINES[h.look?.scenery ?? ''] ?? [])];
+  return lines[Math.floor(Math.random() * lines.length)]!;
+}
 function buildHole(h: Hole): void {
+  splashes.clear();
   for (const n of built) n.dispose();
   built = [];
   scenery?.dispose();
@@ -445,6 +460,7 @@ function finishHole(n: number, sunk: boolean): void {
 }
 /** Is there a hole to play? (Online: only during a round. Solo: always.) */
 const playing = () => !online.party || online.round.playing;
+const FIND_CAT = new URLSearchParams(location.search).has('cat');
 const ORBIT = new URLSearchParams(location.search).has('orbit') ? Number(new URLSearchParams(location.search).get('orbit') || 0) : null;
 let finishedWith = 0, finishedAt = 0;
 /**
@@ -594,8 +610,10 @@ engine.runRenderLoop(() => {
       finishHole(strokes, true);
     }
     if (ev === 'water') {
-      callout('池', 'INTO THE WATER · +1 stroke', 1.6); strokes++;
+      const [jp, en] = splashLine(h);
+      callout(jp, `${en} · +1 stroke`, 1.8); strokes++;
       sfx.splash();
+      splashes.burst(ball.pos.x, ball.pos.z, CRITTER[h.look?.scenery ?? ''] ?? null, ball.back);
       me.slump();
       const b = ball;
       window.setTimeout(() => { if (ball === b) { fromWater(b); me.ready(); if (strokes >= MAX_STROKES) finishHole(MAX_STROKES, false); } }, 700);
@@ -607,7 +625,7 @@ engine.runRenderLoop(() => {
       if (g.ball.state !== 'rolling') shotLog.push({ id: [...ghosts].find(([, x]) => x === g)![0], hole: holeK, n: g.n, x: g.ball.pos.x, z: g.ball.pos.z, state: g.ball.state });
       if (gev === 'wall' || gev === 'lip') sfx.wall(Math.hypot(g.ball.vel.x, g.ball.vel.z), 0.3);
       if (gev === 'sunk') { g.sinkAt = now; g.golfer.cheer(); sfx.cup(0.5); }
-      if (gev === 'water') { const gb = g.ball; g.golfer.slump(); sfx.splash(0.4); window.setTimeout(() => { if (g.ball === gb) { fromWater(gb); g.golfer.ready(); standAt(g.golfer, h, gb.pos); } }, 700); }
+      if (gev === 'water') { const gb = g.ball; g.golfer.slump(); sfx.splash(0.4); splashes.burst(gb.pos.x, gb.pos.z, null, undefined, false); window.setTimeout(() => { if (g.ball === gb) { fromWater(gb); g.golfer.ready(); standAt(g.golfer, h, gb.pos); } }, 700); }
       if ((g.ball.state as Ball['state']) === 'stopped') { const gf = g.golfer, gb = g.ball; window.setTimeout(() => { if (g.ball === gb && gb.state === 'stopped') { gf.ready(); standAt(gf, h, gb.pos); } }, 600); }
     }
   }
@@ -617,6 +635,7 @@ engine.runRenderLoop(() => {
   if (ball.state === 'stopped' && !readyAt && !pendingShot && !holeDone) me.place(ball.pos.x, ball.pos.z, aim);
   if (charging) me.backswing(meter());
   me.update(dt);
+  if (splashes.update(dt).croak) sfx.croak();
   scenery?.update(now / 1000);
   updateFlows(dt);
   scenery?.occlude(camera.position, { x: camera.target.x, y: Math.max(0.1, camera.target.y), z: camera.target.z });
@@ -678,7 +697,10 @@ engine.runRenderLoop(() => {
   if (fly > 0) fly = Math.max(0, fly - dt);
   const bb = holeBox(h);
   let want: { x: number; z: number; y?: number; radius: number; beta: number; alpha: number | null; rate: number };
-  if (ORBIT !== null) {
+  if (FIND_CAT && scenery) {
+    // Dev (&cat=1): look at this hole's hidden cat, close up.
+    want = { x: scenery.cat.x, z: scenery.cat.z, y: -0.3, radius: 0.9, beta: 1.2, alpha: null, rate: 20 };
+  } else if (ORBIT !== null) {
     // Dev (&orbit=A): circle the hole from wide, starting at angle A (radians), to look at the scenery.
     want = { x: (bb.x0 + bb.x1) / 2, z: (bb.z0 + bb.z1) / 2, y: 0.4, radius: Math.max(bb.x1 - bb.x0, bb.z1 - bb.z0) * 0.8 + 4, beta: 1.05, alpha: ORBIT + now / 1000 * 0.12, rate: 20 };
   } else if (fly > 0) {

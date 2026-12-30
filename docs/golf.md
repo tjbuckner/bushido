@@ -44,7 +44,7 @@ Everything else (power-ups, characters, more holes, hazards that move) waits unt
 - Later, if people want it: pinch to zoom on phones; turning the camera with the right stick.
 
 ## Hazards to build (cheapest first)
-Done: walls, bamboo posts, ramps (slopes), sand, ice, water (+1 stroke, back to where you putted).
+Done: walls, bamboo posts, ramps (slopes), sand, ice, water (+1 stroke, dropped beside where the ball went in: `fromWater`, 0.15-0.3 m back along its own path).
 
 | Hazard | What it does | Work |
 |---|---|---|
@@ -127,18 +127,29 @@ The course is now 9 holes, par 28: Dojo, Bamboo, Koi, Castle, **Zen garden**, Wa
 - **Torii path 鳥居 (8, par 3):** an L of four torii; up the first leg through two, bank off the 45° corner, through the
   other two to the cup. Stone path (0.85 friction). Scenery: the path carries on past the cup as a tunnel of torii.
 
+## Refinements from the reviews (2026-12-30)
+- **Water drops you where you went in** (real mini golf's rule), not back at the shot: reviewers called the old way
+  "truly disheartening". The drop is a breadcrumb the ball itself rolled over 0.15-0.3 m before the water, so it's
+  always dry and on the course (tests/golf.ts checks every splash on every water hole). Koi pond went 3.97 → 3.48, pick-ups 8% → 3%.
+- **The water answers back** (src/golf/splash.ts, looks only): droplets and a ripple ring; a frog hops out of ponds and the
+  mill race to where your ball is dropped and croaks; on the beach a red crab scuttles off. The callout picks a line for the
+  place (鯉 THE KOI SAY THANKS, 蟹 THE CRAB OBJECTS, 氷 THROUGH THE ICE, 池 PLOP...).
+- **A cat on every hole:** black, red collar, sitting just off the course in a different spot each hole; its head follows
+  the ball. `golf/?hole=N&cat=1` points the camera at it.
+- **Snow bridge** tightened: the snowbank reaches further across (0.65 m gap) and the cup sits closer behind it.
+
 | hole | par | bot avg | aces | pick-ups |
 |---|---|---|---|---|
 | 1 Dojo floor | 2 | 2.28 | 18% | 0 |
 | 2 Bamboo grove | 3 | 3.43 | 5% | 3% |
-| 3 Koi pond bridge | 3 | 3.97 | 0 | 8% |
-| 4 Castle gate | 3 | 3.80 | 0 | 10% |
-| 5 Zen garden | 3 | 2.85 | 8% | 0 |
-| 6 Water wheel | 3 | 2.40 | 0 | 0 |
-| 7 Snow bridge | 4 | 3.67 | 0 | 5% |
-| 8 Torii path | 3 | 2.68 | 5% | 2% |
-| 9 Ganryū Island | 4 | 4.28 | 0 | 3% |
-Course par 28, bot average about 29.
+| 3 Koi pond bridge | 3 | 3.48 | 0 | 3% |
+| 4 Castle gate | 3 | 3.80 | 0 | 12% |
+| 5 Zen garden | 3 | 2.85 | 8-17% | 0 |
+| 6 Water wheel | 3 | 2.43 | 0 | 0 |
+| 7 Snow bridge | 4 | 3.50 | 0 | 2% |
+| 8 Torii path | 3 | 2.67 | 3% | 2% |
+| 9 Ganryū Island | 4 | 4.25 | 0 | 3% |
+Course par 28, bot average 28.7 (60 rounds; runs vary by a few tenths).
 
 ## Difficulty (scripts/golf-stats.ts, aim ±2.5°, power ±6%)
 After tuning (60 rounds; `hole=N` runs just one): course par 18, bot average 19.7 (was 24.3).
