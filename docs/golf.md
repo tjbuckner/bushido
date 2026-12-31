@@ -44,17 +44,13 @@ Everything else (power-ups, characters, more holes, hazards that move) waits unt
 - Later, if people want it: pinch to zoom on phones; turning the camera with the right stick.
 
 ## Hazards to build (cheapest first)
-Done: walls, bamboo posts, real hills (the hole's `terrain`: heights in mm on a 10 or 20 cm grid, blended between corners; the ball is pulled downhill at 5/7 g per unit of slope and sits still below about 15%; painted in the editor with the Hills brush), flat currents (a zone's `slope`: a push with no height, for streams and tilted ice), sand, ice, water (+1 stroke, dropped beside where the ball went in: `fromWater`, 0.15-0.3 m back along its own path).
+Done: walls, bamboo posts, real hills (the hole's `terrain`: heights in mm on a 10 or 20 cm grid, blended between corners; the ball is pulled downhill at 5/7 g per unit of slope and sits still below about 15%; painted in the editor with the Hills brush), flat currents (a zone's `slope`: a push with no height, for streams and tilted ice), sand, ice, water (+1 stroke, dropped beside where the ball went in: `fromWater`, 0.15-0.3 m back along its own path), bridges, sliding doors, water wheels, taiko drum bumpers (a post of kind `drum`: the ball leaves with all the speed it hit with plus 0.9 m/s), one-way flaps (a gate named `flap`: passes balls heading to the left of a→b, a wall the other way) and tunnels (`Hole.tunnels`: drop into the mouth, roll out of the exit a moment later, heading `out` or on the same way, at 85% of the speed).
 
 | Hazard | What it does | Work |
 |---|---|---|
 | Stream | A current that carries the ball sideways (a slope zone, drawn as moving water) | tiny |
 | Cliff edge | A side with no rail: roll off and it's +1, like water | tiny |
-| Taiko drum bumper | A drum that bounces the ball off faster than it hit | small |
 | Humps and bowls | Real bumps in the felt (a mound, a dip around the cup) | medium: the felt gets heights |
-| Secret passage | Drop into a hole, pop out of another one further on | small |
-| Shoji doors | Paper doors that slide open and shut across the path: time it | medium (moving) |
-| Water wheel | Paddles turning through a gap | medium (moving) |
 | Swinging lantern | A pendulum that knocks the ball away | medium (moving) |
 | Wind | Gusts that push the ball (shown by blowing leaves), like Sunset Field | small |
 | Falling bamboo | A stalk you hit sways and drops across the lane for the next shot | medium |

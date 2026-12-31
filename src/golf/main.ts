@@ -8,7 +8,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { createScene } from '../render/setup';
 import { LOOK, LOOKS, flat, keepColourMaterial, ps1Material, type LookId } from '../render/ps1';
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
-import { BALL, fromWater, groundY, newBall, shoot, stepBall, surfaceAt, surfaceY, type Ball, type Hole, type Vec2 } from './physics';
+import { BALL, TUNNEL, fromWater, groundY, newBall, shoot, stepBall, surfaceAt, surfaceY, tunnelOut, type Ball, type Hole, type Post, type Tunnel, type Vec2 } from './physics';
 import { previewPath } from './preview';
 import { GolfOnline, PLAYER_COLOURS, type ShotMsg } from './online';
 import type { Material } from '@babylonjs/core/Materials/material';
@@ -55,6 +55,9 @@ const CELL = 0.2;
 let wheels: { node: TNode; g: NonNullable<Hole['gates']>[number] }[] = [];
 /** Sliding doors: `panel` slides along the gap by `len` (in when the gate is shut). */
 let doors: { panel: TNode; g: NonNullable<Hole['gates']>[number]; len: number }[] = [];
+/** Taiko drum bumpers (they jump when hit) and one-way flaps (they swing up as a ball goes through). */
+let drums: { node: TNode; at: Vec2; hit: number }[] = [];
+let flaps: { pivot: TNode; g: NonNullable<Hole['gates']>[number]; ang: number }[] = [];
 let tick = 0;   // the hole's clock (240 Hz physics steps since the hole began): moving hazards follow it
 const CUP_DEPTH = 0.15;   // deeper than the ball, so it disappears into the cup
 const PREVIEW_LEN = 3.6, PREVIEW_DOTS = 14;   // the aim line: at most this many metres (full meter), in this many dots
@@ -231,8 +234,10 @@ function buildHole(h: Hole): void {
     built.push(rail);
   }
   // Posts: bamboo stalks (tall, thin, green), dojo pillars (tall, dark wood), stone lanterns (short, with a cap).
+  drums = [];
   for (const [i, p] of h.posts.entries()) {
     const kind = p.kind ?? 'bamboo';
+    if (kind === 'drum') { drums.push(buildDrum(p, ty(p.at.x, p.at.z))); continue; }
     if (kind === 'rock') {
       // Garden rocks: low, lumpy, each turned its own way (by index, so every screen sees the same rock).
       const m = MeshBuilder.CreatePolyhedron('rock', { type: 2, size: p.r }, scene);
@@ -283,9 +288,11 @@ function buildHole(h: Hole): void {
   for (const br of h.bridges ?? []) built.push(...buildBridge(scene, br, ty, holeMats));
   // The water wheel(s): 8 paddles on a wheel whose axle runs across the channel; a paddle is at the
   // bottom in the middle of each closed window (the physics only knows the gate is shut).
-  wheels = []; doors = [];
+  wheels = []; doors = []; flaps = [];
+  for (const t of h.tunnels ?? []) buildTunnel(t);
   for (const g of h.gates ?? []) {
     if (g.name === 'door') { doors.push(buildDoor(g, h)); continue; }
+    if (g.name === 'flap') { flaps.push(buildFlap(g, h)); continue; }
     const node = new TNode('wheel', scene);
     const cx = (g.wall.a.x + g.wall.b.x) / 2, cz = (g.wall.a.z + g.wall.b.z) / 2, w = Math.abs(g.wall.b.x - g.wall.a.x) || 1;
     node.position.set(cx, WHEEL.height + ty(cx, cz), cz);
@@ -342,6 +349,67 @@ function buildDoor(g: NonNullable<Hole['gates']>[number], h: Hole): { panel: TNo
   part(len * 2 + 0.06, 0.02, 0.07, len / 2, 0.01, '#1e1610', node);   // the track it runs in
   built.push(node);
   return { panel, g, len };
+}
+/** A taiko drum standing on end: a red lacquered barrel, a hide head with a ring of tacks. */
+function buildDrum(p: Post, y: number): { node: TNode; at: Vec2; hit: number } {
+  const node = new TNode('drum', scene), r = p.r, H = 0.2;
+  node.position.set(p.at.x, y, p.at.z);
+  const part = (m: Mesh, py: number, hex: string) => { m.parent = node; m.position.y = py; m.material = flat(scene, hex); };
+  part(MeshBuilder.CreateCylinder('drum-body', { diameterBottom: r * 1.84, diameterTop: r * 2.08, height: H / 2, tessellation: 10 }, scene), H / 4, '#a8281c');
+  part(MeshBuilder.CreateCylinder('drum-body', { diameterBottom: r * 2.08, diameterTop: r * 1.84, height: H / 2, tessellation: 10 }, scene), H * 0.75, '#a8281c');
+  part(MeshBuilder.CreateCylinder('drum-head', { diameter: r * 1.9, height: 0.012, tessellation: 10 }, scene), H + 0.006, '#e6dac0');
+  part(MeshBuilder.CreateTorus('drum-tacks', { diameter: r * 1.84, thickness: 0.016, tessellation: 10 }, scene), H - 0.008, '#2a1c10');
+  built.push(node);
+  return { node, at: p.at, hit: -1e9 };
+}
+/**
+ * A one-way flap: a bamboo panel hanging from a bar between two posts. It swings up as a ball goes through
+ * the way it lets them (to the left of a→b; local +z here), and an arrow on the felt points that way.
+ */
+function buildFlap(g: NonNullable<Hole['gates']>[number], h: Hole): { pivot: TNode; g: typeof g; ang: number } {
+  const dx = g.wall.b.x - g.wall.a.x, dz = g.wall.b.z - g.wall.a.z, len = Math.sqrt(dx * dx + dz * dz) || 0.1;
+  const cx = (g.wall.a.x + g.wall.b.x) / 2, cz = (g.wall.a.z + g.wall.b.z) / 2;
+  const node = new TNode('flap', scene), pivot = new TNode('flap-pivot', scene);
+  node.position.set(cx, groundY(h, cx, cz), cz); node.rotation.y = Math.atan2(-dz / len, dx / len);
+  pivot.parent = node; pivot.position.y = 0.19;
+  const box = (w: number, hh: number, d: number, x: number, y: number, hex: string, parent: TNode) => {
+    const m = MeshBuilder.CreateBox('flap-part', { width: w, height: hh, depth: d }, scene);
+    m.parent = parent; m.position.set(x, y, 0); m.material = flat(scene, hex); return m;
+  };
+  for (const x of [-len / 2 - 0.02, len / 2 + 0.02]) box(0.035, 0.21, 0.035, x, 0.105, '#2e2016', node);   // posts
+  box(len + 0.08, 0.03, 0.035, 0, 0.205, '#2e2016', node);                                                   // the bar
+  box(len - 0.02, 0.15, 0.018, 0, -0.08, '#b0a060', pivot);                                                  // bamboo panel
+  for (let k = 1, n = Math.max(3, Math.round(len / 0.05)); k < n; k++) box(0.006, 0.15, 0.024, -len / 2 + (len * k) / n, -0.08, '#7e7038', pivot);   // slats
+  for (const y of [-0.03, -0.13]) box(len - 0.02, 0.018, 0.03, 0, y, '#4a3a20', pivot);                    // battens
+  for (const x of len > 0.5 ? [-len / 4, len / 4] : [0]) {   // the arrow: through this way
+    const a = MeshBuilder.CreateDisc('flap-arrow', { radius: 0.1, tessellation: 3 }, scene);
+    a.parent = node; a.position.set(x, 0.006, -0.2); a.rotation.set(Math.PI / 2, -Math.PI / 2, 0); a.scaling.y = 0.6;
+    a.material = flat(scene, '#e8e0c8');
+  }
+  built.push(node);
+  return { pivot, g, ang: 0 };
+}
+/** A tunnel: a dark mouth ringed with stone where the ball drops in; a bamboo pipe at the exit, facing the way it comes out. */
+function buildTunnel(t: Tunnel): void {
+  const y = ty(t.a.x, t.a.z);
+  const hole = MeshBuilder.CreateDisc('tunnel-mouth', { radius: TUNNEL.r, tessellation: 10 }, scene);
+  hole.rotation.x = Math.PI / 2; hole.position.set(t.a.x, y + 0.009, t.a.z); hole.material = flat(scene, '#060505');   // well clear of the felt (PS1 snapping)
+  const ring = MeshBuilder.CreateTorus('tunnel-ring', { diameter: TUNNEL.r * 2 + 0.05, thickness: 0.05, tessellation: 10 }, scene);
+  ring.position.set(t.a.x, y + 0.012, t.a.z); ring.scaling.y = 0.45; ring.material = flat(scene, '#8a8478');
+  const o = tunnelOut(t), ey = ty(t.b.x, t.b.z), turn = Math.atan2(o.x, o.z), D = 0.17;
+  const pipe = MeshBuilder.CreateCylinder('tunnel-pipe', { diameter: D, height: 0.22, tessellation: 10, cap: Mesh.NO_CAP, sideOrientation: Mesh.DOUBLESIDE }, scene);
+  pipe.rotation.set(Math.PI / 2, turn, 0); pipe.position.set(t.b.x - o.x * 0.18, ey + D / 2, t.b.z - o.z * 0.18); pipe.material = flat(scene, '#7d9a4a');
+  const knot = MeshBuilder.CreateTorus('tunnel-knot', { diameter: D, thickness: 0.02, tessellation: 10 }, scene);
+  knot.rotation.set(Math.PI / 2, turn, 0); knot.position.set(t.b.x - o.x * 0.12, ey + D / 2, t.b.z - o.z * 0.12); knot.material = flat(scene, '#5e7634');
+  const dark = MeshBuilder.CreateDisc('tunnel-dark', { radius: D / 2 - 0.005, tessellation: 10, sideOrientation: Mesh.DOUBLESIDE }, scene);
+  dark.rotation.y = turn; dark.position.set(t.b.x - o.x * 0.2, ey + D / 2, t.b.z - o.z * 0.2); dark.material = flat(scene, '#060505');
+  built.push(hole, ring, pipe, knot, dark);
+}
+/** A ball hit a drum near p: the nearest one jumps. */
+function hitDrum(p: Vec2, now: number): void {
+  let best: (typeof drums)[number] | null = null, bd = Infinity;
+  for (const d of drums) { const e = Math.hypot(d.at.x - p.x, d.at.z - p.z); if (e < bd) { bd = e; best = d; } }
+  if (best) best.hit = now;
 }
 /** How far a door is across its gap, 0..1 (see buildDoor). */
 function doorShut(g: NonNullable<Hole['gates']>[number], tick: number): number {
@@ -723,6 +791,9 @@ engine.runRenderLoop(() => {
     const ev = stepBall(ball, h, tick);
     tick++;
     if (ev === 'wall' || ev === 'lip') sfx.wall(Math.hypot(ball.vel.x, ball.vel.z));
+    if (ev === 'drum') { sfx.drum(); hitDrum(ball.pos, now); }
+    if (ev === 'tunnel') { sfx.tunnel(); ink.track(pre.x, pre.z, false); }
+    if (ev === 'out') sfx.pop();
     if (ev === 'lip' && !lipped.has(ball)) { const [jp, en] = LIP_LINES[Math.floor(Math.random() * LIP_LINES.length)]!; callout(jp, en, 1.6); sfx.aww(); lipped.add(ball); }
     if (wasRollingNow && ball.state !== 'rolling') shotLog.push({ id: online.me || 'me', hole: holeK, n: strokes, x: ball.pos.x, z: ball.pos.z, state: ball.state });
     if (ev === 'sunk') {
@@ -750,6 +821,9 @@ engine.runRenderLoop(() => {
       const gev = stepBall(g.ball, h, g.tick++);
       if (g.ball.state !== 'rolling') shotLog.push({ id: [...ghosts].find(([, x]) => x === g)![0], hole: holeK, n: g.n, x: g.ball.pos.x, z: g.ball.pos.z, state: g.ball.state });
       if (gev === 'wall' || gev === 'lip') sfx.wall(Math.hypot(g.ball.vel.x, g.ball.vel.z), 0.3);
+      if (gev === 'drum') { sfx.drum(0.4); hitDrum(g.ball.pos, now); }
+      if (gev === 'tunnel') sfx.tunnel(0.35);
+      if (gev === 'out') sfx.pop(0.35);
       if (gev === 'lip' && !lipped.has(g.ball)) { sfx.aww(0.35); lipped.add(g.ball); }
       if (gev === 'sunk') { g.sinkAt = now; g.golfer.cheer(); sfx.cup(0.5); }
       if (gev === 'water') { const gb = g.ball; g.golfer.slump(); sfx.splash(0.4); splashes.burst(gb.pos.x, gb.pos.z, null, undefined, false); window.setTimeout(() => { if (g.ball === gb) { fromWater(gb); g.golfer.ready(); standAt(g.golfer, h, gb.pos); } }, 700); }
@@ -811,14 +885,29 @@ engine.runRenderLoop(() => {
     ballMesh.position.set(sink.from.x + (h.cup.x - sink.from.x) * Math.min(1, t * 2), gy(h.cup.x, h.cup.z) + BALL.r - d0 - e * (CUP_DEPTH - 0.002 - d0), sink.from.z + (h.cup.z - sink.from.z) * Math.min(1, t * 2));
   } else ballMesh.position.set(ball.pos.x, gy(ball.pos.x, ball.pos.z) + BALL.r - ball.drop, ball.pos.z);   // dips while it drops into the cup
   roll(ballMesh, BALL.r);
-  ballMesh.isVisible = ball.state !== 'water';
-  ink.track(ball.pos.x, ball.pos.z, ball.state === 'rolling'); ink.update(dt);
-  myRing.isVisible = ball.state !== 'water' && ball.state !== 'sunk' && ball.drop === 0;
+  ballMesh.isVisible = ball.state !== 'water' && !ball.hidden;   // hidden: in a tunnel
+  if (!ball.hidden) ink.track(ball.pos.x, ball.pos.z, ball.state === 'rolling');
+  ink.update(dt);
+  myRing.isVisible = ball.state !== 'water' && ball.state !== 'sunk' && ball.drop === 0 && !ball.hidden;
   onGround(myRing, ball.pos.x, ball.pos.z, 0.008, h);
   const showAim = ball.state === 'stopped';
   // The preview: where the ball heads, straight and off the walls, for a short way only (slopes and sand
   // aren't shown: reading the green is the player's job). It grows with the meter while charging.
   for (const d of doors) d.panel.position.x = (1 - doorShut(d.g, tick)) * d.len;
+  for (const d of drums) { const t = (now - d.hit) / 260, s = t < 1 ? Math.sin(t * Math.PI) * (1 - t) * 0.35 : 0; d.node.scaling.set(1 + s * 0.6, 1 - s * 0.5, 1 + s * 0.6); }
+  // Flaps swing up while a ball is under them heading through, and fall back after.
+  const balls = [ball, ...[...ghosts.values()].map((g) => g.ball)].filter((b) => !b.hidden && b.state !== 'sunk');
+  for (const f of flaps) {
+    const w = f.g.wall, ex = w.b.x - w.a.x, ez = w.b.z - w.a.z, L = Math.hypot(ex, ez) || 1, ux = ex / L, uz = ez / L;
+    let want = 0;
+    for (const b of balls) {
+      const rx = b.pos.x - w.a.x, rz = b.pos.z - w.a.z, along = rx * ux + rz * uz, s = -rx * uz + rz * ux;
+      if (along > -0.05 && along < L + 0.05 && s > -0.13 && s < 0.14) want = Math.max(want, Math.min(1, (s + 0.13) / 0.19));
+    }
+    want *= 1.25;
+    f.ang += (want - f.ang) * Math.min(1, dt * (want > f.ang ? 30 : 5));
+    f.pivot.rotation.x = -f.ang;
+  }
   for (const { node, g } of wheels) node.rotation.x = ((Math.PI * 2) / WHEEL.paddles) * ((tick + (g.offset ?? 0)) / g.period - g.closed / g.period / 2);
   const path = showAim ? previewPath(h, ball.pos, { x: Math.sin(aim), z: Math.cos(aim) }, PREVIEW_LEN * (charging ? 0.5 + meter() * 0.5 : 0.6), PREVIEW_DOTS) : [];
   aimDots.forEach((d, i) => {
@@ -873,7 +962,7 @@ engine.runRenderLoop(() => {
   const vp = camera.viewport.toGlobal(canvas.clientWidth, canvas.clientHeight), tm = scene.getTransformMatrix();
   for (const [id, g] of ghosts) {
     const sunkFor = g.ball.state === 'sunk' ? now - g.sinkAt : -1;
-    g.mesh.isVisible = g.ball.state !== 'water' && sunkFor < 300;
+    g.mesh.isVisible = g.ball.state !== 'water' && sunkFor < 300 && !g.ball.hidden;
     g.mesh.position.set(g.ball.pos.x, gy(g.ball.pos.x, g.ball.pos.z) + (sunkFor >= 0 ? BALL.r - Math.max(Math.min(1, sunkFor / 220) * CUP_DEPTH, Math.min(g.ball.drop, CUP_DEPTH)) : BALL.r - g.ball.drop), g.ball.pos.z);
     roll(g.mesh, BALL.r);
     g.ring.isVisible = g.mesh.isVisible && sunkFor < 0 && g.ball.drop === 0;

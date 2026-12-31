@@ -6,16 +6,17 @@
  *
  * View: x to the right, z up the screen (the tee at the bottom, the hole running away from you, as in the game).
  */
-import { BALL, HILL_G, inZone, onBridge, terrainAt, wetAt, type Block, type Bridge, type Gate, type Post, type Terrain, type Vec2, type Wall, type Zone } from './physics';
+import { BALL, HILL_G, TUNNEL, inZone, onBridge, terrainAt, tunnelOut, wetAt, type Block, type Bridge, type Gate, type Post, type Terrain, type Tunnel, type Vec2, type Wall, type Zone } from './physics';
 import { DRAFT_KEY, THEMES, flatTerrain, formatHole, fromFile, groundColour, isLevel, resampleTerrain, type HoleFile, type ThemeId } from './holefile';
 import { insideWalls } from './plan';
 
-type Tool = 'select' | 'wall' | 'zone' | 'post' | 'block' | 'wheel' | 'tee' | 'cup' | 'hills' | 'bridge';
+type Tool = 'select' | 'wall' | 'zone' | 'post' | 'block' | 'wheel' | 'tee' | 'cup' | 'hills' | 'bridge' | 'tunnel';
 type BrushMode = 'raise' | 'lower' | 'smooth' | 'flatten' | 'ramp';
 type Sel =
   | { t: 'tee' } | { t: 'cup' } | { t: 'vertex'; p: Vec2 } | { t: 'wall'; i: number } | { t: 'post'; i: number }
   | { t: 'zone'; i: number } | { t: 'block'; i: number } | { t: 'gate'; i: number } | { t: 'bridge'; i: number } | { t: 'bridgeEnd'; i: number; k: 0 | 1 }
-  | { t: 'corner'; of: 'zone' | 'block'; i: number; k: number } | { t: 'gateEnd'; i: number; k: 0 | 1 };
+  | { t: 'corner'; of: 'zone' | 'block'; i: number; k: number } | { t: 'gateEnd'; i: number; k: 0 | 1 }
+  | { t: 'tunnel'; i: number } | { t: 'tunnelEnd'; i: number; k: 0 | 1 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const cv = $<HTMLCanvasElement>('cv'), g = cv.getContext('2d')!;
@@ -27,7 +28,7 @@ let hole: HoleFile = blankHole();
 let saved = '';           // the file as last loaded/saved: anything else is unsaved
 let tool: Tool = 'select';
 let sel: Sel | null = null;
-let zoneKind: keyof typeof ZONE_KINDS = 'sand', postKind: NonNullable<Post['kind']> = 'bamboo', gateKind: 'wheel' | 'door' = 'wheel';
+let zoneKind: keyof typeof ZONE_KINDS = 'sand', postKind: NonNullable<Post['kind']> = 'bamboo', gateKind: 'wheel' | 'door' | 'flap' = 'wheel';
 let snapStep = 0.05;
 const undo: string[] = [], redo: string[] = [];
 const view = { scale: 60, ox: 0, oy: 0 };
@@ -68,17 +69,21 @@ const POST_KINDS: Record<NonNullable<Post['kind']>, { label: string; r: number; 
   bamboo: { label: 'Bamboo stalk', r: 0.06, col: '#8fa85a' }, pillar: { label: 'Wooden pillar', r: 0.11, col: '#6a4428' },
   lantern: { label: 'Stone lantern', r: 0.16, col: '#9a9486' }, rock: { label: 'Rock', r: 0.25, col: '#6a675f' },
   torii: { label: 'Torii gate (a pair)', r: 0.07, col: '#c4201a' },
+  drum: { label: 'Taiko drum (bumper: kicks the ball off)', r: 0.14, col: '#a8281c' },
 };
-const TOOLS: [Tool, string, string][] = [['select', 'Select', 'V'], ['wall', 'Walls', 'W'], ['zone', 'Ground', 'Z'], ['hills', 'Hills', 'R'], ['bridge', 'Bridge', 'K'], ['post', 'Post', 'P'], ['block', 'Block', 'B'], ['wheel', 'Gate', 'H'], ['tee', 'Tee', 'T'], ['cup', 'Cup', 'C']];
+const TOOLS: [Tool, string, string][] = [['select', 'Select', 'V'], ['wall', 'Walls', 'W'], ['zone', 'Ground', 'Z'], ['hills', 'Hills', 'R'], ['bridge', 'Bridge', 'K'], ['post', 'Post', 'P'], ['block', 'Block', 'B'], ['wheel', 'Gate', 'H'], ['tunnel', 'Tunnel', 'U'], ['tee', 'Tee', 'T'], ['cup', 'Cup', 'C']];
+const lineGate = () => gateKind === 'door' || gateKind === 'flap';   // dragged as a line, any direction
+const freeGate = (g: Gate) => g.name === 'door' || g.name === 'flap';
 const BRIDGE_STYLES: [NonNullable<Bridge['style']>, string][] = [['arch', 'Red arch (taiko bridge)'], ['stone', 'Stone arch'], ['plank', 'Flat planks']];
 const HINTS: Record<Tool, string> = {
   select: 'Click to select, drag to move. Corners of ground and blocks resize. Double-click a wall to add a corner.',
   wall: 'Click to add corners; click the first corner to close the loop. Right-click, Enter or Esc to stop.',
   zone: 'Drag out a rectangle of special ground (pick the kind on the left). For real slopes use Hills.',
   hills: 'Paint hills: drag to raise, lower, smooth or flatten; Ramp = drag from the low end to the high end. Lines are every 5 cm of height.',
-  post: 'Click to place (pick the kind on the left).',
+  post: 'Click to place (pick the kind on the left). A taiko drum is a bumper: it kicks the ball off faster than it hit.',
   block: 'Drag out a solid block (a tower, a boat): the ball bounces off its sides.',
-  wheel: 'Water wheel: drag across a channel (left to right). Sliding door: drag across a gap, any direction. Both block it part of the time.',
+  wheel: 'Water wheel: drag across a channel (left to right). Sliding door: drag across a gap, any direction. Both block it part of the time. One-way flap: drag across a gap; balls pass the way the arrow points (Flip under Gate turns it round).',
+  tunnel: 'Drag from the mouth (where the ball drops in) to the exit (where it rolls out). It comes out heading on the same way unless you pick another under Tunnel.',
   bridge: 'Drag from one end of the bridge to the other (over water, a ball on the deck stays dry). Then set its style, width, height and rails under Bridge.',
   tee: 'Click where the ball starts.', cup: 'Click where the cup goes.',
 };
@@ -137,7 +142,7 @@ function undoRedo(from: string[], to: string[]): void {
 }
 
 // ---- several at once: selection, moving, copy and paste ----
-const MOVABLE = new Set<Sel['t']>(['tee', 'cup', 'post', 'zone', 'block', 'gate', 'bridge', 'vertex', 'wall']);
+const MOVABLE = new Set<Sel['t']>(['tee', 'cup', 'post', 'zone', 'block', 'gate', 'bridge', 'tunnel', 'vertex', 'wall']);
 const sameSel = (a: Sel, b: Sel) => a.t === b.t && (a.t === 'vertex' ? same(a.p, (b as { p: Vec2 }).p) : !('i' in a) || a.i === (b as { i: number }).i);
 const selected = (): Sel[] => (sel ? [sel, ...group] : []);
 /** Shift+click: add s to the selection, or take it out. */
@@ -155,6 +160,7 @@ function anchor(s: Sel, h: HoleFile = hole): Vec2 | null {
     case 'zone': case 'block': { const r = s.t === 'zone' ? h.zones[s.i] : h.blocks?.[s.i]; return r ? { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 } : null; }
     case 'gate': { const w = h.gates?.[s.i]?.wall; return w ? { x: (w.a.x + w.b.x) / 2, z: (w.a.z + w.b.z) / 2 } : null; }
     case 'bridge': { const b = h.bridges?.[s.i]; return b ? { x: (b.a.x + b.b.x) / 2, z: (b.a.z + b.b.z) / 2 } : null; }
+    case 'tunnel': { const t = h.tunnels?.[s.i]; return t ? { x: (t.a.x + t.b.x) / 2, z: (t.a.z + t.b.z) / 2 } : null; }
     case 'vertex': return s.p;
     case 'wall': { const w = h.walls[s.i]; return w ? { x: (w.a.x + w.b.x) / 2, z: (w.a.z + w.b.z) / 2 } : null; }
     default: return null;
@@ -175,6 +181,7 @@ function moveItems(items: Sel[], d: Vec2, o: HoleFile): void {
     }
     case 'gate': { const w = hole.gates![s.i]!.wall, q = o.gates![s.i]!.wall; w.a = add(q.a, d); w.b = add(q.b, d); break; }
     case 'bridge': { const b = hole.bridges![s.i]!, q = o.bridges![s.i]!; b.a = add(q.a, d); b.b = add(q.b, d); break; }
+    case 'tunnel': { const t = hole.tunnels![s.i]!, q = o.tunnels![s.i]!; t.a = add(q.a, d); t.b = add(q.b, d); break; }
     case 'vertex': verts.push(s.p); break;
     case 'wall': verts.push(o.walls[s.i]!.a, o.walls[s.i]!.b); break;
   }
@@ -183,7 +190,7 @@ function moveItems(items: Sel[], d: Vec2, o: HoleFile): void {
 /** After moving a group, the selected corners are where they went. */
 const shiftVerts = (d: Vec2) => { const f = (s: Sel): Sel => (s.t === 'vertex' ? { t: 'vertex', p: add(s.p, d) } : s); if (sel) sel = f(sel); group = group.map(f); };
 
-interface Clip { at: Vec2; posts: Post[]; zones: Zone[]; blocks: Block[]; gates: Gate[]; bridges: Bridge[]; walls: Wall[] }
+interface Clip { at: Vec2; posts: Post[]; zones: Zone[]; blocks: Block[]; gates: Gate[]; bridges: Bridge[]; walls: Wall[]; tunnels?: Tunnel[] }
 /** The selected things as a clipboard (torii pillars bring their partner; walls come with both their corners selected). */
 function copyItems(): Clip | null {
   const items = selected().filter((s) => MOVABLE.has(s.t));
@@ -198,11 +205,12 @@ function copyItems(): Clip | null {
     at: snapP({ x: pts.reduce((a, p) => a + p.x, 0) / pts.length, z: pts.reduce((a, p) => a + p.z, 0) / pts.length }),
     posts: [...postIdx].sort((a, b) => a - b).map((i) => hole.posts[i]!).filter(Boolean), zones: idx('zone').map((i) => hole.zones[i]!),
     blocks: idx('block').map((i) => hole.blocks![i]!), gates: idx('gate').map((i) => hole.gates![i]!), bridges: idx('bridge').map((i) => hole.bridges![i]!), walls,
+    tunnels: idx('tunnel').map((i) => hole.tunnels![i]!),
   });
 }
 /** Add a clipboard's things, moved by d, and select them. */
 function paste(c: Clip, d: Vec2): void {
-  const n = c.posts.length + c.zones.length + c.blocks.length + c.gates.length + c.bridges.length + c.walls.length;
+  const n = c.posts.length + c.zones.length + c.blocks.length + c.gates.length + c.bridges.length + c.walls.length + (c.tunnels?.length ?? 0);
   if (!n) return;
   commit();
   const picked: Sel[] = [];
@@ -212,6 +220,7 @@ function paste(c: Clip, d: Vec2): void {
   for (const g0 of c.gates) { (hole.gates ??= []).push({ ...clone(g0), wall: { a: add(g0.wall.a, d), b: add(g0.wall.b, d) } }); picked.push({ t: 'gate', i: hole.gates.length - 1 }); }
   for (const b of c.bridges) { (hole.bridges ??= []).push({ ...clone(b), a: add(b.a, d), b: add(b.b, d) }); picked.push({ t: 'bridge', i: hole.bridges.length - 1 }); }
   for (const w of c.walls) { hole.walls.push({ a: add(w.a, d), b: add(w.b, d) }); picked.push({ t: 'wall', i: hole.walls.length - 1 }); }
+  for (const t of c.tunnels ?? []) { (hole.tunnels ??= []).push({ ...clone(t), a: add(t.a, d), b: add(t.b, d) }); picked.push({ t: 'tunnel', i: hole.tunnels.length - 1 }); }
   sel = picked[0] ?? null; group = picked.slice(1); changed();
 }
 const CLIP_KEY = 'chanbara.golf.clip';
@@ -235,6 +244,7 @@ function removeGroup(): void {
   if (hole.blocks) { hole.blocks = hole.blocks.filter((_, i) => !of('block').has(i)); if (!hole.blocks.length) delete hole.blocks; }
   if (hole.gates) { hole.gates = hole.gates.filter((_, i) => !of('gate').has(i)); if (!hole.gates.length) delete hole.gates; }
   if (hole.bridges) { hole.bridges = hole.bridges.filter((_, i) => !of('bridge').has(i)); if (!hole.bridges.length) delete hole.bridges; }
+  if (hole.tunnels) { hole.tunnels = hole.tunnels.filter((_, i) => !of('tunnel').has(i)); if (!hole.tunnels.length) delete hole.tunnels; }
   for (const s of items) if (s.t === 'vertex') removeVertex(s.p);
   sel = null; group = []; changed();
 }
@@ -243,7 +253,8 @@ function inBox(a: Vec2, b: Vec2): Sel[] {
   const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), z0 = Math.min(a.z, b.z), z1 = Math.max(a.z, b.z);
   const all: Sel[] = [{ t: 'tee' }, { t: 'cup' }, ...hole.posts.map((_, i) => ({ t: 'post' as const, i })), ...hole.zones.map((_, i) => ({ t: 'zone' as const, i })),
     ...(hole.blocks ?? []).map((_, i) => ({ t: 'block' as const, i })), ...(hole.gates ?? []).map((_, i) => ({ t: 'gate' as const, i })),
-    ...(hole.bridges ?? []).map((_, i) => ({ t: 'bridge' as const, i })), ...vertices().map((p) => ({ t: 'vertex' as const, p: { ...p } }))];
+    ...(hole.bridges ?? []).map((_, i) => ({ t: 'bridge' as const, i })), ...(hole.tunnels ?? []).map((_, i) => ({ t: 'tunnel' as const, i })),
+    ...vertices().map((p) => ({ t: 'vertex' as const, p: { ...p } }))];
   return all.filter((s) => { const p = anchor(s); return !!p && p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1; });
 }
 
@@ -273,6 +284,7 @@ function removeSel(): void {
     case 'block': hole.blocks?.splice(sel.i, 1); if (!hole.blocks?.length) delete hole.blocks; break;
     case 'gate': hole.gates?.splice(sel.i, 1); if (!hole.gates?.length) delete hole.gates; break;
     case 'bridge': hole.bridges?.splice(sel.i, 1); if (!hole.bridges?.length) delete hole.bridges; break;
+    case 'tunnel': hole.tunnels?.splice(sel.i, 1); if (!hole.tunnels?.length) delete hole.tunnels; break;
     default: undo.pop(); return;   // the tee and cup stay
   }
   sel = null; changed();
@@ -360,12 +372,17 @@ function pick(x: number, y: number): Sel | null {
   }
   if (sel && sel.t === 'gate') { const gw = hole.gates?.[sel.i]?.wall; if (gw) for (const k of [0, 1] as const) { const c = k ? gw.b : gw.a; if (px(Math.hypot(c.x - w.x, c.z - w.z)) < 8) return { t: 'gateEnd', i: sel.i, k }; } }
   if (sel && sel.t === 'bridge') { const br = hole.bridges?.[sel.i]; if (br) for (const k of [0, 1] as const) { const c = k ? br.b : br.a; if (px(Math.hypot(c.x - w.x, c.z - w.z)) < 8) return { t: 'bridgeEnd', i: sel.i, k }; } }
+  if (sel && sel.t === 'tunnel') { const tn = hole.tunnels?.[sel.i]; if (tn) for (const k of [0, 1] as const) { const c = k ? tn.b : tn.a; if (px(Math.hypot(c.x - w.x, c.z - w.z)) < 8) return { t: 'tunnelEnd', i: sel.i, k }; } }
   if (px(Math.hypot(hole.cup.x - w.x, hole.cup.z - w.z)) < 10) return { t: 'cup' };
   if (px(Math.hypot(hole.tee.x - w.x, hole.tee.z - w.z)) < 10) return { t: 'tee' };
   for (let i = hole.posts.length - 1; i >= 0; i--) { const p = hole.posts[i]!; if (px(Math.hypot(p.at.x - w.x, p.at.z - w.z)) < px(p.r) + 4) return { t: 'post', i }; }
   for (const v of vertices()) if (px(Math.hypot(v.x - w.x, v.z - w.z)) < 7) return { t: 'vertex', p: { ...v } };
   for (let i = hole.walls.length - 1; i >= 0; i--) { const wl = hole.walls[i]!; if (px(segDist(w, wl.a, wl.b)) < 6) return { t: 'wall', i }; }
   for (let i = (hole.gates?.length ?? 0) - 1; i >= 0; i--) { const gw = hole.gates![i]!.wall; if (px(segDist(w, gw.a, gw.b)) < 6) return { t: 'gate', i }; }
+  for (let i = (hole.tunnels?.length ?? 0) - 1; i >= 0; i--) {
+    const tn = hole.tunnels![i]!;
+    if (px(Math.hypot(tn.a.x - w.x, tn.a.z - w.z)) < px(TUNNEL.r) + 4 || px(Math.hypot(tn.b.x - w.x, tn.b.z - w.z)) < 9 || px(segDist(w, tn.a, tn.b)) < 4) return { t: 'tunnel', i };
+  }
   for (let i = (hole.blocks?.length ?? 0) - 1; i >= 0; i--) if (inRect(hole.blocks![i]!, w)) return { t: 'block', i };
   for (let i = (hole.bridges?.length ?? 0) - 1; i >= 0; i--) if (onBridge(hole.bridges![i]!, w.x, w.z, 4 / view.scale)) return { t: 'bridge', i };
   for (let i = hole.zones.length - 1; i >= 0; i--) if (inZone(hole.zones[i]!, w)) return { t: 'zone', i };
@@ -406,12 +423,14 @@ function applyDrag(w: Vec2): void {
     case 'gate': { const gw = hole.gates![s.i]!.wall, dd = shift(gw.a); gw.a = { x: gw.a.x + dd.x, z: gw.a.z + dd.z }; gw.b = { x: gw.b.x + dd.x, z: gw.b.z + dd.z }; break; }
     case 'gateEnd': {
       const gw = hole.gates![s.i]!.wall, p = snapP(w);
-      if (hole.gates![s.i]!.name === 'door') { if (s.k) gw.b = p; else gw.a = p; }   // doors go any way; wheels stay level
+      if (freeGate(hole.gates![s.i]!)) { if (s.k) gw.b = p; else gw.a = p; }   // doors and flaps go any way; wheels stay level
       else if (s.k) gw.b = { x: p.x, z: gw.a.z }; else gw.a = { x: p.x, z: gw.b.z };
       break;
     }
     case 'bridge': { const br = hole.bridges![s.i]!, dd = shift(br.a); br.a = { x: br.a.x + dd.x, z: br.a.z + dd.z }; br.b = { x: br.b.x + dd.x, z: br.b.z + dd.z }; break; }
     case 'bridgeEnd': { const br = hole.bridges![s.i]!; br[s.k ? 'b' : 'a'] = snapP(w); break; }
+    case 'tunnel': { const tn = hole.tunnels![s.i]!, dd = shift(tn.a); tn.a = add(tn.a, dd); tn.b = add(tn.b, dd); break; }
+    case 'tunnelEnd': { const tn = hole.tunnels![s.i]!; tn[s.k ? 'b' : 'a'] = snapP(w); break; }
     case 'corner': {
       const r = s.of === 'zone' ? hole.zones[s.i]! : hole.blocks![s.i]!, p = snapP(w);
       if ('pts' in r && r.pts) { r.pts[s.k] = p; fixBox(r); break; }
@@ -423,7 +442,7 @@ function applyDrag(w: Vec2): void {
 }
 let vertexTo: Vec2 = { x: 0, z: 0 };   // where the last vertex drag put the corner
 /** What a drag selects when it ends (a corner handle keeps its zone selected). */
-const settle = (s: Sel): Sel => (s.t === 'corner' ? { t: s.of, i: s.i } : s.t === 'gateEnd' ? { t: 'gate', i: s.i } : s.t === 'bridgeEnd' ? { t: 'bridge', i: s.i } : s.t === 'vertex' ? { t: 'vertex', p: { ...vertexTo } } : s);
+const settle = (s: Sel): Sel => (s.t === 'corner' ? { t: s.of, i: s.i } : s.t === 'gateEnd' ? { t: 'gate', i: s.i } : s.t === 'bridgeEnd' ? { t: 'bridge', i: s.i } : s.t === 'tunnelEnd' ? { t: 'tunnel', i: s.i } : s.t === 'vertex' ? { t: 'vertex', p: { ...vertexTo } } : s);
 
 // ---- mouse ----
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -458,7 +477,7 @@ cv.addEventListener('pointerdown', (e) => {
       changed(false);
       break;
     }
-    case 'zone': case 'block': case 'wheel': case 'bridge': rect = { a: snapP(w), b: snapP(w) }; break;
+    case 'zone': case 'block': case 'wheel': case 'bridge': case 'tunnel': rect = { a: snapP(w), b: snapP(w) }; break;
     case 'post': {
       commit();
       const p = snapP(w), k = POST_KINDS[postKind];
@@ -508,7 +527,7 @@ cv.addEventListener('pointerup', () => {
   }
   if (rect) {
     const { a, b } = rect; rect = null;
-    const line = tool === 'bridge' || (tool === 'wheel' && gateKind === 'door');   // dragged as a line, any direction
+    const line = tool === 'bridge' || tool === 'tunnel' || (tool === 'wheel' && lineGate());   // dragged as a line, any direction
     if (line ? Math.hypot(a.x - b.x, a.z - b.z) < 0.2 : Math.abs(a.x - b.x) < 0.04 || (tool !== 'wheel' && Math.abs(a.z - b.z) < 0.04)) { draw(); return; }
     commit();
     const r = { x0: Math.min(a.x, b.x), z0: Math.min(a.z, b.z), x1: Math.max(a.x, b.x), z1: Math.max(a.z, b.z) };
@@ -516,7 +535,9 @@ cv.addEventListener('pointerup', () => {
     if (tool === 'zone') { hole.zones.push({ ...clone(ZONE_KINDS[zoneKind].z), ...r, ...(zoneShape === 'oval' ? { shape: 'oval' as const } : {}) }); sel = { t: 'zone', i: hole.zones.length - 1 }; }
     else if (tool === 'block') { (hole.blocks ??= []).push({ ...r, height: 0.4, colour: '#8a8070' }); sel = { t: 'block', i: hole.blocks.length - 1 }; }
     else if (tool === 'bridge') { (hole.bridges ??= []).push({ a, b, width: 0.6, height: 0.3, style: 'arch' }); sel = { t: 'bridge', i: hole.bridges.length - 1 }; }
+    else if (tool === 'tunnel') { (hole.tunnels ??= []).push({ a, b }); sel = { t: 'tunnel', i: hole.tunnels.length - 1 }; }
     else if (gateKind === 'door') { const gate: Gate = { wall: { a, b }, period: 600, closed: 300, name: 'door' }; (hole.gates ??= []).push(gate); sel = { t: 'gate', i: hole.gates.length - 1 }; }
+    else if (gateKind === 'flap') { const gate: Gate = { wall: { a, b }, period: 1, closed: 1, name: 'flap' }; (hole.gates ??= []).push(gate); sel = { t: 'gate', i: hole.gates.length - 1 }; }
     else { const gate: Gate = { wall: { a: { x: r.x0, z: a.z }, b: { x: r.x1, z: a.z } }, period: 480, closed: 190, name: 'wheel' }; (hole.gates ??= []).push(gate); sel = { t: 'gate', i: hole.gates.length - 1 }; }
     changed();
   }
@@ -635,9 +656,17 @@ function draw(): void {
     const s = W(v), on = selected().some((x) => x.t === 'vertex' && same(x.p, v));
     g.fillStyle = on ? '#ff4030' : '#17130f'; g.strokeStyle = '#e8d8b8'; g.lineWidth = 1.5; g.fillRect(s.x - 4, s.y - 4, 8, 8); g.strokeRect(s.x - 4, s.y - 4, 8, 8);
   }
-  // Water wheels and sliding doors: a dashed bar across the gap.
+  // Water wheels and sliding doors: a dashed bar across the gap. Flaps: a solid bar and arrows the way through (to the left of a→b).
   for (const [i, gt] of (hole.gates ?? []).entries()) {
     const a = W(gt.wall.a), b = W(gt.wall.b), door = gt.name === 'door', col = door ? '#f0d890' : '#7ab8ff';
+    if (gt.name === 'flap') {
+      g.strokeStyle = isSel('gate', i) ? '#ff4030' : '#c8b870'; g.lineWidth = 4;
+      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, nx = dy / l, ny = -dx / l;   // screen y is down: the left normal of a→b
+      for (const u of l > 60 ? [0.25, 0.75] : [0.5]) arrow({ x: a.x + dx * u - nx * 10, y: a.y + dy * u - ny * 10 }, nx * 22, ny * 22, '#f0e8d8');
+      g.fillStyle = '#c8b870'; g.fillText('one-way', Math.min(a.x, b.x), Math.min(a.y, b.y) - 6);
+      continue;
+    }
     g.setLineDash([8, 5]); g.strokeStyle = isSel('gate', i) ? '#ff4030' : col; g.lineWidth = 4;
     g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.setLineDash([]);
     g.fillStyle = col; g.fillText(`${door ? 'door' : 'wheel'} ${(gt.closed / gt.period * 100).toFixed(0)}% shut`, Math.min(a.x, b.x), Math.min(a.y, b.y) - 6);
@@ -656,11 +685,22 @@ function draw(): void {
     const m = W({ x: (br.a.x + br.b.x) / 2, z: (br.a.z + br.b.z) / 2 });
     g.fillStyle = '#f0e8d8'; g.fillText(`bridge ${Math.round(br.height * 100)} cm${br.rails ? ', rails' : ''}`, m.x + br.width * view.scale / 2 + 4, m.y);
   }
+  // Tunnels: the mouth (a dark hole in a stone ring), a faint line underground, the exit (a pipe end and the way the ball comes out).
+  for (const [i, tn] of (hole.tunnels ?? []).entries()) {
+    const a = W(tn.a), b = W(tn.b), o = tunnelOut(tn), on = isSel('tunnel', i);
+    g.setLineDash([2, 5]); g.strokeStyle = on ? '#ff4030' : '#b8ae9c80'; g.lineWidth = 2; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#060505'; g.beginPath(); g.arc(a.x, a.y, Math.max(5, TUNNEL.r * view.scale), 0, Math.PI * 2); g.fill();
+    g.strokeStyle = on ? '#ff4030' : '#8a8478'; g.lineWidth = 3; g.stroke();
+    g.fillStyle = '#7d9a4a'; g.beginPath(); g.arc(b.x, b.y, 6, 0, Math.PI * 2); g.fill(); g.strokeStyle = on ? '#ff4030' : '#000'; g.lineWidth = 1.5; g.stroke();
+    arrow(b, o.x * 26, -o.z * 26, '#9ac060');
+    g.fillStyle = '#f0e8d8'; g.fillText('tunnel', a.x + 10, a.y - 8);
+  }
   // Posts.
   for (const [i, p] of hole.posts.entries()) {
     const s = W(p.at), k = POST_KINDS[p.kind ?? 'bamboo'];
     g.fillStyle = k.col; g.beginPath(); g.arc(s.x, s.y, Math.max(3, p.r * view.scale), 0, Math.PI * 2); g.fill();
     g.strokeStyle = isSel('post', i) ? '#ff4030' : '#000'; g.lineWidth = isSel('post', i) ? 3 : 1; g.stroke();
+    if (p.kind === 'drum') { g.fillStyle = '#e6dac0'; g.beginPath(); g.arc(s.x, s.y, Math.max(2, p.r * view.scale * 0.8), 0, Math.PI * 2); g.fill(); g.fillStyle = '#1a1410'; g.beginPath(); g.arc(s.x, s.y, Math.max(1, p.r * view.scale * 0.3), 0, Math.PI * 2); g.fill(); }
     const q = hole.posts[i - 1];
     if (p.kind === 'torii' && i % 2 === 1 && q?.kind === 'torii') { const t = W(q.at); g.strokeStyle = '#c4201a'; g.lineWidth = 4; g.beginPath(); g.moveTo(t.x, t.y); g.lineTo(s.x, s.y); g.stroke(); }
   }
@@ -693,6 +733,7 @@ function draw(): void {
   if (box) { const a = W(box.a), b = W(box.b); g.strokeStyle = '#ffd060'; g.lineWidth = 1; g.setLineDash([4, 3]); g.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y); g.setLineDash([]); }
   if (sel?.t === 'gate') { const gw = hole.gates?.[sel.i]?.wall; if (gw) for (const p of [gw.a, gw.b]) { const s = W(p); g.fillStyle = '#ff4030'; g.fillRect(s.x - 5, s.y - 5, 10, 10); } }
   if (sel?.t === 'bridge') { const br = hole.bridges?.[sel.i]; if (br) for (const p of [br.a, br.b]) { const s = W(p); g.fillStyle = '#ff4030'; g.fillRect(s.x - 5, s.y - 5, 10, 10); } }
+  if (sel?.t === 'tunnel' && !group.length) { const tn = hole.tunnels?.[sel.i]; if (tn) for (const p of [tn.a, tn.b]) { const s = W(p); g.strokeStyle = '#ff4030'; g.lineWidth = 2; g.strokeRect(s.x - 6, s.y - 6, 12, 12); } }
   // In progress: walls being drawn, a rectangle being dragged out.
   if (chain) {
     g.strokeStyle = '#ffd060'; g.lineWidth = 3; g.setLineDash([6, 4]);
@@ -702,7 +743,7 @@ function draw(): void {
   if (rect) {
     const a = W(rect.a), b = W(rect.b);
     g.strokeStyle = '#ffd060'; g.lineWidth = 2; g.setLineDash([6, 4]);
-    if (tool === 'bridge' || (tool === 'wheel' && gateKind === 'door')) { g.lineWidth = tool === 'bridge' ? 0.6 * view.scale : 4; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
+    if (tool === 'bridge' || tool === 'tunnel' || (tool === 'wheel' && lineGate())) { g.lineWidth = tool === 'bridge' ? 0.6 * view.scale : 4; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
     else if (tool === 'wheel') { g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, a.y); g.stroke(); } else g.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
     g.setLineDash([]);
   }
@@ -767,7 +808,7 @@ function drawGhost(o: HoleFile): void {
   for (const z of o.zones) { zonePath(z); g.stroke(); }
   for (const b of o.blocks ?? []) { const a = W({ x: b.x0, z: b.z1 }), c = W({ x: b.x1, z: b.z0 }); g.strokeRect(a.x, a.y, c.x - a.x, c.y - a.y); }
   g.lineWidth = 3;
-  for (const w of [...o.walls, ...(o.gates ?? []).map((gt) => gt.wall), ...(o.bridges ?? []).map((b) => ({ a: b.a, b: b.b }))]) { const a = W(w.a), b = W(w.b); g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
+  for (const w of [...o.walls, ...(o.gates ?? []).map((gt) => gt.wall), ...(o.bridges ?? []).map((b) => ({ a: b.a, b: b.b })), ...(o.tunnels ?? []).map((t) => ({ a: t.a, b: t.b }))]) { const a = W(w.a), b = W(w.b); g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
   g.lineWidth = 1.5;
   for (const p of o.posts) { const s = W(p.at); g.beginPath(); g.arc(s.x, s.y, Math.max(3, p.r * view.scale), 0, Math.PI * 2); g.stroke(); }
   for (const p of [o.tee, o.cup]) { const s = W(p); g.strokeRect(s.x - 7, s.y - 7, 14, 14); }
@@ -793,7 +834,16 @@ function problems(): string[] {
   if (solid(hole.tee, BALL.r)) out.push('The tee is inside a post or block');
   if (solid(hole.cup, BALL.cupR)) out.push('The cup is under a post or block');
   if (Math.hypot(hole.cup.x - hole.tee.x, hole.cup.z - hole.tee.z) < 1) out.push('The cup is very close to the tee');
-  for (const gt of hole.gates ?? []) if (gt.name !== 'door' && Math.abs(gt.wall.a.z - gt.wall.b.z) > 1e-6) out.push('A water wheel must run straight across (left to right)');
+  for (const gt of hole.gates ?? []) if (!freeGate(gt) && Math.abs(gt.wall.a.z - gt.wall.b.z) > 1e-6) out.push('A water wheel must run straight across (left to right)');
+  for (const tn of hole.tunnels ?? []) {
+    const near = (p: Vec2, q: Vec2, r: number) => Math.hypot(p.x - q.x, p.z - q.z) < r;
+    if (!insideWalls(h, tn.a) || !insideWalls(h, tn.b)) out.push('A tunnel end is outside the walls');
+    else if (wet(tn.a) || wet(tn.b)) out.push('A tunnel end is in the water');
+    if (solid(tn.b, BALL.r)) out.push('A tunnel comes out inside a post or block');
+    if ((hole.tunnels ?? []).some((m) => near(tn.b, m.a, TUNNEL.r + BALL.r))) out.push('A tunnel comes out on top of a tunnel mouth (the ball would drop straight back in)');
+    if (near(hole.tee, tn.a, TUNNEL.r + BALL.r)) out.push('The tee is on a tunnel mouth');
+    if (near(hole.cup, tn.a, TUNNEL.r + BALL.cupR) || near(hole.cup, tn.b, BALL.cupR + 0.05)) out.push('The cup is on top of a tunnel end');
+  }
   for (const br of hole.bridges ?? []) {
     const ex = br.b.x - br.a.x, ez = br.b.z - br.a.z, L = Math.hypot(ex, ez) || 1;
     for (const [p, s] of [[br.a, -1], [br.b, 1]] as const) if (wetAt(h, { x: p.x + (ex / L) * 0.1 * s, z: p.z + (ez / L) * 0.1 * s })) { out.push('A bridge end runs into the water: the ball can\'t get onto it'); break; }
@@ -877,7 +927,7 @@ const hex = (c: string | undefined, fallback: string) => (c && /^#[0-9a-f]{6}$/i
 function renderProps(): void {
   const p = $('props'); p.innerHTML = '';
   const title = $('propsTitle');
-  if (!sel || sel.t === 'corner' || sel.t === 'gateEnd' || sel.t === 'bridgeEnd') { title.textContent = 'Hole'; holeProps(p); return; }
+  if (!sel || sel.t === 'corner' || sel.t === 'gateEnd' || sel.t === 'bridgeEnd' || sel.t === 'tunnelEnd') { title.textContent = 'Hole'; holeProps(p); return; }
   if (group.length) {
     title.textContent = `${group.length + 1} selected`;
     p.append(row('', button('Delete', removeGroup), button('Duplicate', duplicate, 'Ctrl+D'), button('Copy', copy, 'Ctrl+C')),
@@ -914,12 +964,22 @@ function renderProps(): void {
     }
     case 'gate': {
       const gt = hole.gates![sel.i]!, door = gt.name === 'door';
+      const kind = row('Kind', select([['wheel', 'Water wheel (left to right only)'], ['door', 'Sliding door (shoji)'], ['flap', 'One-way flap']], gt.name === 'flap' ? 'flap' : door ? 'door' : 'wheel', (v) => {
+        const was = gt.name;
+        gt.name = v;
+        if (v === 'wheel') gt.wall.b = { x: gt.wall.b.x, z: gt.wall.a.z };   // wheels run straight across
+        if (v === 'flap') { gt.period = 1; gt.closed = 1; delete gt.offset; }   // always there, one way
+        else if (was === 'flap') { gt.period = v === 'door' ? 600 : 480; gt.closed = v === 'door' ? 300 : 190; }
+      }));
+      if (gt.name === 'flap') {
+        title.textContent = 'One-way flap';
+        p.append(kind, row('', button('Flip the way through', () => { commit(); const a = gt.wall.a; gt.wall.a = gt.wall.b; gt.wall.b = a; changed(); })),
+          Object.assign(document.createElement('div'), { className: 'note', textContent: 'A bamboo flap: a ball going the way the arrows point swings it up and rolls through; from the other side it\'s a wall.' }));
+        break;
+      }
       title.textContent = door ? 'Sliding door' : 'Water wheel';
       p.append(
-        row('Kind', select([['wheel', 'Water wheel (left to right only)'], ['door', 'Sliding door (shoji)']], door ? 'door' : 'wheel', (v) => {
-          gt.name = v;
-          if (v === 'wheel') gt.wall.b = { x: gt.wall.b.x, z: gt.wall.a.z };   // wheels run straight across
-        })),
+        kind,
         row('Turn (s)', input('number', gt.period / 240, (v) => { gt.period = Math.max(60, Math.round(num(v, gt.period / 240) * 240)); gt.closed = Math.min(gt.closed, gt.period - 24); }, { step: 0.25, min: 0.25 })),
         row('Shut (s)', input('number', gt.closed / 240, (v) => { gt.closed = Math.max(1, Math.min(gt.period - 24, Math.round(num(v, gt.closed / 240) * 240))); }, { step: 0.05, min: 0.05 })),
         row('Start (s)', input('number', (gt.offset ?? 0) / 240, (v) => { const o = Math.round(num(v, 0) * 240); if (o) gt.offset = o; else delete gt.offset; }, { step: 0.25 })),
@@ -941,6 +1001,20 @@ function renderProps(): void {
         row('Length', `${Math.hypot(br.b.x - br.a.x, br.b.z - br.a.z).toFixed(2)} m`),
         Object.assign(document.createElement('div'), { className: 'note', textContent: 'Arches climb and drop in one curve: too soft and the ball rolls back. Flat planks have short ramps at the ends. Without rails you can roll off the side. Drag the red squares to move the ends.' }),
       );
+      break;
+    }
+    case 'tunnel': {
+      const tn = hole.tunnels![sel.i]!, o = tunnelOut(tn);
+      title.textContent = 'Tunnel';
+      const dirs = document.createElement('div'); dirs.className = 'dirs';
+      for (const [dx, dz, ch] of [[-1, 1, '↖'], [0, 1, '↑'], [1, 1, '↗'], [-1, 0, '←'], [0, 0, '·'], [1, 0, '→'], [-1, -1, '↙'], [0, -1, '↓'], [1, -1, '↘']] as const) {
+        const l = Math.hypot(dx, dz);
+        const b = button(ch, () => { commit(); if (l) tn.out = { x: dx, z: dz }; else delete tn.out; changed(); }, l ? 'it comes out heading this way' : 'on the same way as the tunnel runs (mouth to exit)');
+        if (l ? !!tn.out && Math.abs(o.x - dx / l) < 0.05 && Math.abs(o.z - dz / l) < 0.05 : !tn.out) b.className = 'on';
+        dirs.append(b);
+      }
+      p.append(row('Comes out', dirs), row('Length', `${Math.hypot(tn.b.x - tn.a.x, tn.b.z - tn.a.z).toFixed(2)} m underground`),
+        Object.assign(document.createElement('div'), { className: 'note', textContent: 'Any ball that rolls over the mouth drops in, and a moment later rolls out of the pipe at the exit, a bit slower. Drag the red squares to move the ends.' }));
       break;
     }
   }
@@ -1016,7 +1090,7 @@ function setTool(t: Tool): void {
   tool = t; chain = null; rect = null;
   for (const b of $('tools').querySelectorAll('button')) b.classList.toggle('on', b.dataset.tool === t);
   const o = $('toolopts'); o.innerHTML = '';
-  if (t === 'wheel') o.append(row('Kind', Object.assign(select([['wheel', 'Water wheel'], ['door', 'Sliding door']], gateKind, () => {}), { onchange: (e: Event) => { gateKind = (e.target as HTMLSelectElement).value as typeof gateKind; } })));
+  if (t === 'wheel') o.append(row('Kind', Object.assign(select([['wheel', 'Water wheel'], ['door', 'Sliding door'], ['flap', 'One-way flap']], gateKind, () => {}), { onchange: (e: Event) => { gateKind = (e.target as HTMLSelectElement).value as typeof gateKind; } })));
   if (t === 'zone') o.append(row('Shape', Object.assign(select([['rect', 'Rectangle'], ['oval', 'Oval']], zoneShape, () => {}), { onchange: (e: Event) => { zoneShape = (e.target as HTMLSelectElement).value as typeof zoneShape; } })));
   if (t === 'zone') o.append(row('Kind', Object.assign(select(Object.entries(ZONE_KINDS).map(([k, v]) => [k, v.label]), zoneKind, () => {}), { onchange: (e: Event) => { zoneKind = (e.target as HTMLSelectElement).value as typeof zoneKind; } })));
   if (t === 'hills') {

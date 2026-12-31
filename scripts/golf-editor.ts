@@ -69,6 +69,26 @@ try {
   check((await ed<{ posts: unknown[] }>('hole')).posts.length === n0 + 2 && (await ed<unknown[]>('selected')).length === 2, 'Ctrl+C, Ctrl+V pastes a copy of both (selected)');
   await page.keyboard.press('Delete');
   check((await ed<{ posts: unknown[] }>('hole')).posts.length === n0, 'Delete removes the selected pair');
+  // New hazards: a tunnel (drag from the mouth to the exit), a one-way flap (Gate tool, kind flap; Flip turns it round), a taiko drum.
+  type V = { x: number; z: number };
+  type HZ = { tunnels?: { a: V; b: V }[]; gates?: { name?: string; wall: { a: V; b: V } }[]; posts: { kind?: string; r: number }[] };
+  await page.keyboard.press('Escape'); await page.keyboard.press('u'); await dragW([P0.x, P0.z], [P0.x, P0.z + 1]);
+  const tn = (await ed<HZ>('hole')).tunnels;
+  check(tn?.length === 1 && Math.abs(tn[0]!.b.z - tn[0]!.a.z - 1) < 0.051, 'the Tunnel tool drags out a tunnel, mouth to exit');
+  await page.keyboard.press('Delete');
+  check(!(await ed<HZ>('hole')).tunnels, 'Delete removes the tunnel');
+  await page.keyboard.press('h'); await (await page.$$('#toolopts select'))[0]!.select('flap');
+  await dragW([P0.x - 0.3, P0.z + 0.5], [P0.x + 0.3, P0.z + 0.5]);
+  const fl = (await ed<HZ>('hole')).gates?.at(-1);
+  check(fl?.name === 'flap' && fl.wall.a.x < fl.wall.b.x, 'the Gate tool makes a one-way flap');
+  await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('#props button')].find((b) => b.textContent?.startsWith('Flip'))!.click());
+  const fl2 = (await ed<HZ>('hole')).gates?.at(-1);
+  check(!!fl2 && fl2.wall.a.x > fl2.wall.b.x, 'Flip turns the flap round');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('p'); await (await page.$$('#toolopts select'))[0]!.select('drum'); await clickW(P0.x, P0.z + 0.5);
+  const dp = (await ed<HZ>('hole')).posts.at(-1);
+  check(dp?.kind === 'drum' && dp.r === 0.14, 'the Post tool places a taiko drum');
+  await page.keyboard.press('Delete');
   // Walls: an open wall is flagged; closing the loop clears it.
   await page.keyboard.press('w');
   await clickW(-0.5, 1.0); await clickW(0.5, 1.0);

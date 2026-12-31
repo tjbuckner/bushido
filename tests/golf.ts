@@ -1,5 +1,5 @@
 // Samurai mini-golf: balls stay in bounds and stop, every course hole can be made in par (par 3s in one), ground types and the wheel work.
-import { simulateShot, gateClosed, fromWater, terrainAt, newBall, stepBall, BALL, type Hole, type Vec2 } from '../src/golf/physics';
+import { simulateShot, gateClosed, fromWater, terrainAt, newBall, shoot, stepBall, tunnelTicks, BALL, type Hole, type Vec2 } from '../src/golf/physics';
 import { COURSE, TEST_HOLES } from '../src/golf/holes';
 import { bestScore, hasAce, holeBounds, ringDirs, teeShotFaults } from '../src/golf/plan';
 import { Round, MAX_STROKES } from '../src/golf/round';
@@ -75,6 +75,27 @@ const shut = Array.from({ length: g.period }, (_, k) => k).find((k) => gateClose
 const open = Array.from({ length: g.period }, (_, k) => k).find((k) => !gateClosed(g, k) && !gateClosed(g, k + 200))!;
 const blocked = simulateShot(wh, { x: 0, z: 3.6 }, { x: 0, z: 1 }, 0.5, 240 * 30, shut).ball, through = simulateShot(wh, { x: 0, z: 3.6 }, { x: 0, z: 1 }, 0.5, 240 * 30, open).ball;
 check(blocked.pos.z < 4.5 && through.pos.z > 4.5, `the wheel blocks a putt when a paddle is down and lets it through between (z ${blocked.pos.z.toFixed(2)} / ${through.pos.z.toFixed(2)})`);
+{
+  // Bumpers, one-way flaps and tunnels, in a plain 4 x 11 m box.
+  const box = (more: Partial<Hole>): Hole => ({ name: 'box', jp: '', par: 2, tee: { x: 0, z: 0 }, cup: { x: 1.5, z: 9.5 }, posts: [], zones: [],
+    walls: [{ a: { x: -2, z: -1 }, b: { x: 2, z: -1 } }, { a: { x: 2, z: -1 }, b: { x: 2, z: 10 } }, { a: { x: 2, z: 10 }, b: { x: -2, z: 10 } }, { a: { x: -2, z: 10 }, b: { x: -2, z: -1 } }], ...more });
+  // A drum sends a ball back faster than it hit; a pillar the same size sends it back slower.
+  const back = (kind: 'drum' | 'pillar') => { const b = newBall({ x: 0, z: 1 }); shoot(b, { x: 0, z: 1 }, 0.3); const h = box({ posts: [{ at: { x: 0, z: 2 }, r: 0.15, kind }] }); let ev = ''; for (let i = 0; i < 240 && b.vel.z > 0; i++) ev = stepBall(b, h) ?? ev; return { v: -b.vel.z, ev }; };
+  const drum = back('drum'), pillar = back('pillar'), hit = 0.3 * BALL.maxSpeed;
+  check(drum.v > hit && pillar.v < hit && drum.ev === 'drum', `a taiko drum kicks the ball back faster than it hit (${drum.v.toFixed(2)} m/s vs ${pillar.v.toFixed(2)} off a pillar, ${hit.toFixed(2)} in)`);
+  // A flap across the lane at z 2 (drawn left to right: the way through is to its left, up the lane): a putt goes through, and can't come back.
+  const fl = box({ gates: [{ wall: { a: { x: -2, z: 2 }, b: { x: 2, z: 2 } }, period: 1, closed: 1, name: 'flap' }] });
+  const up = simulateShot(fl, { x: 0, z: 1 }, { x: 0, z: 1 }, 0.4).ball, down = simulateShot(fl, { x: 0, z: 4 }, { x: 0, z: -1 }, 0.4).ball;
+  check(up.pos.z > 2.5 && down.pos.z > 2, `a one-way flap lets a putt through (to z ${up.pos.z.toFixed(2)}) but stops one coming back (z ${down.pos.z.toFixed(2)})`);
+  // A tunnel from (0, 2) to (1.5, 7), coming out heading up the lane: the ball vanishes for a moment and comes out there.
+  const tn = box({ tunnels: [{ a: { x: 0, z: 2 }, b: { x: 1.5, z: 7 }, out: { x: 0, z: 1 } }] });
+  const b = newBall({ x: 0, z: 0.5 }); shoot(b, { x: 0, z: 1 }, 0.5);
+  let gone = 0, evs: string[] = [];
+  for (let i = 0; i < 240 * 20 && b.state === 'rolling'; i++) { const e = stepBall(b, tn, i); if (e) evs.push(e); if (b.hidden) gone++; }
+  check(evs.includes('tunnel') && evs.includes('out') && gone === tunnelTicks(tn.tunnels![0]!) && Math.abs(b.pos.x - 1.5) < 1e-9 && b.pos.z > 7.2, `a tunnel swallows the ball and it rolls out of the far end (hidden ${gone} ticks, ended at ${b.pos.x.toFixed(2)}, ${b.pos.z.toFixed(2)})`);
+  const slow = simulateShot(tn, { x: 0, z: 1.7 }, { x: 0, z: 1 }, 0.15).ball;
+  check(slow.state === 'stopped' && slow.pos.z > 7.1, `even a ball that just dribbles in comes out and rolls clear of the exit (z ${slow.pos.z.toFixed(2)})`);
+}
 
 // The online round: everyone finishes a hole before the next; leavers don't hold it up; standings.
 {

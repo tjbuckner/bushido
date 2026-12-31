@@ -11,7 +11,9 @@ export interface Vec2 { x: number; z: number }
 /** A wall from a to b (the ball bounces off either side). */
 export interface Wall { a: Vec2; b: Vec2 }
 /** A round bumper (bamboo stalk, rock, lantern). */
-export interface Post { at: Vec2; r: number; kind?: 'bamboo' | 'pillar' | 'lantern' | 'rock' | 'torii' }   // kind: how the page draws it
+export interface Post { at: Vec2; r: number; kind?: 'bamboo' | 'pillar' | 'lantern' | 'rock' | 'torii' | 'drum' }   // kind: how the page draws it; a drum is a bumper (DRUM)
+/** A taiko drum bumper kicks the ball off faster than it hit: the bounce keeps all the speed into it, plus `kick` m/s. */
+export const DRUM = { kick: 0.9 };
 /** A solid block the page draws (a tower, a boat); its walls are listed in the hole's walls too. */
 export interface Block { x0: number; z0: number; x1: number; z1: number; height: number; colour: string }
 /**
@@ -61,8 +63,34 @@ export function bridgeRails(br: Bridge): Wall[] {
  * (tick + offset) mod period < closed, in ticks of the hole's 240 Hz clock: whole numbers, so every
  * screen agrees on exactly when it's shut.
  */
+/**
+ * A gate is a wall that is only there part of the time: shut for `closed` ticks of every `period`. Named "door" = a sliding
+ * shoji door, "flap" = a one-way flap (always shut, but a ball heading to the left of a→b swings it open and passes), else a water wheel.
+ */
 export interface Gate { wall: Wall; period: number; closed: number; offset?: number; name?: string }
 export const gateClosed = (g: Gate, tick: number): boolean => (tick + (g.offset ?? 0)) % g.period < g.closed;
+/** A one-way flap stops a ball only once it's on the far side heading back (the way through is to the left of a→b). */
+function flapStops(b: Ball, w: Wall): boolean {
+  const nx = w.a.z - w.b.z, nz = w.b.x - w.a.x;   // the left normal of a→b: the way through
+  return (b.pos.x - w.a.x) * nx + (b.pos.z - w.a.z) * nz > 0 && b.vel.x * nx + b.vel.z * nz < 0;
+}
+
+/**
+ * A tunnel: a mouth in the felt at `a`. A ball rolling over it drops in and, a moment later (as if rolling underground),
+ * comes out at `b` heading `out` (default: on from a toward b), at most as fast as it went in (TUNNEL).
+ */
+export interface Tunnel { a: Vec2; b: Vec2; out?: Vec2 }
+export const TUNNEL = { r: 0.11, speed: 1.5, keep: 0.85, min: 0.7, minTicks: 48, maxTicks: 480 };
+/** How long a ball is underground (ticks): the distance at TUNNEL.speed, within limits. */
+export function tunnelTicks(t: Tunnel): number {
+  const dx = t.b.x - t.a.x, dz = t.b.z - t.a.z;
+  return Math.max(TUNNEL.minTicks, Math.min(TUNNEL.maxTicks, Math.floor(Math.sqrt(dx * dx + dz * dz) / TUNNEL.speed / BALL.dt)));
+}
+/** The way a ball leaves a tunnel (unit vector). */
+export function tunnelOut(t: Tunnel): Vec2 {
+  const d = t.out ?? { x: t.b.x - t.a.x, z: t.b.z - t.a.z }, l = Math.sqrt(d.x * d.x + d.z * d.z) || 1;
+  return { x: d.x / l, z: d.z / l };
+}
 
 /**
  * Real hills: ground heights in whole millimetres at the corners of a grid `cell` metres square,
@@ -110,6 +138,7 @@ export interface Hole {
   roll?: number;            // the whole hole's rolling friction, x BALL.roll (polished wood < 1)
   terrain?: Terrain;        // real hills (none = flat)
   bridges?: Bridge[];
+  tunnels?: Tunnel[];
   /** Page colours: the checkered ground, the rails, the plinth (presentation only). */
   /** Looks only. scenery: the props round the hole (src/golf/scenery.ts). */
   look?: { ground: [string, string]; rail?: string; base?: string; scenery?: 'dojo' | 'bamboo' | 'pond' | 'castle' | 'zen' | 'mill' | 'snow' | 'torii' | 'beach' };
@@ -141,7 +170,8 @@ export const CUP = {
 
 /** drop/dropV: how far the ball has fallen into the cup (m) and how fast (m/s); 0 on the green. */
 /** mark/back: breadcrumbs along the shot (a dry spot, and one at least WATER_BACK before it): where a ball that goes in the water is dropped. */
-export interface Ball { pos: Vec2; vel: Vec2; state: 'rolling' | 'stopped' | 'sunk' | 'water'; last: Vec2; drop: number; dropV: number; mark: Vec2; back: Vec2 }
+/** hidden: ticks left inside a tunnel (it's already at the exit, waiting to come out; still 'rolling'). */
+export interface Ball { pos: Vec2; vel: Vec2; state: 'rolling' | 'stopped' | 'sunk' | 'water'; last: Vec2; drop: number; dropV: number; mark: Vec2; back: Vec2; hidden?: number }
 
 export const newBall = (at: Vec2): Ball => ({ pos: { ...at }, vel: { x: 0, z: 0 }, state: 'stopped', last: { ...at }, drop: 0, dropV: 0, mark: { ...at }, back: { ...at } });
 /** A ball in the water is dropped this far (or up to twice this) back along its path from where it went in. */
@@ -153,7 +183,7 @@ export function shoot(b: Ball, dir: Vec2, power: number): void {
   const s = Math.max(0, Math.min(1, power)) * BALL.maxSpeed;
   b.last = { ...b.pos }; b.mark = { ...b.pos }; b.back = { ...b.pos };
   b.vel = { x: (dir.x / len) * s, z: (dir.z / len) * s };
-  b.state = 'rolling'; b.drop = 0; b.dropV = 0;
+  b.state = 'rolling'; b.drop = 0; b.dropV = 0; b.hidden = 0;
 }
 
 /** Is p in the zone? (its rectangle, the oval inside it, or its polygon: even-odd rule) */
@@ -198,6 +228,20 @@ function collideWall(b: Ball, w: Wall): void {
   bounceOff(b, w.a.x + ex * t, w.a.z + ez * t, BALL.r);
 }
 
+/** A drum: bounce off the way bounceOff does, but leave with all the speed it came in with plus DRUM.kick. */
+function drumOff(b: Ball, cx: number, cz: number, reach: number): boolean {
+  const dx = b.pos.x - cx, dz = b.pos.z - cz, d2 = dx * dx + dz * dz;
+  if (d2 >= reach * reach) return false;
+  const d = Math.sqrt(d2) || 1e-6, nx = dx / d, nz = dz / d;
+  b.pos.x = cx + nx * reach; b.pos.z = cz + nz * reach;
+  const vn = b.vel.x * nx + b.vel.z * nz;
+  if (vn >= 0) return false;
+  const out = -vn + DRUM.kick;
+  b.vel.x += (out - vn) * nx; b.vel.z += (out - vn) * nz;
+  const sp = Math.sqrt(b.vel.x * b.vel.x + b.vel.z * b.vel.z);
+  if (sp > BALL.maxSpeed) { b.vel.x *= BALL.maxSpeed / sp; b.vel.z *= BALL.maxSpeed / sp; }
+  return true;
+}
 /** Bounce off the nearest point (cx, cz) if the ball is within `reach` of it. */
 function bounceOff(b: Ball, cx: number, cz: number, reach: number): void {
   const dx = b.pos.x - cx, dz = b.pos.z - cz, d2 = dx * dx + dz * dz;
@@ -212,8 +256,10 @@ function bounceOff(b: Ball, cx: number, cz: number, reach: number): void {
 }
 
 /** One physics step. Returns events for sound and effects. */
-export function stepBall(b: Ball, h: Hole, tick = 0): 'wall' | 'lip' | 'sunk' | 'water' | null {
+export type BallEvent = 'wall' | 'lip' | 'sunk' | 'water' | 'drum' | 'tunnel' | 'out';
+export function stepBall(b: Ball, h: Hole, tick = 0): BallEvent | null {
   if (b.state !== 'rolling') return null;
+  if (b.hidden) { b.hidden--; return b.hidden ? null : 'out'; }   // underground
   const dt = BALL.dt, g = ground(h, b.pos);
   g.f *= h.roll ?? 1;
   // Slope pulls; friction slows it along its direction of travel.
@@ -222,14 +268,23 @@ export function stepBall(b: Ball, h: Hole, tick = 0): 'wall' | 'lip' | 'sunk' | 
   const fr = BALL.roll * g.f * dt;
   if (sp > fr) { b.vel.x -= (b.vel.x / sp) * fr; b.vel.z -= (b.vel.z / sp) * fr; } else { b.vel.x = 0; b.vel.z = 0; }
   b.pos.x += b.vel.x * dt; b.pos.z += b.vel.z * dt;
-  let ev: 'wall' | 'lip' | null = null;
+  let ev: BallEvent | null = null, drum = false;
   const before = b.vel.x * b.vel.x + b.vel.z * b.vel.z;
   for (const w of h.walls) collideWall(b, w);
-  for (const p of h.posts) bounceOff(b, p.at.x, p.at.z, p.r + BALL.r);
-  if (h.gates) for (const gt of h.gates) if (gateClosed(gt, tick)) collideWall(b, gt.wall);
+  for (const p of h.posts) if (p.kind === 'drum') drum = drumOff(b, p.at.x, p.at.z, p.r + BALL.r) || drum; else bounceOff(b, p.at.x, p.at.z, p.r + BALL.r);
+  if (h.gates) for (const gt of h.gates) if (gateClosed(gt, tick) && (gt.name !== 'flap' || flapStops(b, gt.wall))) collideWall(b, gt.wall);
   if (h.bridges) for (const br of h.bridges) if (br.rails) for (const w of bridgeRails(br)) collideWall(b, w);
   const after = b.vel.x * b.vel.x + b.vel.z * b.vel.z;
-  if (after < before * 0.9 && before > 0.2) ev = 'wall';
+  if (drum) ev = 'drum'; else if (after < before * 0.9 && before > 0.2) ev = 'wall';
+  // Tunnels: over a mouth = in; it waits underground (hidden) and comes out at the exit.
+  if (h.tunnels) for (const t of h.tunnels) {
+    const tx = b.pos.x - t.a.x, tz = b.pos.z - t.a.z;
+    if (tx * tx + tz * tz >= TUNNEL.r * TUNNEL.r) continue;
+    const o = tunnelOut(t), sp = Math.sqrt(after), s = Math.max(TUNNEL.min, Math.min(BALL.maxSpeed, sp * TUNNEL.keep));
+    b.pos = { x: t.b.x, z: t.b.z }; b.vel = { x: o.x * s, z: o.z * s }; b.drop = 0; b.dropV = 0;
+    b.mark = { ...b.pos }; b.back = { ...b.pos }; b.hidden = tunnelTicks(t);
+    return 'tunnel';
+  }
   // The cup (see CUP).
   const cx = h.cup.x - b.pos.x, cz = h.cup.z - b.pos.z, d2 = cx * cx + cz * cz, R = BALL.cupR;
   const over = d2 < R * R;

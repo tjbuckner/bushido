@@ -66,6 +66,12 @@ export const sfx = {
   clappers(vol = 1): void {
     for (const at of [0, 0.32]) { tone(1900, 1700, 0.06, 0.35 * vol, at, 'square'); hiss(3500, 4, 0.05, 0.4 * vol, at); tone(800, 700, 0.1, 0.25 * vol, at, 'triangle'); }
   },
+  /** Off a taiko drum bumper: don! (a deep boom and the slap of the hide). */
+  drum(vol = 1): void { tone(130, 62, 0.45, 0.6 * vol); tone(260, 150, 0.12, 0.18 * vol, 0, 'triangle'); hiss(420, 1, 0.14, 0.35 * vol, 0, 'lowpass'); },
+  /** Down a tunnel: a hollow clonk, then a rumble underground. */
+  tunnel(vol = 1): void { tone(300, 140, 0.18, 0.3 * vol, 0, 'triangle'); hiss(200, 1.2, 0.9, 0.2 * vol, 0.06, 'lowpass'); },
+  /** Out of the tunnel's pipe: a little pop. */
+  pop(vol = 1): void { tone(280, 560, 0.08, 0.25 * vol, 0, 'triangle'); hiss(1400, 2, 0.05, 0.15 * vol); },
   /** Holed at par or better: a bright little chime. */
   chime(vol = 1): void { [784, 988, 1319].forEach((f, i) => tone(f, f, 0.5, 0.18 * vol, 0.35 + i * 0.09, 'triangle')); },
 };

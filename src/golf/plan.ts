@@ -32,22 +32,31 @@ export function distanceField(h: Hole): (p: Vec2) => number {
     && h.posts.every((q) => { const dx = p.x - q.at.x, dz = p.z - q.at.z; return Math.sqrt(dx * dx + dz * dz) > q.r + BALL.r * 0.8; });
   const d = new Float64Array(nx * nz).fill(Infinity), ok = new Uint8Array(nx * nz);
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) ok[i * nz + j] = open(at(i, j)) ? 1 : 0;
-  const ci = Math.floor((h.cup.x - bb.x0) / G), cj = Math.floor((h.cup.z - bb.z0) / G);
-  let q: number[] = [ci * nz + cj];
-  d[ci * nz + cj] = 0;
-  while (q.length) {
-    const next: number[] = [];
-    for (const c of q) {
-      const i = Math.floor(c / nz), j = c % nz;
-      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const a = i + di, b = j + dj, n = a * nz + b;
-        if (a < 0 || b < 0 || a >= nx || b >= nz || !ok[n] || d[n]! <= d[c]! + G) continue;
-        d[n] = d[c]! + G; next.push(n);
+  const cell = (p: Vec2) => { const i = Math.floor((p.x - bb.x0) / G), j = Math.floor((p.z - bb.z0) / G); return i < 0 || j < 0 || i >= nx || j >= nz ? -1 : i * nz + j; };
+  const spread = (q: number[]) => {
+    while (q.length) {
+      const next: number[] = [];
+      for (const c of q) {
+        const i = Math.floor(c / nz), j = c % nz;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const a = i + di, b = j + dj, n = a * nz + b;
+          if (a < 0 || b < 0 || a >= nx || b >= nz || !ok[n] || d[n]! <= d[c]! + G) continue;
+          d[n] = d[c]! + G; next.push(n);
+        }
       }
+      q = next;
     }
-    q = next;
+  };
+  const c0 = cell(h.cup);
+  if (c0 >= 0) { d[c0] = 0; spread([c0]); }
+  // Tunnels: a mouth is as close as its exit (repeat, so tunnels leading to tunnels count too).
+  for (let pass = 0; pass <= (h.tunnels?.length ?? 0); pass++) {
+    const seeds: number[] = [];
+    for (const t of h.tunnels ?? []) { const m = cell(t.a), e = cell(t.b); if (m >= 0 && e >= 0 && d[e]! + G < d[m]!) { d[m] = d[e]! + G; seeds.push(m); } }
+    if (!seeds.length) break;
+    spread(seeds);
   }
-  return (p) => { const i = Math.floor((p.x - bb.x0) / G), j = Math.floor((p.z - bb.z0) / G); return i < 0 || j < 0 || i >= nx || j >= nz ? Infinity : d[i * nz + j]!; };
+  return (p) => { const c = cell(p); return c < 0 ? Infinity : d[c]!; };
 }
 
 /** Directions all the way round (unit vectors from points on a square: no trig). */
