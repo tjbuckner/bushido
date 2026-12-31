@@ -1,5 +1,5 @@
 // Samurai mini-golf: balls stay in bounds and stop, every course hole can be made in par (par 3s in one), ground types and the wheel work.
-import { simulateShot, gateClosed, fromWater, terrainAt, newBall, shoot, stepBall, tunnelTicks, BALL, type Hole, type Vec2 } from '../src/golf/physics';
+import { simulateShot, gateClosed, fromWater, terrainAt, newBall, shoot, stepBall, tunnelTicks, wetAt, BALL, type Hole, type Vec2 } from '../src/golf/physics';
 import { COURSE, TEST_HOLES } from '../src/golf/holes';
 import { bestScore, hasAce, holeBounds, ringDirs, teeShotFaults } from '../src/golf/plan';
 import { Round, MAX_STROKES } from '../src/golf/round';
@@ -49,7 +49,7 @@ check(simulateShot(t, { x: 0.9, z: 3.8 }, { x: 0, z: 1 }, 0.4).ball.state === 'w
     const b = simulateShot(h, h.tee, d, p).ball;
     if (b.state !== 'water') continue;
     n++; fromWater(b);
-    const wetHere = h.zones.some((z) => z.water && b.pos.x >= Math.min(z.x0, z.x1) && b.pos.x <= Math.max(z.x0, z.x1) && b.pos.z >= Math.min(z.z0, z.z1) && b.pos.z <= Math.max(z.z0, z.z1));
+    const wetHere = wetAt(h, b.pos);   // the physics' own test: ovals, shapes, and dry bridge decks over the water
     const bb = holeBounds(h);
     if (wetHere || b.pos.x < bb.x0 || b.pos.x > bb.x1 || b.pos.z < bb.z0 || b.pos.z > bb.z1) bad++;
   }

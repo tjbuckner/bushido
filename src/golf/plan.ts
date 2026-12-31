@@ -1,4 +1,4 @@
-import { BALL, newBall, shoot, simulateShot, stepBall, wetAt, type Hole, type Vec2 } from './physics';
+import { BALL, bridgeRails, newBall, shoot, simulateShot, stepBall, wetAt, type Hole, type Vec2 } from './physics';
 
 /**
  * Shot planning, for the putting bot (online tests, solo practice partner) and tests/golf.ts:
@@ -33,6 +33,10 @@ export function distanceField(h: Hole): (p: Vec2) => number {
   const d = new Float64Array(nx * nz).fill(Infinity), ok = new Uint8Array(nx * nz);
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) ok[i * nz + j] = open(at(i, j)) ? 1 : 0;
   const cell = (p: Vec2) => { const i = Math.floor((p.x - bb.x0) / G), j = Math.floor((p.z - bb.z0) / G); return i < 0 || j < 0 || i >= nx || j >= nz ? -1 : i * nz + j; };
+  // Bridge rails are thin walls the grid can step straight through: block any step that crosses one.
+  const rails = (h.bridges ?? []).filter((br) => br.rails).flatMap(bridgeRails);
+  const side = (p: Vec2, a: Vec2, b: Vec2) => (b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x);
+  const crosses = (p: Vec2, q: Vec2) => rails.some((w) => side(p, w.a, w.b) * side(q, w.a, w.b) < 0 && side(w.a, p, q) * side(w.b, p, q) < 0);
   const spread = (q: number[]) => {
     while (q.length) {
       const next: number[] = [];
@@ -41,6 +45,7 @@ export function distanceField(h: Hole): (p: Vec2) => number {
         for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
           const a = i + di, b = j + dj, n = a * nz + b;
           if (a < 0 || b < 0 || a >= nx || b >= nz || !ok[n] || d[n]! <= d[c]! + G) continue;
+          if (rails.length && crosses(at(i, j), at(a, b))) continue;
           d[n] = d[c]! + G; next.push(n);
         }
       }
@@ -74,6 +79,13 @@ export function ringDirs(n: number): Vec2[] {
 /** The best single shot from `from` at hole time `tick`: holes it if it can, else ends closest (walking distance). */
 export function bestShot(h: Hole, from: Vec2, tick: number, dist = distanceField(h), dirs = ringDirs(48), powers = 12): { dir: Vec2; power: number; sinks: boolean } {
   let best = { dir: { x: 0, z: 1 }, power: 0.3, sinks: false }, bestD = Infinity;
+  // A short putt goes straight at the cup, softest first, like a person would (not a full-power bank shot
+  // that only works with perfect aim); longer shots search all round.
+  const cx = h.cup.x - from.x, cz = h.cup.z - from.z, cl = Math.sqrt(cx * cx + cz * cz);
+  if (cl > 1e-6 && cl < 1.5) {
+    const dir = { x: cx / cl, z: cz / cl };
+    for (let i = 1; i <= powers * 2; i++) if (simulateShot(h, from, dir, i / (powers * 2), 240 * 30, tick).ball.state === 'sunk') return { dir, power: i / (powers * 2), sinks: true };
+  }
   for (const dir of dirs) for (let i = 1; i <= powers; i++) {
     const power = i / powers, b = simulateShot(h, from, dir, power, 240 * 30, tick).ball;
     if (b.state === 'sunk') return { dir, power, sinks: true };
