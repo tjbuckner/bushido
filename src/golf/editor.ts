@@ -6,15 +6,15 @@
  *
  * View: x to the right, z up the screen (the tee at the bottom, the hole running away from you, as in the game).
  */
-import { BALL, HILL_G, terrainAt, type Gate, type Post, type Terrain, type Vec2, type Zone } from './physics';
+import { BALL, HILL_G, onBridge, terrainAt, wetAt, type Bridge, type Gate, type Post, type Terrain, type Vec2, type Zone } from './physics';
 import { DRAFT_KEY, THEMES, flatTerrain, formatHole, fromFile, groundColour, isLevel, resampleTerrain, type HoleFile, type ThemeId } from './holefile';
 import { insideWalls } from './plan';
 
-type Tool = 'select' | 'wall' | 'zone' | 'post' | 'block' | 'wheel' | 'tee' | 'cup' | 'hills';
+type Tool = 'select' | 'wall' | 'zone' | 'post' | 'block' | 'wheel' | 'tee' | 'cup' | 'hills' | 'bridge';
 type BrushMode = 'raise' | 'lower' | 'smooth' | 'flatten' | 'ramp';
 type Sel =
   | { t: 'tee' } | { t: 'cup' } | { t: 'vertex'; p: Vec2 } | { t: 'wall'; i: number } | { t: 'post'; i: number }
-  | { t: 'zone'; i: number } | { t: 'block'; i: number } | { t: 'gate'; i: number }
+  | { t: 'zone'; i: number } | { t: 'block'; i: number } | { t: 'gate'; i: number } | { t: 'bridge'; i: number } | { t: 'bridgeEnd'; i: number; k: 0 | 1 }
   | { t: 'corner'; of: 'zone' | 'block'; i: number; k: number } | { t: 'gateEnd'; i: number; k: 0 | 1 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -27,7 +27,7 @@ let hole: HoleFile = blankHole();
 let saved = '';           // the file as last loaded/saved: anything else is unsaved
 let tool: Tool = 'select';
 let sel: Sel | null = null;
-let zoneKind: keyof typeof ZONE_KINDS = 'sand', postKind: NonNullable<Post['kind']> = 'bamboo';
+let zoneKind: keyof typeof ZONE_KINDS = 'sand', postKind: NonNullable<Post['kind']> = 'bamboo', gateKind: 'wheel' | 'door' = 'wheel';
 let snapStep = 0.05;
 const undo: string[] = [], redo: string[] = [];
 const view = { scale: 60, ox: 0, oy: 0 };
@@ -62,7 +62,8 @@ const POST_KINDS: Record<NonNullable<Post['kind']>, { label: string; r: number; 
   lantern: { label: 'Stone lantern', r: 0.16, col: '#9a9486' }, rock: { label: 'Rock', r: 0.25, col: '#6a675f' },
   torii: { label: 'Torii gate (a pair)', r: 0.07, col: '#c4201a' },
 };
-const TOOLS: [Tool, string, string][] = [['select', 'Select', 'V'], ['wall', 'Walls', 'W'], ['zone', 'Ground', 'Z'], ['hills', 'Hills', 'R'], ['post', 'Post', 'P'], ['block', 'Block', 'B'], ['wheel', 'Wheel', 'H'], ['tee', 'Tee', 'T'], ['cup', 'Cup', 'C']];
+const TOOLS: [Tool, string, string][] = [['select', 'Select', 'V'], ['wall', 'Walls', 'W'], ['zone', 'Ground', 'Z'], ['hills', 'Hills', 'R'], ['bridge', 'Bridge', 'K'], ['post', 'Post', 'P'], ['block', 'Block', 'B'], ['wheel', 'Gate', 'H'], ['tee', 'Tee', 'T'], ['cup', 'Cup', 'C']];
+const BRIDGE_STYLES: [NonNullable<Bridge['style']>, string][] = [['arch', 'Red arch (taiko bridge)'], ['stone', 'Stone arch'], ['plank', 'Flat planks']];
 const HINTS: Record<Tool, string> = {
   select: 'Click to select, drag to move. Corners of ground and blocks resize. Double-click a wall to add a corner.',
   wall: 'Click to add corners; click the first corner to close the loop. Right-click, Enter or Esc to stop.',
@@ -70,7 +71,8 @@ const HINTS: Record<Tool, string> = {
   hills: 'Paint hills: drag to raise, lower, smooth or flatten; Ramp = drag from the low end to the high end. Lines are every 5 cm of height.',
   post: 'Click to place (pick the kind on the left).',
   block: 'Drag out a solid block (a tower, a boat): the ball bounces off its sides.',
-  wheel: 'Drag across a channel (left to right) for a turning water wheel that blocks it part of the time.',
+  wheel: 'Water wheel: drag across a channel (left to right). Sliding door: drag across a gap, any direction. Both block it part of the time.',
+  bridge: 'Drag from one end of the bridge to the other (over water, a ball on the deck stays dry). Then set its style, width, height and rails under Bridge.',
   tee: 'Click where the ball starts.', cup: 'Click where the cup goes.',
 };
 
@@ -151,6 +153,7 @@ function removeSel(): void {
     case 'zone': hole.zones.splice(sel.i, 1); break;
     case 'block': hole.blocks?.splice(sel.i, 1); if (!hole.blocks?.length) delete hole.blocks; break;
     case 'gate': hole.gates?.splice(sel.i, 1); if (!hole.gates?.length) delete hole.gates; break;
+    case 'bridge': hole.bridges?.splice(sel.i, 1); if (!hole.bridges?.length) delete hole.bridges; break;
     default: undo.pop(); return;   // the tee and cup stay
   }
   sel = null; changed();
@@ -161,6 +164,7 @@ function duplicate(): void {
   if (sel.t === 'post') { commit(); const p = clone(hole.posts[sel.i]!); p.at.x += off; hole.posts.push(p); sel = { t: 'post', i: hole.posts.length - 1 }; }
   else if (sel.t === 'zone') { commit(); const z = clone(hole.zones[sel.i]!); z.x0 += off; z.x1 += off; hole.zones.push(z); sel = { t: 'zone', i: hole.zones.length - 1 }; }
   else if (sel.t === 'block' && hole.blocks) { commit(); const b = clone(hole.blocks[sel.i]!); b.x0 += off; b.x1 += off; hole.blocks.push(b); sel = { t: 'block', i: hole.blocks.length - 1 }; }
+  else if (sel.t === 'bridge' && hole.bridges) { commit(); const b = clone(hole.bridges[sel.i]!); b.a.x += off; b.b.x += off; hole.bridges.push(b); sel = { t: 'bridge', i: hole.bridges.length - 1 }; }
   else return;
   changed();
 }
@@ -244,6 +248,7 @@ function pick(x: number, y: number): Sel | null {
     if (r) for (const [k, c] of corners(r).entries()) if (px(Math.hypot(c.x - w.x, c.z - w.z)) < 8) return { t: 'corner', of: sel.t, i: sel.i, k };
   }
   if (sel && sel.t === 'gate') { const gw = hole.gates?.[sel.i]?.wall; if (gw) for (const k of [0, 1] as const) { const c = k ? gw.b : gw.a; if (px(Math.hypot(c.x - w.x, c.z - w.z)) < 8) return { t: 'gateEnd', i: sel.i, k }; } }
+  if (sel && sel.t === 'bridge') { const br = hole.bridges?.[sel.i]; if (br) for (const k of [0, 1] as const) { const c = k ? br.b : br.a; if (px(Math.hypot(c.x - w.x, c.z - w.z)) < 8) return { t: 'bridgeEnd', i: sel.i, k }; } }
   if (px(Math.hypot(hole.cup.x - w.x, hole.cup.z - w.z)) < 10) return { t: 'cup' };
   if (px(Math.hypot(hole.tee.x - w.x, hole.tee.z - w.z)) < 10) return { t: 'tee' };
   for (let i = hole.posts.length - 1; i >= 0; i--) { const p = hole.posts[i]!; if (px(Math.hypot(p.at.x - w.x, p.at.z - w.z)) < px(p.r) + 4) return { t: 'post', i }; }
@@ -251,6 +256,7 @@ function pick(x: number, y: number): Sel | null {
   for (let i = hole.walls.length - 1; i >= 0; i--) { const wl = hole.walls[i]!; if (px(segDist(w, wl.a, wl.b)) < 6) return { t: 'wall', i }; }
   for (let i = (hole.gates?.length ?? 0) - 1; i >= 0; i--) { const gw = hole.gates![i]!.wall; if (px(segDist(w, gw.a, gw.b)) < 6) return { t: 'gate', i }; }
   for (let i = (hole.blocks?.length ?? 0) - 1; i >= 0; i--) if (inRect(hole.blocks![i]!, w)) return { t: 'block', i };
+  for (let i = (hole.bridges?.length ?? 0) - 1; i >= 0; i--) if (onBridge(hole.bridges![i]!, w.x, w.z, 4 / view.scale)) return { t: 'bridge', i };
   for (let i = hole.zones.length - 1; i >= 0; i--) if (inRect(hole.zones[i]!, w)) return { t: 'zone', i };
   return null;
 }
@@ -279,7 +285,14 @@ function applyDrag(w: Vec2): void {
     case 'zone': moveRect(hole.zones[s.i]!); break;
     case 'block': moveRect(hole.blocks![s.i]!); break;
     case 'gate': { const gw = hole.gates![s.i]!.wall, dd = shift(gw.a); gw.a = { x: gw.a.x + dd.x, z: gw.a.z + dd.z }; gw.b = { x: gw.b.x + dd.x, z: gw.b.z + dd.z }; break; }
-    case 'gateEnd': { const gw = hole.gates![s.i]!.wall, p = snapP(w); if (s.k) { gw.b = { x: p.x, z: gw.a.z }; } else { gw.a = { x: p.x, z: gw.b.z }; } break; }
+    case 'gateEnd': {
+      const gw = hole.gates![s.i]!.wall, p = snapP(w);
+      if (hole.gates![s.i]!.name === 'door') { if (s.k) gw.b = p; else gw.a = p; }   // doors go any way; wheels stay level
+      else if (s.k) gw.b = { x: p.x, z: gw.a.z }; else gw.a = { x: p.x, z: gw.b.z };
+      break;
+    }
+    case 'bridge': { const br = hole.bridges![s.i]!, dd = shift(br.a); br.a = { x: br.a.x + dd.x, z: br.a.z + dd.z }; br.b = { x: br.b.x + dd.x, z: br.b.z + dd.z }; break; }
+    case 'bridgeEnd': { const br = hole.bridges![s.i]!; br[s.k ? 'b' : 'a'] = snapP(w); break; }
     case 'corner': {
       const r = s.of === 'zone' ? hole.zones[s.i]! : hole.blocks![s.i]!, p = snapP(w);
       if (s.k === 0 || s.k === 3) r.x0 = p.x; else r.x1 = p.x;
@@ -290,7 +303,7 @@ function applyDrag(w: Vec2): void {
 }
 let vertexTo: Vec2 = { x: 0, z: 0 };   // where the last vertex drag put the corner
 /** What a drag selects when it ends (a corner handle keeps its zone selected). */
-const settle = (s: Sel): Sel => (s.t === 'corner' ? { t: s.of, i: s.i } : s.t === 'gateEnd' ? { t: 'gate', i: s.i } : s.t === 'vertex' ? { t: 'vertex', p: { ...vertexTo } } : s);
+const settle = (s: Sel): Sel => (s.t === 'corner' ? { t: s.of, i: s.i } : s.t === 'gateEnd' ? { t: 'gate', i: s.i } : s.t === 'bridgeEnd' ? { t: 'bridge', i: s.i } : s.t === 'vertex' ? { t: 'vertex', p: { ...vertexTo } } : s);
 
 // ---- mouse ----
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -322,7 +335,7 @@ cv.addEventListener('pointerdown', (e) => {
       changed(false);
       break;
     }
-    case 'zone': case 'block': case 'wheel': rect = { a: snapP(w), b: snapP(w) }; break;
+    case 'zone': case 'block': case 'wheel': case 'bridge': rect = { a: snapP(w), b: snapP(w) }; break;
     case 'post': {
       commit();
       const p = snapP(w), k = POST_KINDS[postKind];
@@ -362,11 +375,14 @@ cv.addEventListener('pointerup', () => {
   if (drag) { const d = drag; drag = null; if (d.moved) { sel = settle(d.sel); changed(); } return; }
   if (rect) {
     const { a, b } = rect; rect = null;
-    if (Math.abs(a.x - b.x) < 0.04 || (tool !== 'wheel' && Math.abs(a.z - b.z) < 0.04)) { draw(); return; }
+    const line = tool === 'bridge' || (tool === 'wheel' && gateKind === 'door');   // dragged as a line, any direction
+    if (line ? Math.hypot(a.x - b.x, a.z - b.z) < 0.2 : Math.abs(a.x - b.x) < 0.04 || (tool !== 'wheel' && Math.abs(a.z - b.z) < 0.04)) { draw(); return; }
     commit();
     const r = { x0: Math.min(a.x, b.x), z0: Math.min(a.z, b.z), x1: Math.max(a.x, b.x), z1: Math.max(a.z, b.z) };
     if (tool === 'zone') { hole.zones.push({ ...clone(ZONE_KINDS[zoneKind].z), ...r }); sel = { t: 'zone', i: hole.zones.length - 1 }; }
     else if (tool === 'block') { (hole.blocks ??= []).push({ ...r, height: 0.4, colour: '#8a8070' }); sel = { t: 'block', i: hole.blocks.length - 1 }; }
+    else if (tool === 'bridge') { (hole.bridges ??= []).push({ a, b, width: 0.6, height: 0.3, style: 'arch' }); sel = { t: 'bridge', i: hole.bridges.length - 1 }; }
+    else if (gateKind === 'door') { const gate: Gate = { wall: { a, b }, period: 600, closed: 300, name: 'door' }; (hole.gates ??= []).push(gate); sel = { t: 'gate', i: hole.gates.length - 1 }; }
     else { const gate: Gate = { wall: { a: { x: r.x0, z: a.z }, b: { x: r.x1, z: a.z } }, period: 480, closed: 190, name: 'wheel' }; (hole.gates ??= []).push(gate); sel = { t: 'gate', i: hole.gates.length - 1 }; }
     changed();
   }
@@ -475,12 +491,26 @@ function draw(): void {
     const s = W(v), on = sel?.t === 'vertex' && same(sel.p, v);
     g.fillStyle = on ? '#ff4030' : '#17130f'; g.strokeStyle = '#e8d8b8'; g.lineWidth = 1.5; g.fillRect(s.x - 4, s.y - 4, 8, 8); g.strokeRect(s.x - 4, s.y - 4, 8, 8);
   }
-  // Water wheels: a dashed bar across the channel.
+  // Water wheels and sliding doors: a dashed bar across the gap.
   for (const [i, gt] of (hole.gates ?? []).entries()) {
-    const a = W(gt.wall.a), b = W(gt.wall.b);
-    g.setLineDash([8, 5]); g.strokeStyle = isSel('gate', i) ? '#ff4030' : '#7ab8ff'; g.lineWidth = 4;
+    const a = W(gt.wall.a), b = W(gt.wall.b), door = gt.name === 'door', col = door ? '#f0d890' : '#7ab8ff';
+    g.setLineDash([8, 5]); g.strokeStyle = isSel('gate', i) ? '#ff4030' : col; g.lineWidth = 4;
     g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.setLineDash([]);
-    g.fillStyle = '#7ab8ff'; g.fillText(`wheel ${(gt.closed / gt.period * 100).toFixed(0)}% shut`, Math.min(a.x, b.x), a.y - 6);
+    g.fillStyle = col; g.fillText(`${door ? 'door' : 'wheel'} ${(gt.closed / gt.period * 100).toFixed(0)}% shut`, Math.min(a.x, b.x), Math.min(a.y, b.y) - 6);
+  }
+  // Bridges: the deck, planks across, the sides in the style's colour.
+  for (const [i, br] of (hole.bridges ?? []).entries()) {
+    const ex = br.b.x - br.a.x, ez = br.b.z - br.a.z, L = Math.hypot(ex, ez) || 1, nx = (-ez / L) * br.width / 2, nz = (ex / L) * br.width / 2;
+    const c = [W({ x: br.a.x + nx, z: br.a.z + nz }), W({ x: br.b.x + nx, z: br.b.z + nz }), W({ x: br.b.x - nx, z: br.b.z - nz }), W({ x: br.a.x - nx, z: br.a.z - nz })];
+    const side = br.style === 'stone' ? '#8c887e' : br.style === 'plank' ? '#4a3220' : '#c4201a';
+    g.fillStyle = br.style === 'stone' ? '#a8a498' : '#8a6644';
+    g.beginPath(); c.forEach((p, k) => (k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.fill();
+    g.strokeStyle = '#00000050'; g.lineWidth = 1;
+    for (let k = 1, n = Math.round(L / 0.11); k < n; k++) { const u = k / n, p = W({ x: br.a.x + ex * u + nx, z: br.a.z + ez * u + nz }), q = W({ x: br.a.x + ex * u - nx, z: br.a.z + ez * u - nz }); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke(); }
+    g.strokeStyle = isSel('bridge', i) ? '#ff4030' : side; g.lineWidth = br.rails ? 4 : 2;
+    g.beginPath(); g.moveTo(c[0]!.x, c[0]!.y); g.lineTo(c[1]!.x, c[1]!.y); g.moveTo(c[2]!.x, c[2]!.y); g.lineTo(c[3]!.x, c[3]!.y); g.stroke();
+    const m = W({ x: (br.a.x + br.b.x) / 2, z: (br.a.z + br.b.z) / 2 });
+    g.fillStyle = '#f0e8d8'; g.fillText(`bridge ${Math.round(br.height * 100)} cm${br.rails ? ', rails' : ''}`, m.x + br.width * view.scale / 2 + 4, m.y);
   }
   // Posts.
   for (const [i, p] of hole.posts.entries()) {
@@ -505,6 +535,7 @@ function draw(): void {
     if (rr) for (const p of corners(rr)) { const s = W(p); g.fillStyle = '#ff4030'; g.fillRect(s.x - 5, s.y - 5, 10, 10); }
   }
   if (sel?.t === 'gate') { const gw = hole.gates?.[sel.i]?.wall; if (gw) for (const p of [gw.a, gw.b]) { const s = W(p); g.fillStyle = '#ff4030'; g.fillRect(s.x - 5, s.y - 5, 10, 10); } }
+  if (sel?.t === 'bridge') { const br = hole.bridges?.[sel.i]; if (br) for (const p of [br.a, br.b]) { const s = W(p); g.fillStyle = '#ff4030'; g.fillRect(s.x - 5, s.y - 5, 10, 10); } }
   // In progress: walls being drawn, a rectangle being dragged out.
   if (chain) {
     g.strokeStyle = '#ffd060'; g.lineWidth = 3; g.setLineDash([6, 4]);
@@ -514,7 +545,8 @@ function draw(): void {
   if (rect) {
     const a = W(rect.a), b = W(rect.b);
     g.strokeStyle = '#ffd060'; g.lineWidth = 2; g.setLineDash([6, 4]);
-    if (tool === 'wheel') { g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, a.y); g.stroke(); } else g.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    if (tool === 'bridge' || (tool === 'wheel' && gateKind === 'door')) { g.lineWidth = tool === 'bridge' ? 0.6 * view.scale : 4; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
+    else if (tool === 'wheel') { g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, a.y); g.stroke(); } else g.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
     g.setLineDash([]);
   }
   // The hills brush.
@@ -572,7 +604,7 @@ function openEnds(): Vec2[] {
 }
 function problems(): string[] {
   const h = fromFile(hole), out: string[] = [];
-  const wet = (p: Vec2) => hole.zones.some((z) => z.water && inRect(z, p));
+  const wet = (p: Vec2) => wetAt(h, p);
   const solid = (p: Vec2, r: number) => hole.posts.some((q) => Math.hypot(q.at.x - p.x, q.at.z - p.z) < q.r + r) || (hole.blocks ?? []).some((b) => inRect(b, p));
   const gaps = openEnds();
   if (gaps.length) out.push(`${gaps.length} open wall end${gaps.length > 1 ? 's' : ''} (red rings): the ball can roll out`);
@@ -583,7 +615,15 @@ function problems(): string[] {
   if (solid(hole.tee, BALL.r)) out.push('The tee is inside a post or block');
   if (solid(hole.cup, BALL.cupR)) out.push('The cup is under a post or block');
   if (Math.hypot(hole.cup.x - hole.tee.x, hole.cup.z - hole.tee.z) < 1) out.push('The cup is very close to the tee');
-  for (const gt of hole.gates ?? []) if (Math.abs(gt.wall.a.z - gt.wall.b.z) > 1e-6) out.push('A water wheel must run straight across (left to right)');
+  for (const gt of hole.gates ?? []) if (gt.name !== 'door' && Math.abs(gt.wall.a.z - gt.wall.b.z) > 1e-6) out.push('A water wheel must run straight across (left to right)');
+  for (const br of hole.bridges ?? []) {
+    const ex = br.b.x - br.a.x, ez = br.b.z - br.a.z, L = Math.hypot(ex, ez) || 1;
+    for (const [p, s] of [[br.a, -1], [br.b, 1]] as const) if (wetAt(h, { x: p.x + (ex / L) * 0.1 * s, z: p.z + (ez / L) * 0.1 * s })) { out.push('A bridge end runs into the water: the ball can\'t get onto it'); break; }
+  }
+  for (const z of hole.zones) if (z.water && hole.terrain) {
+    const hs = [[z.x0, z.z0], [z.x1, z.z0], [z.x0, z.z1], [z.x1, z.z1], [(z.x0 + z.x1) / 2, (z.z0 + z.z1) / 2]].map(([x, zz]) => terrainAt(hole.terrain, x!, zz!).y);
+    if (Math.max(...hs) - Math.min(...hs) > 0.01) { out.push(`Water "${z.name ?? 'water'}" sits on a slope (water lies level): flatten the ground under it`); }
+  }
   if (hole.terrain) {
     const grade = (p: Vec2) => { const t = terrainAt(hole.terrain, p.x, p.z); return Math.hypot(t.gx, t.gz); };
     // A ball stays put where the hill's pull is less than friction at rest (physics.ts: pull < roll x 1.2).
@@ -655,7 +695,7 @@ const hex = (c: string | undefined, fallback: string) => (c && /^#[0-9a-f]{6}$/i
 function renderProps(): void {
   const p = $('props'); p.innerHTML = '';
   const title = $('propsTitle');
-  if (!sel || sel.t === 'corner' || sel.t === 'gateEnd') { title.textContent = 'Hole'; holeProps(p); return; }
+  if (!sel || sel.t === 'corner' || sel.t === 'gateEnd' || sel.t === 'bridgeEnd') { title.textContent = 'Hole'; holeProps(p); return; }
   switch (sel.t) {
     case 'tee': title.textContent = 'Tee'; p.append(row('Position', `${hole.tee.x.toFixed(2)}, ${hole.tee.z.toFixed(2)} m`)); break;
     case 'cup': title.textContent = 'Cup'; p.append(row('Position', `${hole.cup.x.toFixed(2)}, ${hole.cup.z.toFixed(2)} m`)); break;
@@ -685,13 +725,33 @@ function renderProps(): void {
       break;
     }
     case 'gate': {
-      const gt = hole.gates![sel.i]!;
-      title.textContent = 'Water wheel';
+      const gt = hole.gates![sel.i]!, door = gt.name === 'door';
+      title.textContent = door ? 'Sliding door' : 'Water wheel';
       p.append(
+        row('Kind', select([['wheel', 'Water wheel (left to right only)'], ['door', 'Sliding door (shoji)']], door ? 'door' : 'wheel', (v) => {
+          gt.name = v;
+          if (v === 'wheel') gt.wall.b = { x: gt.wall.b.x, z: gt.wall.a.z };   // wheels run straight across
+        })),
         row('Turn (s)', input('number', gt.period / 240, (v) => { gt.period = Math.max(60, Math.round(num(v, gt.period / 240) * 240)); gt.closed = Math.min(gt.closed, gt.period - 24); }, { step: 0.25, min: 0.25 })),
         row('Shut (s)', input('number', gt.closed / 240, (v) => { gt.closed = Math.max(1, Math.min(gt.period - 24, Math.round(num(v, gt.closed / 240) * 240))); }, { step: 0.05, min: 0.05 })),
         row('Start (s)', input('number', (gt.offset ?? 0) / 240, (v) => { const o = Math.round(num(v, 0) * 240); if (o) gt.offset = o; else delete gt.offset; }, { step: 0.25 })),
-        Object.assign(document.createElement('div'), { className: 'note', textContent: 'Each turn, a paddle blocks the channel for the shut time. Timing is in whole 240ths of a second, so every player sees it the same.' }),
+        Object.assign(document.createElement('div'), { className: 'note', textContent: door ? 'The door slides across the gap and stays shut for the shut time, then slides back.' : 'Each turn, a paddle blocks the channel for the shut time. Timing is in whole 240ths of a second, so every player sees it the same.' }),
+      );
+      break;
+    }
+    case 'bridge': {
+      const br = hole.bridges![sel.i]!;
+      title.textContent = 'Bridge';
+      const rails = input('checkbox', '', (_v, el) => { if ((el as HTMLInputElement).checked) br.rails = true; else delete br.rails; changed(); });
+      rails.checked = !!br.rails;
+      p.append(
+        row('Style', select(BRIDGE_STYLES, br.style ?? 'arch', (v) => { br.style = v as Bridge['style']; })),
+        row('Width (m)', input('number', br.width, (v) => { br.width = Math.max(0.2, Math.min(3, num(v, br.width))); }, { step: 0.05, min: 0.2 })),
+        row('Height (cm)', input('number', Math.round(br.height * 100), (v) => { br.height = Math.max(0, Math.min(1.5, num(v, br.height * 100) / 100)); }, { step: 1, min: 0 }),
+          Object.assign(document.createElement('span'), { className: 'note', textContent: 'at the top' })),
+        row('Rails', rails, 'walls along both sides'),
+        row('Length', `${Math.hypot(br.b.x - br.a.x, br.b.z - br.a.z).toFixed(2)} m`),
+        Object.assign(document.createElement('div'), { className: 'note', textContent: 'Arches climb and drop in one curve: too soft and the ball rolls back. Flat planks have short ramps at the ends. Without rails you can roll off the side. Drag the red squares to move the ends.' }),
       );
       break;
     }
@@ -758,6 +818,7 @@ function setTool(t: Tool): void {
   tool = t; chain = null; rect = null;
   for (const b of $('tools').querySelectorAll('button')) b.classList.toggle('on', b.dataset.tool === t);
   const o = $('toolopts'); o.innerHTML = '';
+  if (t === 'wheel') o.append(row('Kind', Object.assign(select([['wheel', 'Water wheel'], ['door', 'Sliding door']], gateKind, () => {}), { onchange: (e: Event) => { gateKind = (e.target as HTMLSelectElement).value as typeof gateKind; } })));
   if (t === 'zone') o.append(row('Kind', Object.assign(select(Object.entries(ZONE_KINDS).map(([k, v]) => [k, v.label]), zoneKind, () => {}), { onchange: (e: Event) => { zoneKind = (e.target as HTMLSelectElement).value as typeof zoneKind; } })));
   if (t === 'hills') {
     const modes = document.createElement('div'); modes.className = 'modes';

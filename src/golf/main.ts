@@ -8,7 +8,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { createScene } from '../render/setup';
 import { LOOK, LOOKS, flat, keepColourMaterial, ps1Material, type LookId } from '../render/ps1';
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
-import { BALL, fromWater, groundY, newBall, shoot, stepBall, terrainAt, type Ball, type Hole, type Vec2 } from './physics';
+import { BALL, fromWater, groundY, newBall, shoot, stepBall, surfaceAt, surfaceY, type Ball, type Hole, type Vec2 } from './physics';
 import { previewPath } from './preview';
 import { GolfOnline, PLAYER_COLOURS, type ShotMsg } from './online';
 import type { Material } from '@babylonjs/core/Materials/material';
@@ -23,6 +23,7 @@ import { makeSplashes, type Critter } from './splash';
 import { roll, setTemariColour, temariMaterial } from './temari';
 import { scrollHtml } from './scroll';
 import { makeInk } from './ink';
+import { buildBridge } from './bridges';
 import { COURSE, TEST_HOLES, WHEEL } from './holes';
 import { DRAFT_KEY, fromFile, groundColour, type HoleFile } from './holefile';
 import { TransformNode as TNode } from '@babylonjs/core/Meshes/transformNode';
@@ -52,6 +53,8 @@ attach(camera);
 // ---- the hole on screen ----
 const CELL = 0.2;
 let wheels: { node: TNode; g: NonNullable<Hole['gates']>[number] }[] = [];
+/** Sliding doors: `panel` slides along the gap by `len` (in when the gate is shut). */
+let doors: { panel: TNode; g: NonNullable<Hole['gates']>[number]; len: number }[] = [];
 let tick = 0;   // the hole's clock (240 Hz physics steps since the hole began): moving hazards follow it
 const CUP_DEPTH = 0.15;   // deeper than the ball, so it disappears into the cup
 const PREVIEW_LEN = 3.6, PREVIEW_DOTS = 14;   // the aim line: at most this many metres (full meter), in this many dots
@@ -62,11 +65,15 @@ let ballMesh: Mesh, aimDots: Mesh[] = [];
 const cellColour = groundColour;
 /** The current hole's ground height at (x, z): everything on the course stands on it (0 on a flat hole). */
 let gy = (_x: number, _z: number) => 0;
+/** The ground alone (bridges left out): the felt, rails, posts and the cup stand on it. */
+let ty = (_x: number, _z: number) => 0;
+/** Where a golfer stands: beside a ball on a bridge they stand on the bridge too (decks 45 cm wider). */
+let feetY = (_x: number, _z: number) => 0;
 /** Lay a ring flat on the ground at (x, z), tilted to the slope. */
 function onGround(m: Mesh, x: number, z: number, lift: number, h: Hole): void {
-  const t = terrainAt(h.terrain, x, z);
+  const t = surfaceAt(h, x, z);
   m.position.set(x, t.y + lift, z);
-  if (!h.terrain) { m.rotationQuaternion = null; return; }
+  if (!h.terrain && !h.bridges) { m.rotationQuaternion = null; return; }
   const n = new Vector3(-t.gx, 1, -t.gz).normalize();
   m.rotationQuaternion ??= new Quaternion();
   Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly, n, m.rotationQuaternion);
@@ -102,7 +109,7 @@ function updateFlows(dt: number): void {
     // u runs downhill: from the uphill edge to the downhill edge of the zone.
     const along = ax ? (f.dx > 0 ? f.x0 + (f.x1 - f.x0) * f.u : f.x1 - (f.x1 - f.x0) * f.u) : (f.dz > 0 ? f.z0 + (f.z1 - f.z0) * f.u : f.z1 - (f.z1 - f.z0) * f.u);
     const across = ax ? f.z0 + (f.z1 - f.z0) * f.v : f.x0 + (f.x1 - f.x0) * f.v;
-    f.mesh.position.set(ax ? along : across, 0.004 + gy(ax ? along : across, ax ? across : along), ax ? across : along);
+    f.mesh.position.set(ax ? along : across, 0.004 + ty(ax ? along : across, ax ? across : along), ax ? across : along);
     f.mesh.visibility = Math.min(1, f.u * (f.kind === 'grid' ? 12 : 5), (1 - f.u) * (f.kind === 'grid' ? 12 : 5));   // fade in and out at the ends
   }
 }
@@ -131,7 +138,7 @@ function buildHole(h: Hole): void {
   built = []; holeMats = [];
   scenery?.dispose();
   scenery = buildScenery(scene, h);
-  gy = (x, z) => groundY(h, x, z);
+  gy = (x, z) => surfaceY(h, x, z); ty = (x, z) => groundY(h, x, z); feetY = (x, z) => surfaceY(h, x, z, 0.45);
   ink.ground = gy;
   const xs = h.walls.flatMap((w) => [w.a.x, w.b.x]), zs = h.walls.flatMap((w) => [w.a.z, w.b.z]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
@@ -139,7 +146,7 @@ function buildHole(h: Hole): void {
   const pos: number[] = [], col: number[] = [], idx: number[] = [];
   const quad = (x: number, z: number, s: number, rgb: Color3) => {
     const k = pos.length / 3;
-    pos.push(x, gy(x, z), z, x + s, gy(x + s, z), z, x + s, gy(x + s, z + s), z + s, x, gy(x, z + s), z + s);
+    pos.push(x, ty(x, z), z, x + s, ty(x + s, z), z, x + s, ty(x + s, z + s), z + s, x, ty(x, z + s), z + s);
     for (let i = 0; i < 4; i++) col.push(rgb.r, rgb.g, rgb.b, 1);
     idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
   };
@@ -197,7 +204,7 @@ function buildHole(h: Hole): void {
     // The grid: faint lines along and across the slope, dots sliding down the along-lines (all at one
     // speed, so the lattice moves as one and wraps without a seam).
     const G = 0.3, gu = Math.max(1, Math.round(along / G)), gv = Math.max(1, Math.round(across / G));
-    const ax = Math.abs(dx) > Math.abs(dz), V = (x: number, z: number) => new Vector3(x, 0.003 + gy(x, z), z), P = (u: number, v: number) => (ax ? V(x0 + (x1 - x0) * u, z0 + (z1 - z0) * v) : V(x0 + (x1 - x0) * v, z0 + (z1 - z0) * u));
+    const ax = Math.abs(dx) > Math.abs(dz), V = (x: number, z: number) => new Vector3(x, 0.003 + ty(x, z), z), P = (u: number, v: number) => (ax ? V(x0 + (x1 - x0) * u, z0 + (z1 - z0) * v) : V(x0 + (x1 - x0) * v, z0 + (z1 - z0) * u));
     const lines: Vector3[][] = [];
     for (let j = 0; j <= gv; j++) lines.push([P(0, j / gv), P(1, j / gv)]);
     for (let i = 0; i <= gu; i++) lines.push([P(i / gu, 0), P(i / gu, 1)]);
@@ -229,7 +236,7 @@ function buildHole(h: Hole): void {
     if (kind === 'rock') {
       // Garden rocks: low, lumpy, each turned its own way (by index, so every screen sees the same rock).
       const m = MeshBuilder.CreatePolyhedron('rock', { type: 2, size: p.r }, scene);
-      m.position.set(p.at.x, p.r * 0.3 + gy(p.at.x, p.at.z), p.at.z); m.rotation.set(i * 1.3, i * 2.1, i * 0.7); m.scaling.y = 0.6;
+      m.position.set(p.at.x, p.r * 0.3 + ty(p.at.x, p.at.z), p.at.z); m.rotation.set(i * 1.3, i * 2.1, i * 0.7); m.scaling.y = 0.6;
       m.material = flat(scene, '#6a675f');
       built.push(m);
       continue;
@@ -237,11 +244,11 @@ function buildHole(h: Hole): void {
     if (kind === 'torii') {
       // Torii pillars come in pairs (holes.ts torii()); the second of each pair draws the beams across.
       const s = MeshBuilder.CreateCylinder('torii', { diameterTop: p.r * 1.7, diameterBottom: p.r * 2, height: 0.75, tessellation: 8 }, scene);
-      s.position.set(p.at.x, 0.375 + gy(p.at.x, p.at.z), p.at.z); s.material = flat(scene, '#c4201a');
+      s.position.set(p.at.x, 0.375 + ty(p.at.x, p.at.z), p.at.z); s.material = flat(scene, '#c4201a');
       built.push(s);
       const q = h.posts[i - 1];
       if (i % 2 === 1 && q?.kind === 'torii') {
-        const mx = (p.at.x + q.at.x) / 2, mz = (p.at.z + q.at.z) / 2, my = Math.max(gy(p.at.x, p.at.z), gy(q.at.x, q.at.z)), span = Math.hypot(p.at.x - q.at.x, p.at.z - q.at.z), turn = Math.atan2(p.at.z - q.at.z, p.at.x - q.at.x);
+        const mx = (p.at.x + q.at.x) / 2, mz = (p.at.z + q.at.z) / 2, my = Math.max(ty(p.at.x, p.at.z), ty(q.at.x, q.at.z)), span = Math.hypot(p.at.x - q.at.x, p.at.z - q.at.z), turn = Math.atan2(p.at.z - q.at.z, p.at.x - q.at.x);
         const beam = (w: number, hh: number, d: number, y: number, col: string) => {
           const m = MeshBuilder.CreateBox('torii-beam', { width: w, height: hh, depth: d }, scene);
           m.position.set(mx, y + my, mz); m.rotation.y = -turn; m.material = flat(scene, col); built.push(m);
@@ -254,7 +261,7 @@ function buildHole(h: Hole): void {
     }
     const tall = kind === 'lantern' ? 0.45 : kind === 'pillar' ? 1.4 : 1.6;
     const s = MeshBuilder.CreateCylinder('post', { diameter: p.r * 2, height: tall, tessellation: kind === 'lantern' ? 4 : 6 }, scene);
-    const py = gy(p.at.x, p.at.z);
+    const py = ty(p.at.x, p.at.z);
     s.position.set(p.at.x, tall / 2 + py, p.at.z);
     s.material = flat(scene, kind === 'lantern' ? '#9a9486' : kind === 'pillar' ? '#4a2c18' : '#8fa85a');
     built.push(s);
@@ -267,19 +274,21 @@ function buildHole(h: Hole): void {
   // Blocks: gate towers, the boat.
   for (const k of h.blocks ?? []) {
     // From the plinth up to `height` above the ground at its middle.
-    const top = k.height + gy((k.x0 + k.x1) / 2, (k.z0 + k.z1) / 2);
+    const top = k.height + ty((k.x0 + k.x1) / 2, (k.z0 + k.z1) / 2);
     const bx = MeshBuilder.CreateBox('block', { width: k.x1 - k.x0, depth: k.z1 - k.z0, height: top - BASE_TOP }, scene);
     bx.position.set((k.x0 + k.x1) / 2, (top + BASE_TOP) / 2, (k.z0 + k.z1) / 2);
     bx.material = flat(scene, k.colour);
     built.push(bx);
   }
+  for (const br of h.bridges ?? []) built.push(...buildBridge(scene, br, ty, holeMats));
   // The water wheel(s): 8 paddles on a wheel whose axle runs across the channel; a paddle is at the
   // bottom in the middle of each closed window (the physics only knows the gate is shut).
-  wheels = [];
+  wheels = []; doors = [];
   for (const g of h.gates ?? []) {
+    if (g.name === 'door') { doors.push(buildDoor(g, h)); continue; }
     const node = new TNode('wheel', scene);
     const cx = (g.wall.a.x + g.wall.b.x) / 2, cz = (g.wall.a.z + g.wall.b.z) / 2, w = Math.abs(g.wall.b.x - g.wall.a.x) || 1;
-    node.position.set(cx, WHEEL.height + gy(cx, cz), cz);
+    node.position.set(cx, WHEEL.height + ty(cx, cz), cz);
     for (let k = 0; k < WHEEL.paddles; k++) {
       const a = (k / WHEEL.paddles) * Math.PI * 2;
       const p = MeshBuilder.CreateBox('paddle', { width: w - 0.04, height: 0.34, depth: 0.04 }, scene);
@@ -297,7 +306,7 @@ function buildHole(h: Hole): void {
   // The cup and its flag (red: the one colour the film look keeps).
   // A real cup: an open tube seen from inside, and a floor, 15 cm down (the flag stands at its back edge).
   const cup = MeshBuilder.CreateCylinder('cup', { diameter: BALL.cupR * 2, height: CUP_DEPTH, tessellation: 12, cap: Mesh.NO_CAP, sideOrientation: Mesh.BACKSIDE }, scene);
-  const cy = gy(h.cup.x, h.cup.z);
+  const cy = ty(h.cup.x, h.cup.z);
   cup.position.set(h.cup.x, cy - CUP_DEPTH / 2, h.cup.z);
   cup.material = flat(scene, '#2a2622');
   const floor = MeshBuilder.CreateDisc('cupfloor', { radius: BALL.cupR, tessellation: 12 }, scene);
@@ -309,6 +318,38 @@ function buildHole(h: Hole): void {
   const flag = MeshBuilder.CreatePlane('flag', { width: 0.28, height: 0.18, sideOrientation: Mesh.DOUBLESIDE }, scene);
   flag.position.set(h.cup.x + 0.14, cy + 0.8, h.cup.z + BALL.cupR * 0.75); flag.material = flat(scene, '#d0101a');
   built.push(cup, pole, flag);
+}
+
+/**
+ * A sliding shoji door across a gate's gap: paper panel in a dark frame with a lattice. Parked beside the gap
+ * (along the wall, past its far end) while open; it slides in over the last moments before the gate shuts, so
+ * you can see it coming, and is fully across the gap exactly while the physics has it shut.
+ */
+function buildDoor(g: NonNullable<Hole['gates']>[number], h: Hole): { panel: TNode; g: typeof g; len: number } {
+  const dx = g.wall.b.x - g.wall.a.x, dz = g.wall.b.z - g.wall.a.z, len = Math.sqrt(dx * dx + dz * dz) || 0.1;
+  const cx = (g.wall.a.x + g.wall.b.x) / 2, cz = (g.wall.a.z + g.wall.b.z) / 2;
+  const node = new TNode('door', scene), panel = new TNode('door-panel', scene);
+  node.position.set(cx, groundY(h, cx, cz), cz); node.rotation.y = Math.atan2(-dz / len, dx / len);
+  panel.parent = node;
+  const H = 0.34, part = (w: number, hh: number, d: number, x: number, y: number, hex: string, parent: TNode) => {
+    const m = MeshBuilder.CreateBox('door-part', { width: w, height: hh, depth: d }, scene);
+    m.parent = parent; m.position.set(x, y, 0); m.material = flat(scene, hex); return m;
+  };
+  part(len, H, 0.025, 0, H / 2, '#e8e0c8', panel);                       // paper
+  for (const y of [0.015, H - 0.015, H * 0.55]) part(len + 0.02, 0.03, 0.045, 0, y, '#2e2016', panel);   // frame top, bottom, a middle bar
+  for (const x of [-len / 2, len / 2]) part(0.03, H, 0.045, x, H / 2, '#2e2016', panel);   // frame sides
+  for (let k = 1, n = Math.max(2, Math.round(len / 0.15)); k < n; k++) part(0.012, H, 0.035, -len / 2 + (len * k) / n, H / 2, '#3a2a1c', panel);   // kumiko lattice
+  part(len * 2 + 0.06, 0.02, 0.07, len / 2, 0.01, '#1e1610', node);   // the track it runs in
+  built.push(node);
+  return { panel, g, len };
+}
+/** How far a door is across its gap, 0..1 (see buildDoor). */
+function doorShut(g: NonNullable<Hole['gates']>[number], tick: number): number {
+  const ph = (tick + (g.offset ?? 0)) % g.period, S = Math.min(48, (g.period - g.closed) / 2);
+  if (ph < g.closed) return 1;
+  if (ph < g.closed + S) return 1 - (ph - g.closed) / S;
+  if (ph > g.period - S) return (ph - (g.period - S)) / S;
+  return 0;
 }
 
 /**
@@ -361,7 +402,7 @@ for (let i = 0; i < PREVIEW_DOTS; i++) {
 // ---- the player's samurai (models load before anything else runs) ----
 await preloadGolfers(scene);
 let me = new Golfer(scene, golferLook(localStorage.getItem('chanbara.look')));
-me.ground = (x, z) => gy(x, z);
+me.ground = (x, z) => feetY(x, z);
 let readyAt = 0;
 
 // ---- play ----
@@ -574,7 +615,7 @@ function ghostOf(id: string): Ghost {
     tag.className = 'tag';
     tags.appendChild(tag);
     const golfer = new Golfer(scene, golferLook(online.party?.member(id)?.look), true);
-    golfer.ground = (x, z) => gy(x, z);
+    golfer.ground = (x, z) => feetY(x, z);
     golfer.colour(online.colourOf(id));
     g = { ball: newBall(HOLES[holeK]!.tee), tick: 0, mesh, tag, sinkAt: 0, n: 0, golfer, ring: makeRing(`ring-${id}`, online.colourOf(id), true) };
     ghosts.set(id, g);
@@ -777,6 +818,7 @@ engine.runRenderLoop(() => {
   const showAim = ball.state === 'stopped';
   // The preview: where the ball heads, straight and off the walls, for a short way only (slopes and sand
   // aren't shown: reading the green is the player's job). It grows with the meter while charging.
+  for (const d of doors) d.panel.position.x = (1 - doorShut(d.g, tick)) * d.len;
   for (const { node, g } of wheels) node.rotation.x = ((Math.PI * 2) / WHEEL.paddles) * ((tick + (g.offset ?? 0)) / g.period - g.closed / g.period / 2);
   const path = showAim ? previewPath(h, ball.pos, { x: Math.sin(aim), z: Math.cos(aim) }, PREVIEW_LEN * (charging ? 0.5 + meter() * 0.5 : 0.6), PREVIEW_DOTS) : [];
   aimDots.forEach((d, i) => {
@@ -868,7 +910,7 @@ const q = new URLSearchParams(location.search);
 const online = new GolfOnline({
   myDone: () => (holeDone ? Math.min(MAX_STROKES, finishedWith) : null),
   say: (text, secs) => say(text, secs),
-  lookChanged: () => { me.dispose(); me = new Golfer(scene, golferLook(localStorage.getItem('chanbara.look'))); me.ground = (x, z) => gy(x, z); me.colour(myColour()); },
+  lookChanged: () => { me.dispose(); me = new Golfer(scene, golferLook(localStorage.getItem('chanbara.look'))); me.ground = (x, z) => feetY(x, z); me.colour(myColour()); },
   holes: HOLES,
   startHole: (k) => startHole(k),
   ghostShot, gone: dropGhost,

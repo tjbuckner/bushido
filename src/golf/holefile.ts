@@ -1,4 +1,4 @@
-import { loop, type Block, type Hole, type Terrain, type Vec2 } from './physics';
+import { inZone, loop, type Block, type Hole, type Terrain, type Vec2 } from './physics';
 
 /**
  * A hole as saved in src/golf/course/<n>.json (and edited by golf/edit.html). The same as a Hole, except
@@ -37,7 +37,7 @@ export const GROUND: Record<string, string> = { felt: '#2f6b3a', felt2: '#2a6234
 export function groundColour(h: Pick<Hole, 'zones' | 'look'>, p: Vec2, odd: boolean): string {
   let c = h.look ? h.look.ground[odd ? 1 : 0] : odd ? GROUND.felt2! : GROUND.felt!;
   for (const z of h.zones) {
-    if (p.x < Math.min(z.x0, z.x1) || p.x > Math.max(z.x0, z.x1) || p.z < Math.min(z.z0, z.z1) || p.z > Math.max(z.z0, z.z1)) continue;
+    if (!inZone(z, p)) continue;
     c = z.colour ?? (z.water ? GROUND.water! : z.friction !== undefined && z.friction > 1 ? GROUND.sand! : z.friction !== undefined ? GROUND.ice! : z.slope ? GROUND.ramp! : c);
   }
   return c;

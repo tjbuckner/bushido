@@ -14,8 +14,47 @@ export interface Wall { a: Vec2; b: Vec2 }
 export interface Post { at: Vec2; r: number; kind?: 'bamboo' | 'pillar' | 'lantern' | 'rock' | 'torii' }   // kind: how the page draws it
 /** A solid block the page draws (a tower, a boat); its walls are listed in the hole's walls too. */
 export interface Block { x0: number; z0: number; x1: number; z1: number; height: number; colour: string }
-/** A rectangle of special ground. slope: the downhill pull (m/s², x and z); friction: multiplies rolling friction; water: ball is lost. */
-export interface Zone { x0: number; z0: number; x1: number; z1: number; slope?: Vec2; friction?: number; water?: boolean; name?: string; colour?: string }   // colour: the page's, presentation only
+/**
+ * An area of special ground: the rectangle x0..x1, z0..z1, or the oval inside it (shape 'oval'), or the
+ * polygon `pts` (the rectangle is then its bounding box). slope: a flat current's pull (m/s², x and z);
+ * friction: multiplies rolling friction; water: ball is lost.
+ */
+export interface Zone { x0: number; z0: number; x1: number; z1: number; shape?: 'oval'; pts?: Vec2[]; slope?: Vec2; friction?: number; water?: boolean; name?: string; colour?: string }   // colour: the page's, presentation only
+
+/**
+ * A bridge: a raised deck along a..b (its centre line), `width` wide, `height` above the ground at the top.
+ * A ball over the deck rolls on it, dry even over water (so ponds can run underneath). arch / stone rise and
+ * fall in one curve; plank is flat with short ramps at the ends. rails: walls along both sides (no rails = you
+ * can roll off the edge). style also picks the page's look (src/golf/bridges.ts).
+ */
+export interface Bridge { a: Vec2; b: Vec2; width: number; height: number; style?: 'arch' | 'stone' | 'plank'; rails?: boolean }
+/** The deck's height at u (0 at a, 1 at b) above the ground, and its rate of change per unit u. */
+export function bridgeProfile(br: Bridge, len: number, u: number): { y: number; dy: number } {
+  const H = br.height;
+  if (br.style === 'plank') {
+    const r = Math.min(0.25, len * 0.3) / len;   // the ramps, as a fraction of the length
+    if (u < r) return { y: (H * u) / r, dy: H / r };
+    if (u > 1 - r) return { y: (H * (1 - u)) / r, dy: -H / r };
+    return { y: H, dy: 0 };
+  }
+  return { y: 4 * H * u * (1 - u), dy: 4 * H * (1 - 2 * u) };
+}
+/** Where p is on a bridge's deck: its height above the ground and slope, or null if it's off the deck (margin: a wider deck). */
+export function onBridge(br: Bridge, x: number, z: number, margin = 0): { y: number; gx: number; gz: number } | null {
+  const ex = br.b.x - br.a.x, ez = br.b.z - br.a.z, L2 = ex * ex + ez * ez;
+  if (L2 < 1e-6) return null;
+  const rx = x - br.a.x, rz = z - br.a.z, u = (rx * ex + rz * ez) / L2;
+  if (u < 0 || u > 1) return null;
+  const L = Math.sqrt(L2), across = (rx * ez - rz * ex) / L;
+  if (across > br.width / 2 + margin || across < -br.width / 2 - margin) return null;
+  const p = bridgeProfile(br, L, u);
+  return { y: p.y, gx: (p.dy * ex) / L2, gz: (p.dy * ez) / L2 };
+}
+/** A bridge's rails: walls along both edges of the deck. */
+export function bridgeRails(br: Bridge): Wall[] {
+  const ex = br.b.x - br.a.x, ez = br.b.z - br.a.z, L = Math.sqrt(ex * ex + ez * ez) || 1, nx = (-ez / L) * br.width / 2, nz = (ex / L) * br.width / 2;
+  return [1, -1].map((s) => ({ a: { x: br.a.x + nx * s, z: br.a.z + nz * s }, b: { x: br.b.x + nx * s, z: br.b.z + nz * s } }));
+}
 
 /**
  * A wall that is only there part of the time (a water wheel's paddle, a sliding door). Closed while
@@ -49,8 +88,18 @@ export function terrainAt(t: Terrain | undefined, x: number, z: number): { y: nu
   const y = a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
   return { y, gx: inX ? ((b - a) * (1 - v) + (d - c) * v) / t.cell : 0, gz: inZ ? ((c - a) * (1 - u) + (d - b) * u) / t.cell : 0 };
 }
-/** The ground's height under p (the page stands everything on it). */
+/** The ground's height under p, bridges left out (the felt, rails and posts stand on it). */
 export const groundY = (h: Pick<Hole, 'terrain'>, x: number, z: number): number => terrainAt(h.terrain, x, z).y;
+/** What a ball at p rolls on: the ground, or a bridge's deck over it (margin: decks this much wider, for golfers standing beside the ball). */
+export function surfaceAt(h: Pick<Hole, 'terrain' | 'bridges'>, x: number, z: number, margin = 0): { y: number; gx: number; gz: number; bridge: boolean } {
+  const t = terrainAt(h.terrain, x, z);
+  if (h.bridges) for (const br of h.bridges) {
+    const d = onBridge(br, x, z, margin);
+    if (d) return { y: t.y + d.y, gx: t.gx + d.gx, gz: t.gz + d.gz, bridge: true };
+  }
+  return { ...t, bridge: false };
+}
+export const surfaceY = (h: Pick<Hole, 'terrain' | 'bridges'>, x: number, z: number, margin = 0): number => surfaceAt(h, x, z, margin).y;
 
 export interface Hole {
   name: string; jp: string; par: number;
@@ -60,6 +109,7 @@ export interface Hole {
   blocks?: Block[];
   roll?: number;            // the whole hole's rolling friction, x BALL.roll (polished wood < 1)
   terrain?: Terrain;        // real hills (none = flat)
+  bridges?: Bridge[];
   /** Page colours: the checkered ground, the rails, the plinth (presentation only). */
   /** Looks only. scenery: the props round the hole (src/golf/scenery.ts). */
   look?: { ground: [string, string]; rail?: string; base?: string; scenery?: 'dojo' | 'bamboo' | 'pond' | 'castle' | 'zen' | 'mill' | 'snow' | 'torii' | 'beach' };
@@ -106,12 +156,32 @@ export function shoot(b: Ball, dir: Vec2, power: number): void {
   b.state = 'rolling'; b.drop = 0; b.dropV = 0;
 }
 
-const inZone = (z: Zone, p: Vec2) => p.x >= Math.min(z.x0, z.x1) && p.x <= Math.max(z.x0, z.x1) && p.z >= Math.min(z.z0, z.z1) && p.z <= Math.max(z.z0, z.z1);
+/** Is p in the zone? (its rectangle, the oval inside it, or its polygon: even-odd rule) */
+export function inZone(z: Zone, p: Vec2): boolean {
+  const x0 = Math.min(z.x0, z.x1), x1 = Math.max(z.x0, z.x1), z0 = Math.min(z.z0, z.z1), z1 = Math.max(z.z0, z.z1);
+  if (p.x < x0 || p.x > x1 || p.z < z0 || p.z > z1) return false;
+  if (z.pts && z.pts.length >= 3) {
+    let n = false;
+    for (let i = 0, j = z.pts.length - 1; i < z.pts.length; j = i++) {
+      const a = z.pts[i]!, b = z.pts[j]!;
+      if ((a.z > p.z) !== (b.z > p.z) && p.x < a.x + ((p.z - a.z) / (b.z - a.z)) * (b.x - a.x)) n = !n;
+    }
+    return n;
+  }
+  if (z.shape === 'oval') {
+    const rx = (x1 - x0) / 2, rz = (z1 - z0) / 2, dx = (p.x - x0 - rx) / (rx || 1), dz = (p.z - z0 - rz) / (rz || 1);
+    return dx * dx + dz * dz <= 1;
+  }
+  return true;
+}
 
-/** The ground under a point: total pull (hills and currents) and friction multiplier. Later zones win for water. */
+/** The ground under a point: total pull (hills, bridges and currents) and friction multiplier. Later zones win for water. On a bridge's deck: no zones. */
 function ground(h: Hole, p: Vec2): { sx: number; sz: number; f: number; water: boolean } {
   let sx = 0, sz = 0, f = 1, water = false;
-  if (h.terrain) { const t = terrainAt(h.terrain, p.x, p.z); sx = -HILL_G * t.gx; sz = -HILL_G * t.gz; }
+  if (h.terrain || h.bridges) {
+    const t = surfaceAt(h, p.x, p.z); sx = -HILL_G * t.gx; sz = -HILL_G * t.gz;
+    if (t.bridge) return { sx, sz, f, water };
+  }
   for (const z of h.zones) {
     if (!inZone(z, p)) continue;
     if (z.slope) { sx += z.slope.x; sz += z.slope.z; }
@@ -157,6 +227,7 @@ export function stepBall(b: Ball, h: Hole, tick = 0): 'wall' | 'lip' | 'sunk' | 
   for (const w of h.walls) collideWall(b, w);
   for (const p of h.posts) bounceOff(b, p.at.x, p.at.z, p.r + BALL.r);
   if (h.gates) for (const gt of h.gates) if (gateClosed(gt, tick)) collideWall(b, gt.wall);
+  if (h.bridges) for (const br of h.bridges) if (br.rails) for (const w of bridgeRails(br)) collideWall(b, w);
   const after = b.vel.x * b.vel.x + b.vel.z * b.vel.z;
   if (after < before * 0.9 && before > 0.2) ev = 'wall';
   // The cup (see CUP).
@@ -202,6 +273,9 @@ export function stepBall(b: Ball, h: Hole, tick = 0): 'wall' | 'lip' | 'sunk' | 
  * The drop is a breadcrumb 0.15-0.3 m back along the ball's own path, so it is always dry ground it rolled over.
  */
 export function fromWater(b: Ball): void { b.pos = { ...b.back }; b.vel = { x: 0, z: 0 }; b.state = 'stopped'; b.drop = 0; b.dropV = 0; }
+
+/** Is p in the water (and not on a bridge over it)? */
+export const wetAt = (h: Hole, p: Vec2): boolean => ground(h, p).water;
 
 /** Run a whole shot to the end (tests, ghost replays). Returns the end state and how many steps it took. */
 export function simulateShot(h: Hole, from: Vec2, dir: Vec2, power: number, maxSteps = 240 * 30, startTick = 0): { ball: Ball; steps: number } {

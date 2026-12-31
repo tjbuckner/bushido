@@ -1,4 +1,4 @@
-import { BALL, simulateShot, type Hole, type Vec2 } from './physics';
+import { BALL, simulateShot, wetAt, type Hole, type Vec2 } from './physics';
 
 /**
  * Shot planning, for the putting bot (online tests, solo practice partner) and tests/golf.ts:
@@ -27,7 +27,7 @@ export function distanceField(h: Hole): (p: Vec2) => number {
     return Math.sqrt(dx * dx + dz * dz);
   };
   const open = (p: Vec2) => insideWalls(h, p)
-    && !h.zones.some((z) => z.water && p.x >= Math.min(z.x0, z.x1) && p.x <= Math.max(z.x0, z.x1) && p.z >= Math.min(z.z0, z.z1) && p.z <= Math.max(z.z0, z.z1))
+    && !wetAt(h, p)
     && h.walls.every((w) => segD(p, w.a, w.b) > BALL.r * 0.8)
     && h.posts.every((q) => { const dx = p.x - q.at.x, dz = p.z - q.at.z; return Math.sqrt(dx * dx + dz * dz) > q.r + BALL.r * 0.8; });
   const d = new Float64Array(nx * nz).fill(Infinity), ok = new Uint8Array(nx * nz);

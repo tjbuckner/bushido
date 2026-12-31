@@ -80,7 +80,7 @@ checks a hole-in-one line exists on every par 3 or less.
 |---|---|---|---|---|
 | 1 | Dojo floor 道場 | Straight, polished wood: learn power | 2 | none |
 | 2 | Bamboo grove 竹林 | Thread a path between stalks | 3 | posts (done) |
-| 3 | Koi pond bridge 鯉 | Narrow arched bridge, water both sides | 3 | water (done), a real arched bridge (hills, 42 cm high) |
+| 3 | Koi pond bridge 鯉 | Narrow arched bridge, water both sides | 3 | water (done), a red taiko bridge (a `bridge`: 42 cm arch, no rails) over one pond |
 | 4 | Castle gate 城門 | Uphill ramp through the gate; too soft rolls back | 3 | hills (done): a 29 cm ramp up to the gate terrace |
 | 5 | Zen garden 枯山水 | Raked sand slows you, rocks to bank off | 3 | sand (done) |
 | 6 | Water wheel 水車 | Turning paddles block the gap: time it | 3 | moving obstacle |

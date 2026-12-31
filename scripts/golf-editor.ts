@@ -31,8 +31,9 @@ try {
 
   // Drag the first zone by its middle 0.5 m along x.
   const z0 = (await ed<{ zones: { x0: number; x1: number; z0: number; z1: number }[] }>('hole')).zones;
-  const target = z0.findIndex((z) => Math.abs(z.x1 - z.x0) < 2.5) ;
-  const zz = z0[target]!, mx = (zz.x0 + zz.x1) / 2, mz = (zz.z0 + zz.z1) / 2;
+  const area = (z: { x0: number; x1: number; z0: number; z1: number }) => Math.abs((z.x1 - z.x0) * (z.z1 - z.z0));
+  const target = z0.reduce((best, z, i) => (area(z) < area(z0[best]!) ? i : best), 0);   // the smallest zone
+  const zz = z0[target]!, mx = zz.x0 + (zz.x1 - zz.x0) * 0.3, mz = (zz.z0 + zz.z1) / 2;   // off-centre: a bridge may cross the middle
   await dragW([mx, mz], [mx + 0.5, mz]);
   const moved = (await ed<{ zones: { x0: number }[] }>('hole')).zones[target]!.x0;
   check(Math.abs(moved - (zz.x0 + 0.5)) < 0.051, `dragging ground moves it (x0 ${zz.x0} → ${moved})`);

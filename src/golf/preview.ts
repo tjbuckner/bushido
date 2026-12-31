@@ -6,7 +6,7 @@ import { newBall, shoot, stepBall, type Hole, type Vec2 } from './physics';
  * left out on purpose: the line shows the line, the player reads the green).
  */
 export function previewPath(h: Hole, from: Vec2, dir: Vec2, len: number, dots: number): Vec2[] {
-  const flat: Hole = { ...h, zones: [], gates: [], terrain: undefined, cup: { x: 1e9, z: 1e9 } };   // no cup (the line runs over it), no moving hazards (timing is yours)
+  const flat: Hole = { ...h, zones: [], gates: [], terrain: undefined, bridges: h.bridges?.map((b) => ({ ...b, height: 0 })), cup: { x: 1e9, z: 1e9 } };   // bridges flat: their rails still bounce it   // no cup (the line runs over it), no moving hazards (timing is yours)
   const b = newBall(from);
   shoot(b, dir, 1);
   const out: Vec2[] = [];
