@@ -79,6 +79,28 @@ than its grip, so a ball can still stop), each hole one idea plus a shortcut, no
 Done 2026-12-30: drop at the water's edge (Koi pond pick-ups 8% → 3%), splashes answer back (frog, crab, a line
 for the place), a hidden cat on every hole. Still for later: night versions of the course, funny lip-out reactions.
 
+## Real places pass (2026-12-31: Ganryūjima, Japanese water wheels; photos in `reference/golf/places/`)
+Why: the first themed holes and 9 mockups read as generic ("a beach", "a channel"). Each real place has one
+striking real fact; build the hole's mechanic out of that fact so the theme and the play are the same thing.
+- **Ganryūjima** today: a small, flat, uninhabited island (partly reclaimed land) in the Kanmon Strait, reached by a
+  10-minute ferry to a pier; stone seawall round the edge, a promenade along the coast, a lawn and trees in the middle,
+  a man-made beach with a boat on it (Musashi jumping ashore), a boat-shaped stone marker at the duel site, and the
+  two duellists' statues facing each other on an observation square. Ships pass constantly (700-1,000 a day).
+- **The Kanmon tide** reverses about every 6 hours and runs at up to 10 knots: ships must fight it or ride it.
+  -> a current that turns on the hole clock: wait for it like Musashi arriving late (the legend: 2-3 hours late, on
+  purpose, an oar carved into a sword longer than Kojirō's on the way; Kojirō paced the fine sand waiting).
+- **Asakura triple water wheel** (Fukuoka, 1788, still turning): three wheels side by side in a stone/cobble-lined
+  channel between concrete piers; buckets lift river water into troughs that feed the rice paddies (irrigation, not
+  milling). -> a wheel whose bucket scoops the ball up onto a higher trough and terrace.
+- **Daio Wasabi Farm** (Azumino): the thatched watermills on a clear, fast river built for Kurosawa's *Dreams*
+  ("Village of the Watermills", 1990): long waterweeds streaming show which way and how fast the water runs.
+  Fits our Kurosawa film look. -> show currents with streaming weeds, not just arrows.
+- Old mill race words: headrace (pond to wheel), tailrace (wheel onward); some village mills cut a channel off the
+  irrigation ditch where the ground dropped and ran the water *through* the house.
+- Old millstones were a favourite for garden stepping stones (sawatobi), set irregularly, nearer one side.
+- Mini-golf water as an active element, not only a hazard: river channels that carry the ball along (a Puttshack
+  patent), holes played through a waterfall (Sayville Falls); "an ace must be feasible" again.
+
 ## Still to research
 - Steam/Reddit comments on Everybody's Golf and Mario Golf (online play especially).
 - Name the 6 unidentified shots in `reference/golf/games/_unidentified/` (the owner may know them).
@@ -99,5 +121,12 @@ for the place), a hidden cat on every hole. Still for later: night versions of t
 - [Golf With Your Friends reviews (OpenCritic)](https://opencritic.com/game/9467/golf-with-your-friends/reviews?order=asc)
 - [Putt Day discussion (Tildes)](https://tildes.net/~games/1w06/putt_day_a_daily_hole_of_mini_golf)
 - [Kirby's Dream Course (Wikipedia)](https://www.wikipedia.org/wiki/Kirby_Bowl)
+- [Ganryū-jima (Wikipedia)](https://en.wikipedia.org/wiki/Ganry%C5%AB-jima), [Ganryūjima Island (MLIT)](https://www.mlit.go.jp/tagengo-db/common/001780943.docx), [Ganryu-jima (Atlas Obscura)](https://atlasobscura.com/places/ganryu-jima)
+- [Sasaki Kojirō (Wikipedia)](https://EN.wikipedia.com/wiki/Sasaki_Kojiro), [Who was Sasaki Kojiro (Discovery UK)](https://www.discoveryuk.com/mysteries/who-was-sasaki-kojiro-and-what-happened-at-ganryu-island/)
+- [Tides of the Kanmon Strait (MLIT)](https://www.mlit.go.jp/tagengo-db/en/R5-00689.html)
+- [Asakura triple water wheel (Japan Times)](https://japantimes.co.jp/news/2017/08/02/national/kyushu-citys-historic-water-wheels-begin-turning-deluges), [Triple Water Wheel (Navitime)](https://travel.navitime.com/en/area/jp/spot/02301-13500309/)
+- [Daio Wasabi Farm (Wikipedia)](https://en.wikipedia.org/wiki/Daio_Wasabi_Farm), [japan-guide](https://www.japan-guide.com/e/e6056.html)
+- [Interactive pressurized water miniature golf course (patent)](https://patents.justia.com/patent/20150273300)
+- Photos (looking only): Wikimedia Commons Funashima_island.jpg, Asakura_Triple_Water_Wheel_2023.JPG, Daio_wasabi_farm02c.jpg
 - Photos: Wikimedia Commons categories Miniature_golf, Miniature_golf_courses, Bahn_golf (credits in
   `reference/golf/commons/sources.json`).
