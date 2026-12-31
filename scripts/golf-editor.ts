@@ -53,6 +53,22 @@ try {
   await page.keyboard.press('Delete');
   check((await ed<{ posts: unknown[] }>('hole')).posts.length === posts0, 'Delete removes it');
 
+  // Several at once: two posts, Shift+click both, drag one and both move; copy, paste, delete the pasted pair.
+  const P0 = hole0();
+  await page.keyboard.press('p'); await clickW(P0.x, P0.z); await clickW(P0.x + 0.3, P0.z);
+  await page.keyboard.press('v'); await page.keyboard.press('Escape');
+  const n0 = (await ed<{ posts: unknown[] }>('hole')).posts.length;
+  await page.keyboard.down('Shift'); await clickW(P0.x, P0.z); await clickW(P0.x + 0.3, P0.z); await page.keyboard.up('Shift');
+  check((await ed<unknown[]>('selected')).length === 2, 'Shift+click selects two posts');
+  await dragW([P0.x, P0.z], [P0.x, P0.z + 0.5]);
+  const ps = (await ed<{ posts: { at: { x: number; z: number } }[] }>('hole')).posts.slice(-2);
+  check(ps.every((p) => Math.abs(p.at.z - P0.z - 0.5) < 0.051), `dragging one moves both (z ${ps.map((p) => p.at.z.toFixed(2)).join(', ')})`);
+  await page.keyboard.down('Control'); await page.keyboard.press('c'); await page.keyboard.up('Control');
+  const m = await at(P0.x, P0.z + 1.5); await page.mouse.move(m.x, m.y);
+  await page.keyboard.down('Control'); await page.keyboard.press('v'); await page.keyboard.up('Control');
+  check((await ed<{ posts: unknown[] }>('hole')).posts.length === n0 + 2 && (await ed<unknown[]>('selected')).length === 2, 'Ctrl+C, Ctrl+V pastes a copy of both (selected)');
+  await page.keyboard.press('Delete');
+  check((await ed<{ posts: unknown[] }>('hole')).posts.length === n0, 'Delete removes the selected pair');
   // Walls: an open wall is flagged; closing the loop clears it.
   await page.keyboard.press('w');
   await clickW(-0.5, 1.0); await clickW(0.5, 1.0);
@@ -107,6 +123,9 @@ try {
   await page.waitForFunction(() => document.getElementById('checks')!.textContent!.includes('Done'), { timeout: 240000, polling: 500 });
   const res = await page.$eval('#checks', (e) => e.textContent ?? '');
   check(res.includes('No tee shot leaves') && res.includes('can make par'), `Run checks finishes: ${res.replace(/\s+/g, ' ').trim()}`);
+  const cv = await ed<{ ends: unknown[]; paths: unknown[] } | null>('checks');
+  check(!!cv && cv.ends.length > 1000 && cv.paths.length >= 1, `the map shows where tee shots stopped (${cv?.ends.length}) and the bot's route (${cv?.paths.length} shots)`);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/editor-checks.png` });
 
   // The course: + New hole, Save adds it as hole 10; Move earlier swaps it with 9; Remove takes it out again.
   await page.select('#slot', 'new');

@@ -44,6 +44,7 @@
       <div class="row"><button id="moveUp" title="swap with the hole before">◀ Move earlier</button><button id="moveDown" title="swap with the hole after">Move later ▶</button><button id="remove">Remove</button></div>
       <div class="row"><button id="save" class="primary" title="Ctrl+S">Save</button><button id="revert">Revert</button><button id="download">Download</button><button id="blank">New blank</button></div>
       <div id="status" class="note"></div>
+      <div class="note" title="the hole as last saved, in faint blue under your changes"><input type="checkbox" id="ghost"> show the saved version under changes</div>
       <h2>Tools</h2>
       <div id="tools"></div>
       <div id="toolopts"></div>
@@ -52,10 +53,12 @@
       <h2>Problems</h2>
       <div id="warn"></div>
       <div class="row"><button id="check" title="the same checks as tests/golf.ts">Run checks</button></div>
+      <div class="note"><input type="checkbox" id="showchecks"> draw the results on the map (dots: where tee shots stop; orange: the bot's route)</div>
       <div id="checks"></div>
       <h2>Keys</h2>
       <div class="note">Drag to move · Del removes · double-click a wall to add a corner · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+D duplicate ·
-        arrows nudge · R hills: drag to paint, Ctrl+Z undoes a whole stroke · wheel zooms · right-drag or Space-drag pans · F fits the hole · hold Alt: no snapping</div>
+        arrows nudge · Shift+click or drag a box over empty ground to select several · Ctrl+C / Ctrl+V copy and paste (works across holes) · Ctrl+A everything ·
+        R hills: drag to paint, Ctrl+Z undoes a whole stroke · wheel zooms · right-drag or Space-drag pans · F fits the hole · hold Alt: no snapping</div>
     </div>
     <div id="stage"><canvas id="cv"></canvas><div id="hint"></div><div id="readout"></div></div>
     <div id="preview">

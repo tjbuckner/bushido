@@ -1,4 +1,4 @@
-import { BALL, simulateShot, wetAt, type Hole, type Vec2 } from './physics';
+import { BALL, newBall, shoot, simulateShot, stepBall, wetAt, type Hole, type Vec2 } from './physics';
 
 /**
  * Shot planning, for the putting bot (online tests, solo practice partner) and tests/golf.ts:
@@ -76,22 +76,35 @@ export function bestShot(h: Hole, from: Vec2, tick: number, dist = distanceField
 
 /** Can a good player make par? A small beam search: each stroke, try shots all round, keep the few that end
  *  closest. Returns the best stroke count found, or null if it couldn't make par. (tests/golf.ts, the editor.) */
-export function bestScore(h: Hole): number | null {
+export function bestScore(h: Hole): number | null { return bestRoute(h)?.shots.length ?? null; }
+
+export interface PlannedShot { from: Vec2; dir: Vec2; power: number }
+/** bestScore's search, keeping the shots it found (the editor draws them). */
+export function bestRoute(h: Hole): { shots: PlannedShot[] } | null {
   const dist = distanceField(h), ring = ringDirs(48);
   const powers = Array.from({ length: 12 }, (_, i) => (i + 1) / 12);
-  let beam: Vec2[] = [h.tee];
+  let beam: { p: Vec2; shots: PlannedShot[] }[] = [{ p: h.tee, shots: [] }];
   for (let stroke = 1; stroke <= h.par; stroke++) {
-    const ends: { p: Vec2; d: number }[] = [];
+    const ends: { p: Vec2; d: number; shots: PlannedShot[] }[] = [];
     for (const from of beam) for (const dir of ring) for (const pw of powers) {
-      const b = simulateShot(h, from, dir, pw).ball;
-      if (b.state === 'sunk') return stroke;
-      if (b.state === 'stopped') ends.push({ p: b.pos, d: dist(b.pos) });
+      const b = simulateShot(h, from.p, dir, pw).ball, shots = [...from.shots, { from: from.p, dir, power: pw }];
+      if (b.state === 'sunk') return { shots };
+      if (b.state === 'stopped') ends.push({ p: b.pos, d: dist(b.pos), shots });
     }
     ends.sort((a, b) => a.d - b.d);
     beam = [];
-    for (const e of ends) { if (beam.length >= 5) break; if (beam.every((p) => Math.abs(p.x - e.p.x) + Math.abs(p.z - e.p.z) > 0.3)) beam.push(e.p); }
+    for (const e of ends) { if (beam.length >= 5) break; if (beam.every((q) => Math.abs(q.p.x - e.p.x) + Math.abs(q.p.z - e.p.z) > 0.3)) beam.push(e); }
   }
   return null;
+}
+
+/** The path a shot rolls along (a point every `every` steps), for drawing. */
+export function shotPath(h: Hole, s: PlannedShot, every = 12): Vec2[] {
+  const b = newBall(s.from), out: Vec2[] = [{ ...s.from }];
+  shoot(b, s.dir, s.power);
+  for (let i = 0; b.state === 'rolling' && i < 240 * 30; i++) { stepBall(b, h, i); if (i % every === 0) out.push({ ...b.pos }); }
+  out.push({ ...b.pos });
+  return out;
 }
 
 /** A hole-in-one should always be possible, if hard (docs/golf.md checklist): any line from the tee, at a few moments of the hole clock. */
@@ -101,7 +114,7 @@ export function hasAce(h: Hole): boolean {
 }
 
 /** Shots from the tee in a fan, every power: how many leave the course (a gap in the walls) or never stop. */
-export function teeShotFaults(h: Hole): { escaped: number; stuck: number } {
+export function teeShotFaults(h: Hole, ends?: Vec2[]): { escaped: number; stuck: number } {
   const bb = holeBounds(h);
   let escaped = 0, stuck = 0;
   for (let k = -40; k <= 40; k++) {
@@ -110,6 +123,7 @@ export function teeShotFaults(h: Hole): { escaped: number; stuck: number } {
       const b = simulateShot(h, h.tee, d, i / 20).ball;
       if (b.pos.x < bb.x0 - 0.01 || b.pos.x > bb.x1 + 0.01 || b.pos.z < bb.z0 - 0.01 || b.pos.z > bb.z1 + 0.01) escaped++;
       if (b.state === 'rolling') stuck++;
+      ends?.push({ x: b.pos.x, z: b.pos.z });
     }
   }
   return { escaped, stuck };
