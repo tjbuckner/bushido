@@ -70,7 +70,7 @@ check(simulateShot({ ...t, zones: [] }, { x: t.cup.x, z: t.cup.z - 2 }, { x: 0, 
 }
 check(JSON.stringify(simulateShot(t, t.tee, { x: 0.2, z: 1 }, 0.83)) === JSON.stringify(simulateShot(t, t.tee, { x: 0.2, z: 1 }, 0.83)), 'the same shot always ends in the same place');
 // The water wheel: blocks the channel when a paddle is down, lets the ball through when it isn't.
-const wh = COURSE.find((h) => h.gates?.length)!, g = wh.gates![0]!;
+const wh = COURSE.find((h) => h.gates?.some((x) => x.name === 'wheel'))!, g = wh.gates!.find((x) => x.name === 'wheel')!;
 const shut = Array.from({ length: g.period }, (_, k) => k).find((k) => gateClosed(g, k) && gateClosed(g, k + 120))!;
 const open = Array.from({ length: g.period }, (_, k) => k).find((k) => !gateClosed(g, k) && !gateClosed(g, k + 200))!;
 const blocked = simulateShot(wh, { x: 0, z: 3.6 }, { x: 0, z: 1 }, 0.5, 240 * 30, shut).ball, through = simulateShot(wh, { x: 0, z: 3.6 }, { x: 0, z: 1 }, 0.5, 240 * 30, open).ball;
