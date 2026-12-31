@@ -8,7 +8,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { createScene } from '../render/setup';
 import { LOOK, LOOKS, flat, keepColourMaterial, ps1Material, type LookId } from '../render/ps1';
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
-import { BALL, TUNNEL, fromWater, groundY, newBall, shoot, stepBall, surfaceAt, surfaceY, tunnelOut, type Ball, type Hole, type Post, type Tunnel, type Vec2 } from './physics';
+import { BALL, BUCKETS, TUNNEL, fromWater, groundY, newBall, shoot, stepBall, surfaceAt, surfaceY, tideFactor, tunnelOut, type Ball, type Hole, type Post, type Tide, type Tunnel, type Vec2 } from './physics';
 import { previewPath } from './preview';
 import { GolfOnline, PLAYER_COLOURS, type ShotMsg } from './online';
 import type { Material } from '@babylonjs/core/Materials/material';
@@ -58,6 +58,13 @@ let doors: { panel: TNode; g: NonNullable<Hole['gates']>[number]; len: number }[
 /** Taiko drum bumpers (they jump when hit) and one-way flaps (they swing up as a ball goes through). */
 let drums: { node: TNode; at: Vec2; hit: number }[] = [];
 let flaps: { pivot: TNode; g: NonNullable<Hole['gates']>[number]; ang: number }[] = [];
+/** Bucket wheels (tunnels with a bucket): the turning part, the frame it hangs in, and a point that rides a bucket. */
+let buckets: { t: Tunnel; spin: TNode; rider: TNode; R: number }[] = [];
+const BUCKET_R = 0.34;   // the wheel's radius (m)
+/** A bucket wheel's turn at `tick` (radians): a bucket is at the bottom halfway through each catching window. */
+const bucketAngle = (t: Tunnel, tick: number): number => { const k = t.bucket!; return ((tick + (k.offset ?? 0) - k.open / 2) / (k.period * BUCKETS)) * Math.PI * 2; };
+/** A ball riding a bucket wheel: which wheel, the tick it was caught and the bucket's angle then. */
+const rides = new Map<Ball, { w: (typeof buckets)[number]; t0: number; a0: number }>();
 let tick = 0;   // the hole's clock (240 Hz physics steps since the hole began): moving hazards follow it
 const CUP_DEPTH = 0.15;   // deeper than the ball, so it disappears into the cup
 const PREVIEW_LEN = 3.6, PREVIEW_DOTS = 14;   // the aim line: at most this many metres (full meter), in this many dots
@@ -98,7 +105,7 @@ let scenery: Scenery | null = null;
  */
 type SlopeStyle = 'arrows' | 'grid' | 'both';
 let slopeStyle: SlopeStyle = (['arrows', 'grid', 'both'] as const).find((s) => s === localStorage.getItem('chanbara.golf.slopes')) ?? 'arrows';
-let flows: { mesh: Mesh; kind: 'arrows' | 'grid'; x0: number; x1: number; z0: number; z1: number; dx: number; dz: number; u: number; v: number; speed: number }[] = [];
+let flows: { mesh: Mesh; kind: 'arrows' | 'grid'; x0: number; x1: number; z0: number; z1: number; dx: number; dz: number; u: number; v: number; speed: number; tide?: Tide; rot?: number }[] = [];
 let gridLines: Mesh[] = [];
 function showSlopes(): void {
   for (const f of flows) f.mesh.setEnabled(slopeStyle === 'both' || slopeStyle === f.kind);
@@ -107,13 +114,15 @@ function showSlopes(): void {
 function updateFlows(dt: number): void {
   for (const f of flows) {
     if (!f.mesh.isEnabled()) continue;
-    f.u = (f.u + f.speed * dt) % 1;
+    const k = f.tide ? tideFactor(f.tide, tick) : 1;   // a tide: the marks slow, turn round and run back
+    f.u = (((f.u + f.speed * dt * k) % 1) + 1) % 1;
+    if (f.rot !== undefined) f.mesh.rotation.y = f.rot + (k < 0 ? Math.PI : 0);
     const ax = Math.abs(f.dx) > Math.abs(f.dz);
     // u runs downhill: from the uphill edge to the downhill edge of the zone.
     const along = ax ? (f.dx > 0 ? f.x0 + (f.x1 - f.x0) * f.u : f.x1 - (f.x1 - f.x0) * f.u) : (f.dz > 0 ? f.z0 + (f.z1 - f.z0) * f.u : f.z1 - (f.z1 - f.z0) * f.u);
     const across = ax ? f.z0 + (f.z1 - f.z0) * f.v : f.x0 + (f.x1 - f.x0) * f.v;
     f.mesh.position.set(ax ? along : across, 0.004 + ty(ax ? along : across, ax ? across : along), ax ? across : along);
-    f.mesh.visibility = Math.min(1, f.u * (f.kind === 'grid' ? 12 : 5), (1 - f.u) * (f.kind === 'grid' ? 12 : 5));   // fade in and out at the ends
+    f.mesh.visibility = Math.min(1, f.u * (f.kind === 'grid' ? 12 : 5), (1 - f.u) * (f.kind === 'grid' ? 12 : 5)) * Math.min(1, Math.abs(k) * 1.5);   // fade in and out at the ends (and at slack water)
   }
 }
 const splashes = makeSplashes(scene);
@@ -202,7 +211,7 @@ function buildHole(h: Hole): void {
       tri.scaling.y = 0.6;   // flatter: reads as an arrowhead
       tri.material = chevMat;
       built.push(tri);
-      flows.push({ mesh: tri, kind: 'arrows', x0, x1, z0, z1, dx, dz, u: (i + (j % 2) * 0.5) / nu, v: (j + 0.5) / nv, speed: (0.12 + len * 0.12) / Math.max(0.5, along) });
+      flows.push({ mesh: tri, kind: 'arrows', x0, x1, z0, z1, dx, dz, u: (i + (j % 2) * 0.5) / nu, v: (j + 0.5) / nv, speed: (0.12 + len * 0.12) / Math.max(0.5, along), ...(z.tide ? { tide: z.tide, rot: tri.rotation.y } : {}) });
     }
     // The grid: faint lines along and across the slope, dots sliding down the along-lines (all at one
     // speed, so the lattice moves as one and wraps without a seam).
@@ -218,7 +227,7 @@ function buildHole(h: Hole): void {
       const dot = MeshBuilder.CreateDisc('slopedot', { radius: 0.022, tessellation: 5 }, scene);
       dot.rotation.x = Math.PI / 2; dot.material = chevMat;
       built.push(dot);
-      flows.push({ mesh: dot, kind: 'grid', x0, x1, z0, z1, dx, dz, u: i / gu, v: j / gv, speed: (0.12 + len * 0.12) / Math.max(0.5, along) });
+      flows.push({ mesh: dot, kind: 'grid', x0, x1, z0, z1, dx, dz, u: i / gu, v: j / gv, speed: (0.12 + len * 0.12) / Math.max(0.5, along), ...(z.tide ? { tide: z.tide } : {}) });
     }
   }
   showSlopes();
@@ -288,7 +297,7 @@ function buildHole(h: Hole): void {
   for (const br of h.bridges ?? []) built.push(...buildBridge(scene, br, ty, holeMats));
   // The water wheel(s): 8 paddles on a wheel whose axle runs across the channel; a paddle is at the
   // bottom in the middle of each closed window (the physics only knows the gate is shut).
-  wheels = []; doors = []; flaps = [];
+  wheels = []; doors = []; flaps = []; buckets = []; rides.clear();
   for (const t of h.tunnels ?? []) buildTunnel(t);
   for (const g of h.gates ?? []) {
     if (g.name === 'door') { doors.push(buildDoor(g, h)); continue; }
@@ -389,8 +398,60 @@ function buildFlap(g: NonNullable<Hole['gates']>[number], h: Hole): { pivot: TNo
   built.push(node);
   return { pivot, g, ang: 0 };
 }
+/**
+ * A bucket water wheel (like Asakura's): a wooden wheel standing at the mouth, across the way to the exit, with
+ * BUCKETS buckets on the rim. It turns with the hole clock, so a bucket is at the bottom exactly while it catches.
+ */
+function buildBucketWheel(t: Tunnel): void {
+  const y = ty(t.a.x, t.a.z), R = BUCKET_R, dx = t.b.x - t.a.x, dz = t.b.z - t.a.z;
+  const root = new TNode('bucketwheel', scene);
+  root.position.set(t.a.x, y + R + 0.02, t.a.z); root.rotation.y = Math.atan2(dx, dz);   // local z = toward the exit: the axle
+  const spin = new TNode('bucketwheel-spin', scene); spin.parent = root;
+  const wood = '#6b4a2e', dark = '#4a3220';
+  for (const zz of [-0.07, 0.07]) {
+    const rim = MeshBuilder.CreateTorus('bucketwheel-rim', { diameter: R * 2, thickness: 0.03, tessellation: 18 }, scene);
+    rim.parent = spin; rim.rotation.x = Math.PI / 2; rim.position.z = zz; rim.material = flat(scene, wood);
+  }
+  for (let k = 0; k < 8; k++) {   // spokes
+    const s = MeshBuilder.CreateBox('bucketwheel-spoke', { width: 0.022, height: R * 2 - 0.02, depth: 0.022 }, scene);
+    s.parent = spin; s.rotation.z = (k * Math.PI) / 8; s.position.z = k % 2 ? 0.07 : -0.07; s.material = flat(scene, wood);
+  }
+  for (let k = 0; k < BUCKETS; k++) {   // buckets: open boxes on the rim (a bucket at angle 0 is at the bottom)
+    const a = (k * Math.PI * 2) / BUCKETS, b = MeshBuilder.CreateBox('bucketwheel-bucket', { width: 0.13, height: 0.09, depth: 0.16 }, scene);
+    b.parent = spin; b.position.set(Math.sin(a) * (R - 0.02), -Math.cos(a) * (R - 0.02), 0); b.rotation.z = a; b.material = flat(scene, dark);
+  }
+  const axle = MeshBuilder.CreateCylinder('bucketwheel-axle', { diameter: 0.05, height: 0.36, tessellation: 8 }, scene);
+  axle.parent = root; axle.rotation.x = Math.PI / 2; axle.material = flat(scene, dark);
+  for (const zz of [-0.17, 0.17]) {   // the two posts it hangs between
+    const p = MeshBuilder.CreateBox('bucketwheel-post', { width: 0.06, height: R + 0.1, depth: 0.06 }, scene);
+    p.parent = root; p.position.set(0, -(R + 0.1) / 2 + 0.03, zz); p.material = flat(scene, '#7d7468');
+  }
+  const rider = new TNode('bucketwheel-rider', scene); rider.parent = root;
+  built.push(root);
+  buckets.push({ t, spin, rider, R });
+}
+/** Where a riding ball is now (looks only): in its bucket up the wheel, then tipped along into the trough at the exit. */
+function ridePos(b: Ball): Vector3 | null {
+  const r = rides.get(b);
+  if (!r || !b.hidden) { if (r) rides.delete(b); return null; }
+  const total = (r.w.t.bucket!.period * BUCKETS) / 2, q = Math.min(1, (tick - r.t0) / total);
+  r.w.rider.rotation.z = r.a0 + q * Math.PI;
+  r.w.rider.computeWorldMatrix(true);
+  const onWheel = Vector3.TransformCoordinates(new Vector3(0, -(r.w.R - 0.07), 0), r.w.rider.getWorldMatrix());
+  if (q < 0.8) return onWheel;
+  const e = (q - 0.8) / 0.2, ex = r.w.t.b.x, ez = r.w.t.b.z, ey = gy(ex, ez) + BALL.r;
+  return new Vector3(onWheel.x + (ex - onWheel.x) * e, onWheel.y + (ey - onWheel.y) * e, onWheel.z + (ez - onWheel.z) * e);
+}
+/** A ball just went into tunnel `t` at `tick`: if it's a bucket wheel, start the ride (looks only). */
+function startRide(b: Ball): void {
+  const w = buckets.find((x) => Math.abs(x.t.b.x - b.pos.x) < 1e-9 && Math.abs(x.t.b.z - b.pos.z) < 1e-9);
+  if (!w) return;
+  const a = bucketAngle(w.t, tick), step = (Math.PI * 2) / BUCKETS, near = Math.round(a / step) * step;
+  rides.set(b, { w, t0: tick, a0: a - near });   // the bucket nearest the bottom: a little before or after it
+}
 /** A tunnel: a dark mouth ringed with stone where the ball drops in; a bamboo pipe at the exit, facing the way it comes out. */
 function buildTunnel(t: Tunnel): void {
+  if (t.bucket) { buildBucketWheel(t); return; }
   const y = ty(t.a.x, t.a.z);
   const hole = MeshBuilder.CreateDisc('tunnel-mouth', { radius: TUNNEL.r, tessellation: 10 }, scene);
   hole.rotation.x = Math.PI / 2; hole.position.set(t.a.x, y + 0.009, t.a.z); hole.material = flat(scene, '#060505');   // well clear of the felt (PS1 snapping)
@@ -792,7 +853,7 @@ engine.runRenderLoop(() => {
     tick++;
     if (ev === 'wall' || ev === 'lip') sfx.wall(Math.hypot(ball.vel.x, ball.vel.z));
     if (ev === 'drum') { sfx.drum(); hitDrum(ball.pos, now); }
-    if (ev === 'tunnel') { sfx.tunnel(); ink.track(pre.x, pre.z, false); }
+    if (ev === 'tunnel') { sfx.tunnel(); ink.track(pre.x, pre.z, false); startRide(ball); }
     if (ev === 'out') sfx.pop();
     if (ev === 'lip' && !lipped.has(ball)) { const [jp, en] = LIP_LINES[Math.floor(Math.random() * LIP_LINES.length)]!; callout(jp, en, 1.6); sfx.aww(); lipped.add(ball); }
     if (wasRollingNow && ball.state !== 'rolling') shotLog.push({ id: online.me || 'me', hole: holeK, n: strokes, x: ball.pos.x, z: ball.pos.z, state: ball.state });
@@ -884,8 +945,10 @@ engine.runRenderLoop(() => {
     const d0 = Math.min(ball.drop, CUP_DEPTH - 0.002);   // already part-way down
     ballMesh.position.set(sink.from.x + (h.cup.x - sink.from.x) * Math.min(1, t * 2), gy(h.cup.x, h.cup.z) + BALL.r - d0 - e * (CUP_DEPTH - 0.002 - d0), sink.from.z + (h.cup.z - sink.from.z) * Math.min(1, t * 2));
   } else ballMesh.position.set(ball.pos.x, gy(ball.pos.x, ball.pos.z) + BALL.r - ball.drop, ball.pos.z);   // dips while it drops into the cup
+  const riding = ridePos(ball);
+  if (riding) ballMesh.position.copyFrom(riding);
   roll(ballMesh, BALL.r);
-  ballMesh.isVisible = ball.state !== 'water' && !ball.hidden;   // hidden: in a tunnel
+  ballMesh.isVisible = ball.state !== 'water' && (!ball.hidden || !!riding);   // hidden: in a tunnel (riding a bucket wheel: seen)
   if (!ball.hidden) ink.track(ball.pos.x, ball.pos.z, ball.state === 'rolling');
   ink.update(dt);
   myRing.isVisible = ball.state !== 'water' && ball.state !== 'sunk' && ball.drop === 0 && !ball.hidden;
@@ -895,6 +958,7 @@ engine.runRenderLoop(() => {
   // aren't shown: reading the green is the player's job). It grows with the meter while charging.
   for (const d of doors) d.panel.position.x = (1 - doorShut(d.g, tick)) * d.len;
   for (const d of drums) { const t = (now - d.hit) / 260, s = t < 1 ? Math.sin(t * Math.PI) * (1 - t) * 0.35 : 0; d.node.scaling.set(1 + s * 0.6, 1 - s * 0.5, 1 + s * 0.6); }
+  for (const w of buckets) w.spin.rotation.z = bucketAngle(w.t, tick);
   // Flaps swing up while a ball is under them heading through, and fall back after.
   const balls = [ball, ...[...ghosts.values()].map((g) => g.ball)].filter((b) => !b.hidden && b.state !== 'sunk');
   for (const f of flaps) {
@@ -1011,4 +1075,4 @@ startHole(Number(q.get('hole') ?? 1) - 1);
 if (q.get('hole') || q.get('test') === '1' || DRAFT) document.getElementById('lobby')!.style.display = 'none';
 else if (q.get('host')) { online.autoStart = Math.max(1, Number(q.get('players') ?? 2)); void online.host(q.get('host')!.toUpperCase()); }   // dev: fixed room, starts once N are in
 else if (q.get('room')) void online.join(q.get('room')!);
-(globalThis as unknown as { __golf: object }).__golf = { get meshes() { return scene.meshes.filter((m) => m.name === 'scenery' || m.name === 'keep').map((m) => { const b = m.getBoundingInfo().boundingBox; return { n: m.name, v: m.visibility, lo: b.minimumWorld.asArray().map((x) => +x.toFixed(2)), hi: b.maximumWorld.asArray().map((x) => +x.toFixed(2)) }; }); }, get campos() { return camera.position.asArray(); }, get ghosts() { return [...ghosts].map(([id, g]) => ({ id, ball: { ...g.ball.pos }, state: g.ball.state, at: { x: g.golfer.puppet.root.position.x, z: g.golfer.puppet.root.position.z }, on: g.golfer.puppet.root.isEnabled(), vis: g.golfer.puppet.meshes.filter((m) => m.isVisible).length })); }, get shots() { return shotLog; }, get online() { return { me: online.me, playing: online.round.playing, hole: online.round.hole, card: online.round.card, members: online.ids() }; }, get cam() { return { x: camera.target.x, z: camera.target.z, alpha: camera.alpha }; }, get aim() { return aim; }, get ball() { return ball; }, get hole() { return holeK; }, get mats() { const c: Record<string, number> = {}; for (const m of scene.materials) c[m.name] = (c[m.name] ?? 0) + 1; return c; }, get counts() { return { meshes: scene.meshes.length, materials: scene.materials.length, textures: scene.textures.length, geometries: scene.geometries.length, nodes: scene.transformNodes.length, particles: scene.particleSystems.length, observers: scene.onBeforeRenderObservable.observers.length, dom: document.body.getElementsByTagName('*').length }; }, next: () => startHole(holeK + 1), hold: (c: typeof camHold) => { camHold = c; }, get view() { return { x: camera.target.x, y: camera.target.y, z: camera.target.z, alpha: camera.alpha, beta: camera.beta, radius: camera.radius }; }, shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; } };
+(globalThis as unknown as { __golf: object }).__golf = { get meshes() { return scene.meshes.filter((m) => m.name === 'scenery' || m.name === 'keep').map((m) => { const b = m.getBoundingInfo().boundingBox; return { n: m.name, v: m.visibility, lo: b.minimumWorld.asArray().map((x) => +x.toFixed(2)), hi: b.maximumWorld.asArray().map((x) => +x.toFixed(2)) }; }); }, get campos() { return camera.position.asArray(); }, get ghosts() { return [...ghosts].map(([id, g]) => ({ id, ball: { ...g.ball.pos }, state: g.ball.state, at: { x: g.golfer.puppet.root.position.x, z: g.golfer.puppet.root.position.z }, on: g.golfer.puppet.root.isEnabled(), vis: g.golfer.puppet.meshes.filter((m) => m.isVisible).length })); }, get shots() { return shotLog; }, get online() { return { me: online.me, playing: online.round.playing, hole: online.round.hole, card: online.round.card, members: online.ids() }; }, get cam() { return { x: camera.target.x, z: camera.target.z, alpha: camera.alpha }; }, get aim() { return aim; }, get ball() { return ball; }, get hole() { return holeK; }, get tick() { return tick; }, get mats() { const c: Record<string, number> = {}; for (const m of scene.materials) c[m.name] = (c[m.name] ?? 0) + 1; return c; }, get counts() { return { meshes: scene.meshes.length, materials: scene.materials.length, textures: scene.textures.length, geometries: scene.geometries.length, nodes: scene.transformNodes.length, particles: scene.particleSystems.length, observers: scene.onBeforeRenderObservable.observers.length, dom: document.body.getElementsByTagName('*').length }; }, next: () => startHole(holeK + 1), hold: (c: typeof camHold) => { camHold = c; }, get view() { return { x: camera.target.x, y: camera.target.y, z: camera.target.z, alpha: camera.alpha, beta: camera.beta, radius: camera.radius }; }, shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; } };

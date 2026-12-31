@@ -1,5 +1,5 @@
 // Samurai mini-golf: balls stay in bounds and stop, every course hole can be made in par (par 3s in one), ground types and the wheel work.
-import { simulateShot, gateClosed, fromWater, terrainAt, newBall, shoot, stepBall, tunnelTicks, wetAt, BALL, type Hole, type Vec2 } from '../src/golf/physics';
+import { simulateShot, gateClosed, fromWater, terrainAt, newBall, shoot, stepBall, tunnelTicks, tideFactor, wetAt, BALL, BUCKETS, type Hole, type Vec2 } from '../src/golf/physics';
 import { COURSE, TEST_HOLES } from '../src/golf/holes';
 import { bestScore, hasAce, holeBounds, ringDirs, teeShotFaults } from '../src/golf/plan';
 import { Round, MAX_STROKES } from '../src/golf/round';
@@ -95,6 +95,23 @@ check(blocked.pos.z < 4.5 && through.pos.z > 4.5, `the wheel blocks a putt when 
   check(evs.includes('tunnel') && evs.includes('out') && gone === tunnelTicks(tn.tunnels![0]!) && Math.abs(b.pos.x - 1.5) < 1e-9 && b.pos.z > 7.2, `a tunnel swallows the ball and it rolls out of the far end (hidden ${gone} ticks, ended at ${b.pos.x.toFixed(2)}, ${b.pos.z.toFixed(2)})`);
   const slow = simulateShot(tn, { x: 0, z: 1.7 }, { x: 0, z: 1 }, 0.15).ball;
   check(slow.state === 'stopped' && slow.pos.z > 7.1, `even a ball that just dribbles in comes out and rolls clear of the exit (z ${slow.pos.z.toFixed(2)})`);
+  // A tide across the whole box: the same putt drifts one way, and the other way half a tide later.
+  const td = box({ zones: [{ x0: -2, z0: -1, x1: 2, z1: 10, slope: { x: 0.6, z: 0 }, tide: { period: 1920 } }] });
+  const flood = simulateShot(td, { x: 0, z: 0 }, { x: 0, z: 1 }, 0.4, 240 * 30, 0).ball, ebb = simulateShot(td, { x: 0, z: 0 }, { x: 0, z: 1 }, 0.4, 240 * 30, 960).ball;
+  check(flood.pos.x > 0.2 && ebb.pos.x < -0.2 && Math.abs(tideFactor({ period: 1920 }, 864)) < 0.1, `a tide carries a putt one way, then the other half a tide later (x ${flood.pos.x.toFixed(2)} / ${ebb.pos.x.toFixed(2)}), slack between`);
+  // A bucket wheel at (0, 2): a putt arriving while a bucket is down rides up and out at (1.5, 7); one arriving between buckets rolls on.
+  const bw = box({ tunnels: [{ a: { x: 0, z: 2 }, b: { x: 1.5, z: 7 }, out: { x: 0, z: 1 }, bucket: { period: 240, open: 80 } }] });
+  let rode = 0, missed = 0, hid = 0;
+  for (let t0 = 0; t0 < 240; t0 += 8) {
+    const q = newBall({ x: 0, z: 0.5 }); shoot(q, { x: 0, z: 1 }, 0.35); let h0 = 0, ride = false;
+    for (let i = 0; i < 240 * 20 && q.state === 'rolling'; i++) { if (stepBall(q, bw, t0 + i) === 'tunnel') ride = true; if (q.hidden) h0++; }
+    if (ride) { rode++; hid = h0; } else missed++;
+  }
+  check(rode > 5 && missed > 5 && hid === (240 * BUCKETS) / 2, `a bucket wheel only catches a ball while a bucket is down (${rode} rode, ${missed} rolled past; the ride takes ${hid} ticks, half a turn)`);
+  // A trough (a plank bridge fromAbove) can't be rolled onto at its high end: only a bucket gets a ball up there.
+  const tr = box({ bridges: [{ a: { x: 0, z: 3 }, b: { x: 0, z: 6 }, width: 0.4, height: 0.4, style: 'plank', rails: true, fromAbove: true }] });
+  const onto = simulateShot(tr, { x: 0, z: 1 }, { x: 0, z: 1 }, 0.5).ball;
+  check(onto.pos.z < 3, `a trough's high end is a wall from below (the putt stopped at z ${onto.pos.z.toFixed(2)})`);
 }
 
 // The online round: everyone finishes a hole before the next; leavers don't hold it up; standings.

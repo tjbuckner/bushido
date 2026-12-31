@@ -1004,6 +1004,7 @@ function renderProps(): void {
           Object.assign(document.createElement('span'), { className: 'note', textContent: 'at the top' })),
         row('Rails', rails, 'walls along both sides'),
         row('Broken', broken, 'the middle has fallen in: roll off the end and you fall'),
+        ...(br.style === 'plank' ? [row('Trough', (() => { const t = input('checkbox', '', (_v, el) => { if ((el as HTMLInputElement).checked) br.fromAbove = true; else delete br.fromAbove; changed(); }); t.checked = !!br.fromAbove; return t; })(), 'starts high at the first end and runs downhill (a bucket wheel tips balls in; walled at the high end)')] : []),
         ...(br.gap ? [row('Gap (%)', input('number', Math.round(br.gap[0] * 100), (v) => { const a = Math.max(5, Math.min(80, num(v, 42))) / 100, w = br.gap![1] - br.gap![0]; br.gap = [a, Math.min(0.95, a + w)]; }, { step: 1, min: 5 }),
           input('number', Math.round(br.gap[1] * 100), (v) => { const b = Math.max(br.gap![0] * 100 + 5, Math.min(95, num(v, 58))) / 100; br.gap = [br.gap![0], b]; }, { step: 1, min: 10 }),
           Object.assign(document.createElement('span'), { className: 'note', textContent: 'from / to, of the way from end to end' }))] : []),
@@ -1022,8 +1023,15 @@ function renderProps(): void {
         if (l ? !!tn.out && Math.abs(o.x - dx / l) < 0.05 && Math.abs(o.z - dz / l) < 0.05 : !tn.out) b.className = 'on';
         dirs.append(b);
       }
-      p.append(row('Comes out', dirs), row('Length', `${Math.hypot(tn.b.x - tn.a.x, tn.b.z - tn.a.z).toFixed(2)} m underground`),
-        Object.assign(document.createElement('div'), { className: 'note', textContent: 'Any ball that rolls over the mouth drops in, and a moment later rolls out of the pipe at the exit, a bit slower. Drag the red squares to move the ends.' }));
+      p.append(row('Kind', select([['tunnel', 'Tunnel'], ['bucket', 'Bucket water wheel']], tn.bucket ? 'bucket' : 'tunnel', (v) => { if (v === 'bucket') tn.bucket = { period: 240, open: 80 }; else delete tn.bucket; })));
+      if (tn.bucket) {
+        const bk = tn.bucket;
+        p.append(row('A bucket every', input('number', +(bk.period / 240).toFixed(2), (v) => { bk.period = Math.max(60, Math.round(Math.max(0.25, num(v, 1)) * 240)); bk.open = Math.min(bk.open, bk.period - 1); }, { step: 0.25, min: 0.25 }), 's'),
+          row('Catches for', input('number', +(bk.open / 240).toFixed(2), (v) => { bk.open = Math.max(1, Math.min(bk.period - 1, Math.round(num(v, 0.33) * 240))); }, { step: 0.05, min: 0.05 }), 's of it'),
+          Object.assign(document.createElement('div'), { className: 'note', textContent: 'A ball over the mouth while a bucket is down gets lifted half a turn and tipped out at the exit, the faster it came in the faster it goes. Put the exit on a plank bridge with "Trough" ticked: a deck that starts high and runs downhill.' }));
+      }
+      p.append(row('Comes out', dirs), row('Length', `${Math.hypot(tn.b.x - tn.a.x, tn.b.z - tn.a.z).toFixed(2)} m${tn.bucket ? '' : ' underground'}`),
+        Object.assign(document.createElement('div'), { className: 'note', textContent: tn.bucket ? 'Drag the red squares to move the wheel (the mouth) and the exit.' : 'Any ball that rolls over the mouth drops in, and a moment later rolls out of the pipe at the exit, a bit slower. Drag the red squares to move the ends.' }));
       break;
     }
   }
@@ -1065,6 +1073,11 @@ function zoneProps(p: HTMLElement, z: Zone): void {
       p.append(row('Rolls toward', dirs));
       p.append(row('Steepness', input('number', +len.toFixed(2), (v) => { const L = Math.max(0, num(v, len)); const k = len ? L / len : 0; s.x = Math.round((len ? s.x * k : 0) * 1000) / 1000; s.z = Math.round((len ? s.z * k : -L) * 1000) / 1000; }, { step: 0.1, min: 0 }),
         Object.assign(document.createElement('span'), { className: 'note', textContent: 'm/s² · 0.5 gentle, 1.3 steep' })));
+      const tide = input('checkbox', '', (_v, el) => { if ((el as HTMLInputElement).checked) z.tide = { period: 1920 }; else delete z.tide; changed(); });
+      tide.checked = !!z.tide;
+      p.append(row('Tide', tide, 'it turns round and runs back, again and again'));
+      if (z.tide) p.append(row('Turns every', input('number', +(z.tide.period / 480).toFixed(1), (v) => { z.tide!.period = Math.max(240, Math.round(Math.max(0.5, num(v, 4)) * 480)); }, { step: 0.5, min: 0.5 }),
+        Object.assign(document.createElement('span'), { className: 'note', textContent: 's (each way, with a short slack between)' })));
     }
   }
   const auto = !z.colour;

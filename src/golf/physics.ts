@@ -21,7 +21,20 @@ export interface Block { x0: number; z0: number; x1: number; z1: number; height:
  * polygon `pts` (the rectangle is then its bounding box). slope: a flat current's pull (m/s², x and z);
  * friction: multiplies rolling friction; water: ball is lost.
  */
-export interface Zone { x0: number; z0: number; x1: number; z1: number; shape?: 'oval'; pts?: Vec2[]; slope?: Vec2; friction?: number; water?: boolean; name?: string; colour?: string }   // colour: the page's, presentation only
+export interface Zone { x0: number; z0: number; x1: number; z1: number; shape?: 'oval'; pts?: Vec2[]; slope?: Vec2; friction?: number; water?: boolean; name?: string; colour?: string; tide?: Tide }   // colour: the page's, presentation only
+/**
+ * A tide: the zone's current (slope) turns round on the hole clock. For 40% of `period` ticks it runs as written,
+ * eases through slack water to the other way (10%), runs that way (40%) and eases back. Whole ticks: same everywhere.
+ */
+export interface Tide { period: number; offset?: number }
+/** How much of a tidal current runs at `tick`: +1 as written, -1 turned round, between while it turns. */
+export function tideFactor(t: Tide, tick: number): number {
+  const p = ((tick + (t.offset ?? 0)) % t.period) / t.period;
+  if (p < 0.4) return 1;
+  if (p < 0.5) return 1 - (p - 0.4) * 20;
+  if (p < 0.9) return -1;
+  return -1 + (p - 0.9) * 20;
+}
 
 /**
  * A bridge: a raised deck along a..b (its centre line), `width` wide, `height` above the ground at the top.
@@ -29,13 +42,15 @@ export interface Zone { x0: number; z0: number; x1: number; z1: number; shape?: 
  * fall in one curve; plank is flat with short ramps at the ends. rails: walls along both sides (no rails = you
  * can roll off the edge). style also picks the page's look (src/golf/bridges.ts). gap: a broken bridge, the deck
  * (and rails) missing between these fractions of the way from a to b: a ball rolling off the broken end falls.
+ * fromAbove (planks): a trough a bucket wheel tips balls into: full height at a, sloping evenly down to the ground at b.
  */
-export interface Bridge { a: Vec2; b: Vec2; width: number; height: number; style?: 'arch' | 'stone' | 'plank'; rails?: boolean; gap?: [number, number] }
+export interface Bridge { a: Vec2; b: Vec2; width: number; height: number; style?: 'arch' | 'stone' | 'plank'; rails?: boolean; gap?: [number, number]; fromAbove?: boolean }
 /** The deck's height at u (0 at a, 1 at b) above the ground, and its rate of change per unit u. */
 export function bridgeProfile(br: Bridge, len: number, u: number): { y: number; dy: number } {
   const H = br.height;
   if (br.style === 'plank') {
     const r = Math.min(0.25, len * 0.3) / len;   // the ramps, as a fraction of the length
+    if (br.fromAbove) return { y: H * (1 - u), dy: -H };
     if (u < r) return { y: (H * u) / r, dy: H / r };
     if (u > 1 - r) return { y: (H * (1 - u)) / r, dy: -H / r };
     return { y: H, dy: 0 };
@@ -53,12 +68,14 @@ export function onBridge(br: Bridge, x: number, z: number, margin = 0): { y: num
   const p = bridgeProfile(br, L, u);
   return { y: p.y, gx: (p.dy * ex) / L2, gz: (p.dy * ez) / L2 };
 }
-/** A bridge's rails: walls along both edges of the deck. */
+/** A bridge's walls: its rails along both edges of the deck, and a fromAbove deck's raised end (only a bucket gets a ball up there). */
 export function bridgeRails(br: Bridge): Wall[] {
   const ex = br.b.x - br.a.x, ez = br.b.z - br.a.z, L = Math.sqrt(ex * ex + ez * ez) || 1, nx = (-ez / L) * br.width / 2, nz = (ex / L) * br.width / 2;
   const pt = (u: number, s: number) => ({ x: br.a.x + ex * u + nx * s, z: br.a.z + ez * u + nz * s });
   const spans: [number, number][] = br.gap ? [[0, br.gap[0]], [br.gap[1], 1]] : [[0, 1]];
-  return spans.flatMap(([u0, u1]) => [1, -1].map((s) => ({ a: pt(u0, s), b: pt(u1, s) })));
+  const out = br.rails ? spans.flatMap(([u0, u1]) => [1, -1].map((s) => ({ a: pt(u0, s), b: pt(u1, s) }))) : [];
+  if (br.fromAbove) out.push({ a: pt(0, 1), b: pt(0, -1) });
+  return out;
 }
 
 /**
@@ -81,11 +98,20 @@ function flapStops(b: Ball, w: Wall): boolean {
 /**
  * A tunnel: a mouth in the felt at `a`. A ball rolling over it drops in and, a moment later (as if rolling underground),
  * comes out at `b` heading `out` (default: on from a toward b), at most as fast as it went in (TUNNEL).
+ * bucket: a bucket water wheel instead (like Asakura's): a bucket dips at `a` once every `period` ticks and catches a
+ * ball only while it's down (the first `open` ticks); the wheel (BUCKETS of them) lifts it half a turn and tips it out at `b`.
  */
-export interface Tunnel { a: Vec2; b: Vec2; out?: Vec2 }
+export interface Tunnel { a: Vec2; b: Vec2; out?: Vec2; bucket?: { period: number; open: number; offset?: number } }
 export const TUNNEL = { r: 0.11, speed: 1.5, keep: 0.85, min: 0.7, minTicks: 48, maxTicks: 480 };
-/** How long a ball is underground (ticks): the distance at TUNNEL.speed, within limits. */
+/** A bucket wheel's buckets: one passes the bottom every `period` ticks, so a whole turn is BUCKETS x period. */
+export const BUCKETS = 4;
+/** How fast a bucket wheel tips a ball into its trough: a push from the water it pours, plus some of the speed it came in with. */
+export const BUCKET = { out: 0.5, keep: 0.8 };
+/** Is the tunnel's mouth taking balls at `tick`? (always, unless it's a bucket wheel between buckets) */
+export const tunnelOpen = (t: Tunnel, tick: number): boolean => !t.bucket || (tick + (t.bucket.offset ?? 0)) % t.bucket.period < t.bucket.open;
+/** How long a ball is underground (ticks): the distance at TUNNEL.speed, within limits; on a bucket wheel, half a turn. */
 export function tunnelTicks(t: Tunnel): number {
+  if (t.bucket) return (t.bucket.period * BUCKETS) / 2;
   const dx = t.b.x - t.a.x, dz = t.b.z - t.a.z;
   return Math.max(TUNNEL.minTicks, Math.min(TUNNEL.maxTicks, Math.floor(Math.sqrt(dx * dx + dz * dz) / TUNNEL.speed / BALL.dt)));
 }
@@ -209,7 +235,7 @@ export function inZone(z: Zone, p: Vec2): boolean {
 }
 
 /** The ground under a point: total pull (hills, bridges and currents) and friction multiplier. Later zones win for water. On a bridge's deck: no zones. */
-function ground(h: Hole, p: Vec2): { sx: number; sz: number; f: number; water: boolean } {
+function ground(h: Hole, p: Vec2, tick = 0): { sx: number; sz: number; f: number; water: boolean } {
   let sx = 0, sz = 0, f = 1, water = false;
   if (h.terrain || h.bridges) {
     const t = surfaceAt(h, p.x, p.z); sx = -HILL_G * t.gx; sz = -HILL_G * t.gz;
@@ -217,7 +243,7 @@ function ground(h: Hole, p: Vec2): { sx: number; sz: number; f: number; water: b
   }
   for (const z of h.zones) {
     if (!inZone(z, p)) continue;
-    if (z.slope) { sx += z.slope.x; sz += z.slope.z; }
+    if (z.slope) { const k = z.tide ? tideFactor(z.tide, tick) : 1; sx += z.slope.x * k; sz += z.slope.z * k; }
     if (z.friction !== undefined) f = z.friction;
     if (z.water) water = true;
   }
@@ -263,7 +289,7 @@ export type BallEvent = 'wall' | 'lip' | 'sunk' | 'water' | 'drum' | 'tunnel' | 
 export function stepBall(b: Ball, h: Hole, tick = 0): BallEvent | null {
   if (b.state !== 'rolling') return null;
   if (b.hidden) { b.hidden--; return b.hidden ? null : 'out'; }   // underground
-  const dt = BALL.dt, g = ground(h, b.pos);
+  const dt = BALL.dt, g = ground(h, b.pos, tick);
   g.f *= h.roll ?? 1;
   // Slope pulls; friction slows it along its direction of travel.
   b.vel.x += g.sx * dt; b.vel.z += g.sz * dt;
@@ -276,14 +302,14 @@ export function stepBall(b: Ball, h: Hole, tick = 0): BallEvent | null {
   for (const w of h.walls) collideWall(b, w);
   for (const p of h.posts) if (p.kind === 'drum') drum = drumOff(b, p.at.x, p.at.z, p.r + BALL.r) || drum; else bounceOff(b, p.at.x, p.at.z, p.r + BALL.r);
   if (h.gates) for (const gt of h.gates) if (gateClosed(gt, tick) && (gt.name !== 'flap' || flapStops(b, gt.wall))) collideWall(b, gt.wall);
-  if (h.bridges) for (const br of h.bridges) if (br.rails) for (const w of bridgeRails(br)) collideWall(b, w);
+  if (h.bridges) for (const br of h.bridges) if (br.rails || br.fromAbove) for (const w of bridgeRails(br)) collideWall(b, w);
   const after = b.vel.x * b.vel.x + b.vel.z * b.vel.z;
   if (drum) ev = 'drum'; else if (after < before * 0.9 && before > 0.2) ev = 'wall';
   // Tunnels: over a mouth = in; it waits underground (hidden) and comes out at the exit.
   if (h.tunnels) for (const t of h.tunnels) {
     const tx = b.pos.x - t.a.x, tz = b.pos.z - t.a.z;
-    if (tx * tx + tz * tz >= TUNNEL.r * TUNNEL.r) continue;
-    const o = tunnelOut(t), sp = Math.sqrt(after), s = Math.max(TUNNEL.min, Math.min(BALL.maxSpeed, sp * TUNNEL.keep));
+    if (tx * tx + tz * tz >= TUNNEL.r * TUNNEL.r || !tunnelOpen(t, tick)) continue;
+    const o = tunnelOut(t), sp = Math.sqrt(after), s = t.bucket ? Math.min(BALL.maxSpeed, BUCKET.out + sp * BUCKET.keep) : Math.max(TUNNEL.min, Math.min(BALL.maxSpeed, sp * TUNNEL.keep));
     b.pos = { x: t.b.x, z: t.b.z }; b.vel = { x: o.x * s, z: o.z * s }; b.drop = 0; b.dropV = 0;
     b.mark = { ...b.pos }; b.back = { ...b.pos }; b.hidden = tunnelTicks(t);
     return 'tunnel';

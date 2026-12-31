@@ -67,6 +67,7 @@ export function buildBridge(scene: Scene, br: Bridge, ground: (x: number, z: num
     }
     quad([V(u0, h, -DECK), V(u1, h, -DECK), V(u1, l, -DECK), V(u0, l, -DECK)], look.under);
   }
+  if (br.fromAbove) quad([V(0, -hw, 0), V(0, hw, 0), V(0, hw, -DECK), V(0, -hw, -DECK)], look.side);   // the open end the wheel tips into
   if (gap) for (const [u, w] of [[gap[0], [-hw, hw * 0.15]], [gap[1], [-hw * 0.35, hw]]] as const) {
     // The broken end's face, so the deck looks solid rather than a hollow shell.
     quad([V(u, w[0], 0), V(u, w[1], 0), V(u, w[1], -DECK), V(u, w[0], -DECK)], look.under);

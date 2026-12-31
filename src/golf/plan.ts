@@ -34,7 +34,7 @@ export function distanceField(h: Hole): (p: Vec2) => number {
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) ok[i * nz + j] = open(at(i, j)) ? 1 : 0;
   const cell = (p: Vec2) => { const i = Math.floor((p.x - bb.x0) / G), j = Math.floor((p.z - bb.z0) / G); return i < 0 || j < 0 || i >= nx || j >= nz ? -1 : i * nz + j; };
   // Bridge rails are thin walls the grid can step straight through: block any step that crosses one.
-  const rails = (h.bridges ?? []).filter((br) => br.rails).flatMap(bridgeRails);
+  const rails = (h.bridges ?? []).filter((br) => br.rails || br.fromAbove).flatMap(bridgeRails);
   const side = (p: Vec2, a: Vec2, b: Vec2) => (b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x);
   const crosses = (p: Vec2, q: Vec2) => rails.some((w) => side(p, w.a, w.b) * side(q, w.a, w.b) < 0 && side(w.a, p, q) * side(w.b, p, q) < 0);
   const spread = (q: number[]) => {
@@ -130,7 +130,8 @@ export function shotPath(h: Hole, s: PlannedShot, every = 12): Vec2[] {
 
 /** A hole-in-one should always be possible, if hard (docs/golf.md checklist): any line from the tee, at a few moments of the hole clock. */
 export function hasAce(h: Hole): boolean {
-  for (const tick of h.gates?.length ? [0, 120, 240, 360] : [0]) for (const dir of ringDirs(720)) for (let i = 1; i <= 40; i++) if (simulateShot(h, h.tee, dir, i / 40, 240 * 30, tick).ball.state === 'sunk') return true;
+  const timed = !!h.gates?.length || h.zones.some((z) => z.tide) || !!h.tunnels?.some((t) => t.bucket);   // moving hazards: try a few moments
+  for (const tick of timed ? [0, 120, 240, 360, 480, 600, 720, 840] : [0]) for (const dir of ringDirs(720)) for (let i = 1; i <= 40; i++) if (simulateShot(h, h.tee, dir, i / 40, 240 * 30, tick).ball.state === 'sunk') return true;
   return false;
 }
 
