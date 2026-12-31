@@ -2,7 +2,7 @@
   "name": "Ganryū Island",
   "jp": "巌流島",
   "par": 4,
-  "note": "Ganryū Island, the finale: a long beach hole. Sand along the shore, tide pools, a beached boat.",
+  "note": "Ganryū Island, the finale: up the long beach past the tide pools and the beached boat. The tide pulls left toward the water. Two war drums guard the duel ground at the cup.",
   "tee": {"x":0,"z":0},
   "cup": {"x":0.2,"z":12.8},
   "look": {"ground":["#6d8a4a","#658044"],"scenery":"beach"},
@@ -16,12 +16,16 @@
     {"a":{"x":-2.5,"z":11},"b":{"x":-2.5,"z":2}},
     {"a":{"x":-2.5,"z":2},"b":{"x":-1.2,"z":-0.6}}
   ],
-  "posts": [],
+  "posts": [
+    {"at":{"x":-0.55,"z":11.7},"r":0.14,"kind":"drum"},
+    {"at":{"x":0.95,"z":11.7},"r":0.14,"kind":"drum"}
+  ],
   "zones": [
     {"name":"sand","x0":-2.5,"z0":-0.6,"x1":-1.5,"z1":14,"friction":2.5},
     {"name":"sand","x0":1.5,"z0":-0.6,"x1":2.5,"z1":14,"friction":2.5},
-    {"name":"tide pool","x0":-0.45,"z0":5.2,"x1":0.6,"z1":6.2,"water":true},
-    {"name":"tide pool","x0":-1.9,"z0":9,"x1":-0.9,"z1":10,"water":true}
+    {"name":"tide pool","x0":-0.45,"z0":5.2,"x1":0.6,"z1":6.2,"shape":"oval","water":true},
+    {"name":"tide pool","x0":-1.9,"z0":9,"x1":-0.9,"z1":10,"shape":"oval","water":true},
+    {"name":"tide","x0":-1.5,"z0":6.6,"x1":0.6,"z1":11,"slope":{"x":-0.3,"z":0},"colour":"#7a9450"}
   ],
   "blocks": [
     {"x0":0.6,"z0":8,"x1":1.4,"z1":10.4,"height":0.35,"colour":"#5a3e26"}
