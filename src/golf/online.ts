@@ -212,7 +212,7 @@ export class GolfOnline {
         <button id="g-host">CREATE ROOM</button>
         <div class="row"><input id="g-code" maxlength="4" placeholder="CODE"><button id="g-join">JOIN</button></div>
         <p class="status">${esc(this.status)}</p>
-        <p class="note">Everyone putts at the same time; other players' balls show as ghosts. 9 holes, lowest total wins.</p>`;
+        <p class="note">Everyone putts at the same time; other players' balls show as ghosts. ${this.hooks.holes.length} holes, lowest total wins.</p>`;
       const name = byId('g-name') as HTMLInputElement;
       name.onchange = () => { const v = name.value.trim().slice(0, 12); if (v) localStorage.setItem(NAME_KEY, v); else localStorage.removeItem(NAME_KEY); };
       byId('g-solo').onclick = () => { L.style.display = 'none'; this.hooks.solo(); };

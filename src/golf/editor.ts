@@ -853,7 +853,9 @@ function renderStatus(msg?: string): void {
 }
 let statusMsg = '';
 async function load(n: number, keepDraft = true): Promise<void> {
-  slot = n; localStorage.setItem('chanbara.golf.editSlot', String(n));
+  if (n > course.count) n = course.count;
+  slot = n; remember();
+  fillSlots();
   let text = '';
   try {
     const r = await fetch(`/__golfhole?n=${n}`);
@@ -885,7 +887,9 @@ async function save(): Promise<void> {
     const r = await fetch(`/__golfhole?n=${slot}`, { method: 'POST', body: text });
     if (!r.ok) throw new Error(await r.text());
     saved = text;
-    renderStatus(`Wrote src/golf/course/${slot}.json. Commit and push to put it live.`);
+    const added = slot > course.count;
+    if (added) { course.count = slot; fillSlots(); }
+    renderStatus(`${added ? `Added hole ${slot} to the course: ` : ''}Wrote src/golf/course/${slot}.json. Commit and push to put it live.`);
   } catch {
     download();
     renderStatus('Couldn\'t reach the dev server, so it downloaded instead.');
@@ -897,13 +901,61 @@ function download(): void {
   a.download = `${slot}.json`; a.click(); URL.revokeObjectURL(a.href);
 }
 
-// ---- wire up ----
+/** The open hole, kept in the address and localStorage (a reload comes back to it). */
+function remember(): void {
+  localStorage.setItem('chanbara.golf.editSlot', String(slot));
+  const u = new URL(location.href); u.searchParams.set('hole', String(slot)); history.replaceState(null, '', u);
+}
+// ---- the course: how many holes, adding, moving, removing (dev server only) ----
+const course = { count: 9, max: 18, live: false };   // live: the dev server can write files
+async function countHoles(): Promise<void> {
+  try {
+    const r = await fetch('/__golfhole?count'), j = await r.json() as { count: number; max: number };
+    course.count = j.count; course.max = j.max; course.live = true;
+  } catch { course.count = Object.keys(import.meta.glob('./course/*.json')).length; course.live = false; }
+}
 const slotSel = $<HTMLSelectElement>('slot');
-for (let i = 1; i <= 9; i++) { const o = document.createElement('option'); o.value = String(i); o.textContent = `Hole ${i}`; slotSel.append(o); }
+function fillSlots(): void {
+  slotSel.innerHTML = '';
+  const add = (v: string, t: string) => { const o = document.createElement('option'); o.value = v; o.textContent = t; slotSel.append(o); };
+  for (let i = 1; i <= Math.max(course.count, slot); i++) add(String(i), i > course.count ? `Hole ${i} (new, not saved yet)` : `Hole ${i}`);
+  if (course.live && slot <= course.count && course.count < course.max) add('new', '+ New hole');
+  slotSel.value = String(slot);
+  for (const id of ['moveUp', 'moveDown', 'remove']) $<HTMLButtonElement>(id).disabled = !course.live || slot > course.count;
+}
+const leave = () => !dirty() || confirm(`Hole ${slot} has unsaved changes. Continue anyway? (They're dropped.)`);
 slotSel.onchange = () => {
-  if (dirty() && !confirm(`Hole ${slot} has unsaved changes. Switch anyway? (They're dropped.)`)) { slotSel.value = String(slot); return; }
+  if (!leave()) { slotSel.value = String(slot); return; }
   localStorage.removeItem('chanbara.golf.edit');
+  if (slotSel.value === 'new') {
+    // A new hole after the last: blank until Save writes it (and adds it to the course).
+    slot = course.count + 1; remember();   // a new file makes Vite reload the page: come back here
+    hole = blankHole(); hole.name = `Hole ${slot}`; saved = ''; undo.length = 0; redo.length = 0; sel = null;
+    statusMsg = `New hole ${slot}: Save adds it to the course.`; fillSlots(); fit(); changed(); return;
+  }
   void load(Number(slotSel.value), false);
+};
+/** Put the holes in a new order (a hole left out is removed), then open `then`. */
+async function reorder(order: number[], then: number, msg: string): Promise<void> {
+  const r = await fetch('/__golforder', { method: 'POST', body: JSON.stringify(order) });
+  if (!r.ok) { renderStatus(`Couldn't: ${await r.text()}`); return; }
+  localStorage.removeItem('chanbara.golf.edit');
+  await countHoles(); await load(then, false); renderStatus(msg);
+}
+const range = () => Array.from({ length: course.count }, (_, i) => i + 1);
+function move(by: -1 | 1): void {
+  const to = slot + by;
+  if (to < 1 || to > course.count) return;
+  if (dirty()) { alert('Save (or Revert) this hole first, then move it.'); return; }
+  const order = range(); order[slot - 1] = to; order[to - 1] = slot;
+  void reorder(order, to, `Moved to hole ${to}. Commit and push to put the new order live.`);
+}
+$('moveUp').onclick = () => move(-1);
+$('moveDown').onclick = () => move(1);
+$('remove').onclick = () => {
+  if (course.count <= 1) return;
+  if (!confirm(`Remove hole ${slot} (${hole.name}) from the course? Later holes move up one. (git still has it until you commit.)`)) return;
+  void reorder(range().filter((n) => n !== slot), Math.min(slot, course.count - 1), `Removed. The course has ${course.count - 1} holes now.`);
 };
 $('save').onclick = () => void save();
 $('download').onclick = download;
@@ -919,8 +971,7 @@ $('hidepv').onclick = () => { document.body.classList.toggle('nopreview'); $('hi
 window.addEventListener('resize', () => draw());
 window.addEventListener('beforeunload', (e) => { if (dirty()) e.preventDefault(); });
 snapStep = Number(localStorage.getItem('chanbara.golf.snap') ?? 0.05);
-slotSel.value = String(slot);
 setTool('select');
-void load(slot);
+void countHoles().then(() => load(slot));
 /** Tests (scripts/golf-editor.ts): the hole, and world -> canvas pixels. */
 (globalThis as unknown as { __edit: object }).__edit = { get hole() { return hole; }, get sel() { return sel; }, px: (x: number, z: number) => W({ x, z }), get dirty() { return dirty(); }, problems, height: hy };

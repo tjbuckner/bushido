@@ -1,17 +1,9 @@
 import { loop, type Hole } from './physics';
 import { fromFile, type HoleFile } from './holefile';
-import h1 from './course/1.json';
-import h2 from './course/2.json';
-import h3 from './course/3.json';
-import h4 from './course/4.json';
-import h5 from './course/5.json';
-import h6 from './course/6.json';
-import h7 from './course/7.json';
-import h8 from './course/8.json';
-import h9 from './course/9.json';
+import course from './course/index';
 
 /**
- * The course: 9 holes, one JSON file each in course/ (edit them with golf/edit.html; holefile.ts has the format).
+ * The course: one JSON file per hole in course/, in the order course/index.ts lists them (edit them with golf/edit.html; holefile.ts has the format).
  * Units are metres; the tee is at (0, 0) and the hole runs toward +z. tests/golf.ts checks every
  * ball stays inside, comes to rest, and that each hole can be made in par.
  */
@@ -19,7 +11,7 @@ import h9 from './course/9.json';
 /** The water wheel: 8 paddles; one dips into the channel across `wall` for `closed` of every `period` ticks (240 = 1 s). */
 export const WHEEL = { paddles: 8, radius: 0.75, height: 0.6 };
 
-export const COURSE: Hole[] = [h1, h2, h3, h4, h5, h6, h7, h8, h9].map((f) => fromFile(f as unknown as HoleFile));
+export const COURSE: Hole[] = course.map((f) => fromFile(f as HoleFile));
 
 /** Test holes (golf/?test=1): the putting feel and every ground type. */
 export const TEST_HOLES: Hole[] = [

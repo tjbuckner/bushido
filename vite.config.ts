@@ -40,20 +40,45 @@ function playLog(): Plugin {
           res.end();
         });
       });
-      // Mini-golf hole editor (golf/edit.html): GET /__golfhole?n=3 reads src/golf/course/3.json, POST writes it.
-      // The editor formats the file (holefile.ts formatHole); this only checks it's a hole before writing.
+      // Mini-golf hole editor (golf/edit.html): GET /__golfhole?n=3 reads src/golf/course/3.json, POST writes it
+      // (n = one past the last adds a hole); GET /__golfhole?count = how many; POST /__golforder [3,1,2,...] puts the
+      // holes in that order (a hole left out is removed). The editor formats files (holefile.ts formatHole); this only checks they're holes.
+      const courseDir = resolve(import.meta.dirname, 'src/golf/course'), MAX_HOLES = 18;
+      const holeFile = (n: number) => resolve(courseDir, `${n}.json`);
+      const holeCount = () => { let n = 0; while (existsSync(holeFile(n + 1))) n++; return n; };
+      const writeIndex = (n: number) => writeFileSync(resolve(courseDir, 'index.ts'),
+        '// The course in play order, one JSON file per hole. Written by the hole editor (vite.config.ts) when holes are added, moved or removed.\n'
+        + Array.from({ length: n }, (_, i) => `import h${i + 1} from './${i + 1}.json';\n`).join('')
+        + `\nexport default [${Array.from({ length: n }, (_, i) => `h${i + 1}`).join(', ')}] as unknown[];\n`);
+      const isHole = (text: string) => {
+        const h = JSON.parse(text) as { name?: unknown; par?: unknown; tee?: unknown; cup?: unknown; walls?: unknown };
+        if (typeof h.name !== 'string' || typeof h.par !== 'number' || !h.tee || !h.cup || !Array.isArray(h.walls)) throw new Error('not a hole');
+      };
+      const body = (req: import('node:http').IncomingMessage, then: (text: string) => void) => {
+        let text = '';
+        req.on('data', (c: Buffer) => { text += c; if (text.length > 1e6) req.destroy(); });
+        req.on('end', () => then(text));
+      };
       server.middlewares.use('/__golfhole', (req, res) => {
-        const n = Number(new URL(req.url ?? '', 'http://x').searchParams.get('n'));
-        if (!Number.isInteger(n) || n < 1 || n > 9) { res.statusCode = 400; res.end('n must be 1-9'); return; }
-        const file = resolve(import.meta.dirname, 'src/golf/course', `${n}.json`);
-        if (req.method !== 'POST') { res.setHeader('Content-Type', 'application/json'); res.end(readFileSync(file)); return; }
-        let body = '';
-        req.on('data', (c: Buffer) => { body += c; if (body.length > 1e6) req.destroy(); });
-        req.on('end', () => {
+        const q = new URL(req.url ?? '', 'http://x').searchParams, count = holeCount();
+        if (q.has('count')) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ count, max: MAX_HOLES })); return; }
+        const n = Number(q.get('n')), adding = req.method === 'POST' && n === count + 1 && n <= MAX_HOLES;
+        if (!Number.isInteger(n) || n < 1 || (n > count && !adding)) { res.statusCode = 400; res.end(`n must be 1-${count}`); return; }
+        if (req.method !== 'POST') { res.setHeader('Content-Type', 'application/json'); res.end(readFileSync(holeFile(n))); return; }
+        body(req, (text) => {
+          try { isHole(text); writeFileSync(holeFile(n), text); if (adding) writeIndex(n); res.statusCode = 204; res.end(); } catch (e) { res.statusCode = 400; res.end(String(e)); }
+        });
+      });
+      server.middlewares.use('/__golforder', (req, res) => {
+        if (req.method !== 'POST') { res.statusCode = 405; res.end(); return; }
+        body(req, (text) => {
           try {
-            const h = JSON.parse(body) as { name?: unknown; par?: unknown; tee?: unknown; cup?: unknown; walls?: unknown };
-            if (typeof h.name !== 'string' || typeof h.par !== 'number' || !h.tee || !h.cup || !Array.isArray(h.walls)) throw new Error('not a hole');
-            writeFileSync(file, body);
+            const count = holeCount(), order = JSON.parse(text) as number[];
+            if (!Array.isArray(order) || !order.length || new Set(order).size !== order.length || order.some((n) => !Number.isInteger(n) || n < 1 || n > count)) throw new Error('order must list holes 1-' + count + ' once each');
+            const files = order.map((n) => readFileSync(holeFile(n), 'utf8'));
+            files.forEach((f, i) => writeFileSync(holeFile(i + 1), f));
+            for (let n = files.length + 1; n <= count; n++) rmSync(holeFile(n));
+            writeIndex(files.length);
             res.statusCode = 204; res.end();
           } catch (e) { res.statusCode = 400; res.end(String(e)); }
         });

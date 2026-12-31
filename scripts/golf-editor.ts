@@ -3,11 +3,14 @@
  * place and delete a post, paint a hill and a ramp, undo, save (the file is put back afterwards), play it in the preview, run the checks.
  *   npx tsx scripts/golf-editor.ts [hole=9] [shotsDir]
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import puppeteer from 'puppeteer-core';
 
 const N = Number(process.argv[2] ?? 9), SHOTS = process.argv[3];
 const FILE = `src/golf/course/${N}.json`, before = readFileSync(FILE, 'utf8');
+// Every course file as it was: adding / moving / removing holes rewrites them, so they're all put back at the end.
+const COURSE_FILES = ['index.ts', ...Array.from({ length: 9 }, (_, i) => `${i + 1}.json`)].map((f) => 'src/golf/course/' + f);
+const backup = new Map(COURSE_FILES.map((f) => [f, readFileSync(f, 'utf8')]));
 const sleep = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
 let fails = 0;
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) fails++; };
@@ -104,8 +107,21 @@ try {
   await page.waitForFunction(() => document.getElementById('checks')!.textContent!.includes('Done'), { timeout: 240000, polling: 500 });
   const res = await page.$eval('#checks', (e) => e.textContent ?? '');
   check(res.includes('No tee shot leaves') && res.includes('can make par'), `Run checks finishes: ${res.replace(/\s+/g, ' ').trim()}`);
+
+  // The course: + New hole, Save adds it as hole 10; Move earlier swaps it with 9; Remove takes it out again.
+  await page.select('#slot', 'new');
+  await sleep(0.5);
+  await page.click('#save'); await sleep(1);
+  await page.waitForFunction(() => (globalThis as any).__edit?.hole?.name === 'Hole 10', { timeout: 30000, polling: 200 });   // the new file reloads the page
+  await sleep(1);
+  check(existsSync('src/golf/course/10.json') && readFileSync('src/golf/course/index.ts', 'utf8').includes("import h10 from './10.json'"), '+ New hole and Save add hole 10 to the course');
+  await page.click('#moveUp'); await sleep(1.5);
+  check(JSON.parse(readFileSync('src/golf/course/9.json', 'utf8')).name === 'Hole 10' && JSON.parse(readFileSync('src/golf/course/10.json', 'utf8')).name === JSON.parse(backup.get('src/golf/course/9.json')!).name, 'Move earlier swaps it with hole 9');
+  await page.click('#remove'); await sleep(1.5);
+  check(!existsSync('src/golf/course/10.json') && readFileSync('src/golf/course/9.json', 'utf8') === backup.get('src/golf/course/9.json') && readFileSync('src/golf/course/index.ts', 'utf8') === backup.get('src/golf/course/index.ts'), 'Remove takes it out (the course is back as it was)');
 } finally {
-  if (readFileSync(FILE, 'utf8') !== before) writeFileSync(FILE, before);
+  for (const [f, text] of backup) if (readFileSync(f, 'utf8') !== text) writeFileSync(f, text);
+  if (existsSync('src/golf/course/10.json')) rmSync('src/golf/course/10.json');
   await browser.close();
 }
 function hole0() { const h = JSON.parse(before) as { tee: { x: number; z: number }; cup: { x: number; z: number } }; return { x: h.tee.x + 0.3, z: h.tee.z + 0.5, cupX: h.cup.x, cupZ: h.cup.z }; }
