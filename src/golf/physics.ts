@@ -27,9 +27,10 @@ export interface Zone { x0: number; z0: number; x1: number; z1: number; shape?: 
  * A bridge: a raised deck along a..b (its centre line), `width` wide, `height` above the ground at the top.
  * A ball over the deck rolls on it, dry even over water (so ponds can run underneath). arch / stone rise and
  * fall in one curve; plank is flat with short ramps at the ends. rails: walls along both sides (no rails = you
- * can roll off the edge). style also picks the page's look (src/golf/bridges.ts).
+ * can roll off the edge). style also picks the page's look (src/golf/bridges.ts). gap: a broken bridge, the deck
+ * (and rails) missing between these fractions of the way from a to b: a ball rolling off the broken end falls.
  */
-export interface Bridge { a: Vec2; b: Vec2; width: number; height: number; style?: 'arch' | 'stone' | 'plank'; rails?: boolean }
+export interface Bridge { a: Vec2; b: Vec2; width: number; height: number; style?: 'arch' | 'stone' | 'plank'; rails?: boolean; gap?: [number, number] }
 /** The deck's height at u (0 at a, 1 at b) above the ground, and its rate of change per unit u. */
 export function bridgeProfile(br: Bridge, len: number, u: number): { y: number; dy: number } {
   const H = br.height;
@@ -46,7 +47,7 @@ export function onBridge(br: Bridge, x: number, z: number, margin = 0): { y: num
   const ex = br.b.x - br.a.x, ez = br.b.z - br.a.z, L2 = ex * ex + ez * ez;
   if (L2 < 1e-6) return null;
   const rx = x - br.a.x, rz = z - br.a.z, u = (rx * ex + rz * ez) / L2;
-  if (u < 0 || u > 1) return null;
+  if (u < 0 || u > 1 || (br.gap && u > br.gap[0] && u < br.gap[1])) return null;
   const L = Math.sqrt(L2), across = (rx * ez - rz * ex) / L;
   if (across > br.width / 2 + margin || across < -br.width / 2 - margin) return null;
   const p = bridgeProfile(br, L, u);
@@ -55,7 +56,9 @@ export function onBridge(br: Bridge, x: number, z: number, margin = 0): { y: num
 /** A bridge's rails: walls along both edges of the deck. */
 export function bridgeRails(br: Bridge): Wall[] {
   const ex = br.b.x - br.a.x, ez = br.b.z - br.a.z, L = Math.sqrt(ex * ex + ez * ez) || 1, nx = (-ez / L) * br.width / 2, nz = (ex / L) * br.width / 2;
-  return [1, -1].map((s) => ({ a: { x: br.a.x + nx * s, z: br.a.z + nz * s }, b: { x: br.b.x + nx * s, z: br.b.z + nz * s } }));
+  const pt = (u: number, s: number) => ({ x: br.a.x + ex * u + nx * s, z: br.a.z + ez * u + nz * s });
+  const spans: [number, number][] = br.gap ? [[0, br.gap[0]], [br.gap[1], 1]] : [[0, 1]];
+  return spans.flatMap(([u0, u1]) => [1, -1].map((s) => ({ a: pt(u0, s), b: pt(u1, s) })));
 }
 
 /**

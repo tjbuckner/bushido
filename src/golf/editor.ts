@@ -674,14 +674,17 @@ function draw(): void {
   // Bridges: the deck, planks across, the sides in the style's colour.
   for (const [i, br] of (hole.bridges ?? []).entries()) {
     const ex = br.b.x - br.a.x, ez = br.b.z - br.a.z, L = Math.hypot(ex, ez) || 1, nx = (-ez / L) * br.width / 2, nz = (ex / L) * br.width / 2;
-    const c = [W({ x: br.a.x + nx, z: br.a.z + nz }), W({ x: br.b.x + nx, z: br.b.z + nz }), W({ x: br.b.x - nx, z: br.b.z - nz }), W({ x: br.a.x - nx, z: br.a.z - nz })];
     const side = br.style === 'stone' ? '#8c887e' : br.style === 'plank' ? '#4a3220' : '#c4201a';
-    g.fillStyle = br.style === 'stone' ? '#a8a498' : '#8a6644';
-    g.beginPath(); c.forEach((p, k) => (k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.fill();
-    g.strokeStyle = '#00000050'; g.lineWidth = 1;
-    for (let k = 1, n = Math.round(L / 0.11); k < n; k++) { const u = k / n, p = W({ x: br.a.x + ex * u + nx, z: br.a.z + ez * u + nz }), q = W({ x: br.a.x + ex * u - nx, z: br.a.z + ez * u - nz }); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke(); }
-    g.strokeStyle = isSel('bridge', i) ? '#ff4030' : side; g.lineWidth = br.rails ? 4 : 2;
-    g.beginPath(); g.moveTo(c[0]!.x, c[0]!.y); g.lineTo(c[1]!.x, c[1]!.y); g.moveTo(c[2]!.x, c[2]!.y); g.lineTo(c[3]!.x, c[3]!.y); g.stroke();
+    const P = (u: number, s: number) => W({ x: br.a.x + ex * u + nx * s, z: br.a.z + ez * u + nz * s });
+    for (const [u0, u1] of (br.gap ? [[0, br.gap[0]], [br.gap[1], 1]] : [[0, 1]]) as [number, number][]) {   // a broken bridge: two pieces
+      const c = [P(u0, 1), P(u1, 1), P(u1, -1), P(u0, -1)];
+      g.fillStyle = br.style === 'stone' ? '#a8a498' : '#8a6644';
+      g.beginPath(); c.forEach((p, k) => (k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.fill();
+      g.strokeStyle = '#00000050'; g.lineWidth = 1;
+      for (let k = 1, n = Math.round(((u1 - u0) * L) / 0.11); k < n; k++) { const u = u0 + ((u1 - u0) * k) / n, p = P(u, 1), q = P(u, -1); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke(); }
+      g.strokeStyle = isSel('bridge', i) ? '#ff4030' : side; g.lineWidth = br.rails ? 4 : 2;
+      g.beginPath(); g.moveTo(c[0]!.x, c[0]!.y); g.lineTo(c[1]!.x, c[1]!.y); g.moveTo(c[2]!.x, c[2]!.y); g.lineTo(c[3]!.x, c[3]!.y); g.stroke();
+    }
     const m = W({ x: (br.a.x + br.b.x) / 2, z: (br.a.z + br.b.z) / 2 });
     g.fillStyle = '#f0e8d8'; g.fillText(`bridge ${Math.round(br.height * 100)} cm${br.rails ? ', rails' : ''}`, m.x + br.width * view.scale / 2 + 4, m.y);
   }
@@ -992,12 +995,18 @@ function renderProps(): void {
       title.textContent = 'Bridge';
       const rails = input('checkbox', '', (_v, el) => { if ((el as HTMLInputElement).checked) br.rails = true; else delete br.rails; changed(); });
       rails.checked = !!br.rails;
+      const broken = input('checkbox', '', (_v, el) => { if ((el as HTMLInputElement).checked) br.gap = [0.42, 0.58]; else delete br.gap; changed(); });
+      broken.checked = !!br.gap;
       p.append(
         row('Style', select(BRIDGE_STYLES, br.style ?? 'arch', (v) => { br.style = v as Bridge['style']; })),
         row('Width (m)', input('number', br.width, (v) => { br.width = Math.max(0.2, Math.min(3, num(v, br.width))); }, { step: 0.05, min: 0.2 })),
         row('Height (cm)', input('number', Math.round(br.height * 100), (v) => { br.height = Math.max(0, Math.min(1.5, num(v, br.height * 100) / 100)); }, { step: 1, min: 0 }),
           Object.assign(document.createElement('span'), { className: 'note', textContent: 'at the top' })),
         row('Rails', rails, 'walls along both sides'),
+        row('Broken', broken, 'the middle has fallen in: roll off the end and you fall'),
+        ...(br.gap ? [row('Gap (%)', input('number', Math.round(br.gap[0] * 100), (v) => { const a = Math.max(5, Math.min(80, num(v, 42))) / 100, w = br.gap![1] - br.gap![0]; br.gap = [a, Math.min(0.95, a + w)]; }, { step: 1, min: 5 }),
+          input('number', Math.round(br.gap[1] * 100), (v) => { const b = Math.max(br.gap![0] * 100 + 5, Math.min(95, num(v, 58))) / 100; br.gap = [br.gap![0], b]; }, { step: 1, min: 10 }),
+          Object.assign(document.createElement('span'), { className: 'note', textContent: 'from / to, of the way from end to end' }))] : []),
         row('Length', `${Math.hypot(br.b.x - br.a.x, br.b.z - br.a.z).toFixed(2)} m`),
         Object.assign(document.createElement('div'), { className: 'note', textContent: 'Arches climb and drop in one curve: too soft and the ball rolls back. Flat planks have short ramps at the ends. Without rails you can roll off the side. Drag the red squares to move the ends.' }),
       );

@@ -22,7 +22,6 @@
     {"x0":-1.6,"z0":9.4,"x1":0.95,"z1":9.9,"height":0.3,"colour":"#dfe4e8"}
   ],
   "bridges": [
-    {"a":{"x":-0.95,"z":4.4},"b":{"x":-0.95,"z":5.75},"width":0.5,"height":0.12,"style":"plank","rails":true},
-    {"a":{"x":-0.95,"z":6.3},"b":{"x":-0.95,"z":7.6},"width":0.5,"height":0.12,"style":"plank","rails":true}
+    {"a":{"x":-0.95,"z":4.4},"b":{"x":-0.95,"z":7.6},"width":0.5,"height":0.14,"style":"plank","rails":true,"gap":[0.42,0.6]}
   ]
 }
