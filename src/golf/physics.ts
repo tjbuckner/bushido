@@ -23,17 +23,19 @@ export interface Block { x0: number; z0: number; x1: number; z1: number; height:
  */
 export interface Zone { x0: number; z0: number; x1: number; z1: number; shape?: 'oval'; pts?: Vec2[]; slope?: Vec2; friction?: number; water?: boolean; name?: string; colour?: string; tide?: Tide }   // colour: the page's, presentation only
 /**
- * A tide: the zone's current (slope) turns round on the hole clock. For 40% of `period` ticks it runs as written,
- * eases through slack water to the other way (10%), runs that way (40%) and eases back. Whole ticks: same everywhere.
+ * A tide: the zone's current (slope) turns round on the hole clock. It runs as written for about a third of `period` ticks,
+ * eases off to slack water (about 13%, long enough for a drifting ball to stop), runs the other way, and slackens again. Whole ticks: same everywhere.
  */
 export interface Tide { period: number; offset?: number }
 /** How much of a tidal current runs at `tick`: +1 as written, -1 turned round, between while it turns. */
 export function tideFactor(t: Tide, tick: number): number {
   const p = ((tick + (t.offset ?? 0)) % t.period) / t.period;
-  if (p < 0.4) return 1;
-  if (p < 0.5) return 1 - (p - 0.4) * 20;
-  if (p < 0.9) return -1;
-  return -1 + (p - 0.9) * 20;
+  // Each half: ease in (5%), run (27%), ease out (5%), slack water (13%) so a drifting ball always gets to stop.
+  const sign = p < 0.5 ? 1 : -1, q = p < 0.5 ? p : p - 0.5;
+  if (q < 0.05) return sign * q * 20;
+  if (q < 0.32) return sign;
+  if (q < 0.37) return sign * (0.37 - q) * 20;
+  return 0;
 }
 
 /**

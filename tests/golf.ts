@@ -69,16 +69,16 @@ check(simulateShot({ ...t, zones: [] }, { x: t.cup.x, z: t.cup.z - 2 }, { x: 0, 
   check(firm > 0.3 && firm < 0.75, `dead centre holds firm putts but not slammed ones (up to ${Math.round(firm * 100)}% power from 1 m)`);
 }
 check(JSON.stringify(simulateShot(t, t.tee, { x: 0.2, z: 1 }, 0.83)) === JSON.stringify(simulateShot(t, t.tee, { x: 0.2, z: 1 }, 0.83)), 'the same shot always ends in the same place');
-// The water wheel: blocks the channel when a paddle is down, lets the ball through when it isn't.
-const wh = COURSE.find((h) => h.gates?.some((x) => x.name === 'wheel'))!, g = wh.gates!.find((x) => x.name === 'wheel')!;
-const shut = Array.from({ length: g.period }, (_, k) => k).find((k) => gateClosed(g, k) && gateClosed(g, k + 120))!;
-const open = Array.from({ length: g.period }, (_, k) => k).find((k) => !gateClosed(g, k) && !gateClosed(g, k + 200))!;
-const blocked = simulateShot(wh, { x: 0, z: 3.6 }, { x: 0, z: 1 }, 0.5, 240 * 30, shut).ball, through = simulateShot(wh, { x: 0, z: 3.6 }, { x: 0, z: 1 }, 0.5, 240 * 30, open).ball;
-check(blocked.pos.z < 4.5 && through.pos.z > 4.5, `the wheel blocks a putt when a paddle is down and lets it through between (z ${blocked.pos.z.toFixed(2)} / ${through.pos.z.toFixed(2)})`);
 {
   // Bumpers, one-way flaps and tunnels, in a plain 4 x 11 m box.
   const box = (more: Partial<Hole>): Hole => ({ name: 'box', jp: '', par: 2, tee: { x: 0, z: 0 }, cup: { x: 1.5, z: 9.5 }, posts: [], zones: [],
     walls: [{ a: { x: -2, z: -1 }, b: { x: 2, z: -1 } }, { a: { x: 2, z: -1 }, b: { x: 2, z: 10 } }, { a: { x: 2, z: 10 }, b: { x: -2, z: 10 } }, { a: { x: -2, z: 10 }, b: { x: -2, z: -1 } }], ...more });
+  // The water wheel: blocks the channel when a paddle is down, lets the ball through when it isn't.
+  const g = { wall: { a: { x: -0.5, z: 4.5 }, b: { x: 0.5, z: 4.5 } }, period: 480, closed: 220, name: 'wheel' }, wh = box({ gates: [g] });
+  const shut = Array.from({ length: g.period }, (_, k) => k).find((k) => gateClosed(g, k) && gateClosed(g, k + 120))!;
+  const open = Array.from({ length: g.period }, (_, k) => k).find((k) => !gateClosed(g, k) && !gateClosed(g, k + 200))!;
+  const blocked = simulateShot(wh, { x: 0, z: 3.6 }, { x: 0, z: 1 }, 0.5, 240 * 30, shut).ball, through = simulateShot(wh, { x: 0, z: 3.6 }, { x: 0, z: 1 }, 0.5, 240 * 30, open).ball;
+  check(blocked.pos.z < 4.5 && through.pos.z > 4.5, `the wheel blocks a putt when a paddle is down and lets it through between (z ${blocked.pos.z.toFixed(2)} / ${through.pos.z.toFixed(2)})`);
   // A drum sends a ball back faster than it hit; a pillar the same size sends it back slower.
   const back = (kind: 'drum' | 'pillar') => { const b = newBall({ x: 0, z: 1 }); shoot(b, { x: 0, z: 1 }, 0.3); const h = box({ posts: [{ at: { x: 0, z: 2 }, r: 0.15, kind }] }); let ev = ''; for (let i = 0; i < 240 && b.vel.z > 0; i++) ev = stepBall(b, h) ?? ev; return { v: -b.vel.z, ev }; };
   const drum = back('drum'), pillar = back('pillar'), hit = 0.3 * BALL.maxSpeed;
