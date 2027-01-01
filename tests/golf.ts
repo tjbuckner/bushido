@@ -99,6 +99,11 @@ check(JSON.stringify(simulateShot(t, t.tee, { x: 0.2, z: 1 }, 0.83)) === JSON.st
   const td = box({ zones: [{ x0: -2, z0: -1, x1: 2, z1: 10, slope: { x: 0.6, z: 0 }, tide: { period: 1920 } }] });
   const flood = simulateShot(td, { x: 0, z: 0 }, { x: 0, z: 1 }, 0.4, 240 * 30, 0).ball, ebb = simulateShot(td, { x: 0, z: 0 }, { x: 0, z: 1 }, 0.4, 240 * 30, 960).ball;
   check(flood.pos.x > 0.2 && ebb.pos.x < -0.2 && Math.abs(tideFactor({ period: 1920 }, 864)) < 0.1, `a tide carries a putt one way, then the other half a tide later (x ${flood.pos.x.toFixed(2)} / ${ebb.pos.x.toFixed(2)}), slack between`);
+  // A tidal flat across the box (z 3..5): water while the tide is in; at low tide a putt crosses it, and one that stops on it waits there until the tide comes back over it.
+  const tf = box({ zones: [{ x0: -2, z0: 3, x1: 2, z1: 5, water: true, tide: { period: 2400 } }] });
+  const high = simulateShot(tf, { x: 0, z: 1 }, { x: 0, z: 1 }, 0.6, 240 * 30, 0).ball, across = simulateShot(tf, { x: 0, z: 1 }, { x: 0, z: 1 }, 0.6, 240 * 30, 1200).ball;
+  const q0 = newBall({ x: 0, z: 1 }); shoot(q0, { x: 0, z: 1 }, 0.45); let t0 = 1200; while (q0.state === 'rolling' && t0 < 1200 + 240 * 30) stepBall(q0, tf, t0++);
+  check(high.state === 'water' && across.state === 'stopped' && across.pos.z > 5 && q0.state === 'water' && t0 > 2280 && !wetAt(tf, q0.back), `a tidal flat drowns a putt at high tide, lets one across at low tide, and a ball that stops on it is lost when the tide returns (tick ${t0}), dropped back on dry ground`);
   // A bucket wheel at (0, 2): a putt arriving while a bucket is down rides up and out at (1.5, 7); one arriving between buckets rolls on.
   const bw = box({ tunnels: [{ a: { x: 0, z: 2 }, b: { x: 1.5, z: 7 }, out: { x: 0, z: 1 }, bucket: { period: 240, open: 80 } }] });
   let rode = 0, missed = 0, hid = 0;

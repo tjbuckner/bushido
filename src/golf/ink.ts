@@ -9,13 +9,14 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
-import { flatOwn } from '../render/ps1';
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { makeDecal } from '../render/ps1';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 
 const STEP = 0.03;          // a new brush point every 3 cm of travel
-const WIDTH = 0.06;         // half-width of the stroke at full press (m)
+const WIDTH = 0.045;        // half-width of the stroke at full press (m)
 const FADE = 4;             // seconds to fade once the ball has stopped (a hole in one stays longer)
-const Y = 0.006;            // above the felt and the slope marks (0.003-0.004), under the ball rings (0.008)
+const Y = 0.006;            // above the felt and the slope marks (0.003-0.004), under the ball rings (0.008); drawn as a decal, so it never sinks in
+const ALPHA = 0.45;         // a light wash, not a black line
 const INK = '#16120e', RED = '#c8201a';
 
 interface Stroke { pts: { x: number; z: number }[]; mesh: Mesh | null; mat: StandardMaterial; done: boolean; age: number; hold: number }
@@ -53,8 +54,9 @@ export function makeInk(scene: Scene) {
     track(x: number, z: number, rolling: boolean): void {
       if (rolling) {
         if (!cur) {
-          const mat = flatOwn(scene, INK, 'ink');
-          mat.disableLighting = true; mat.emissiveColor = Color3.FromHexString(INK); mat.alpha = 0.8;
+          const mat = makeDecal(new StandardMaterial('ink', scene));
+          mat.diffuseColor = Color3.FromHexString(INK); mat.specularColor = Color3.Black();
+          mat.disableLighting = true; mat.emissiveColor = Color3.FromHexString(INK); mat.alpha = ALPHA;
           cur = { pts: [{ x, z }], mesh: null, mat, done: false, age: 0, hold: 0 };
         }
         const last = cur.pts[cur.pts.length - 1]!;
@@ -71,14 +73,14 @@ export function makeInk(scene: Scene) {
       const s = cur ?? old[old.length - 1];
       if (!s) return;
       const c = Color3.FromHexString(RED);
-      s.mat.diffuseColor = c; s.mat.emissiveColor = c; s.mat.alpha = 0.9; s.hold = 4;
+      s.mat.diffuseColor = c; s.mat.emissiveColor = c; s.mat.alpha = 0.75; s.hold = 4;
     },
     update(dt: number): void {
       for (let i = old.length - 1; i >= 0; i--) {
         const s = old[i]!;
         s.age += dt;
         const t = (s.age - s.hold) / FADE;
-        if (t > 0) s.mat.alpha = Math.max(0, (s.hold > 0 ? 0.9 : 0.8) * (1 - t));
+        if (t > 0) s.mat.alpha = Math.max(0, (s.hold > 0 ? 0.75 : ALPHA) * (1 - t));
         if (t >= 1) { s.mesh?.dispose(); s.mat.dispose(); old.splice(i, 1); }
       }
     },

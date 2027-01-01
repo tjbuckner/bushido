@@ -278,10 +278,12 @@ export function buildScenery(scene: Scene, h: Hole): Scenery {
       const wheel = h.gates?.[0]?.wall;
       const mz = wheel ? (wheel.a.z + wheel.b.z) / 2 : cz;
       const mx = b.x0 - 1.6;
-      box(2.0, 1.2, 1.8, mx, 0, mz, '#6a5440', 'mill');
-      const roof = cyl(0.9, 0.05, 3.0, mx, 1.2, mz, '#2e2620', 4); roof.rotation.y = Math.PI / 4; roof.scaling.z = 0.75;
-      box(0.5, 0.8, 0.05, mx + 1.0, 0, mz, '#2a1e16', 'door');
-      const sign = box(0.6, 0.18, 0.04, mx + 1.0, 0.9, mz, SHU, 'noren'); sign.material = flatOwn(scene, SHU, 'noren');
+      if (!h.blocks?.some((k) => k.kind === 'mill')) {   // the hole's own mill (a block) stands in for this one
+        box(2.0, 1.2, 1.8, mx, 0, mz, '#6a5440', 'mill');
+        const roof = cyl(0.9, 0.05, 3.0, mx, 1.2, mz, '#2e2620', 4); roof.rotation.y = Math.PI / 4; roof.scaling.z = 0.75;
+        box(0.5, 0.8, 0.05, mx + 1.0, 0, mz, '#2a1e16', 'door');
+        const sign = box(0.6, 0.18, 0.04, mx + 1.0, 0.9, mz, SHU, 'noren'); sign.material = flatOwn(scene, SHU, 'noren');
+      }
       for (let i = 0; i < 14; i++) { const p = around(1.5, 8); pine(p.x, p.z, S * (0.8 + r() * 0.6)); }
 
       env = { clear: '#141a18', fog: [12, 38] };

@@ -961,6 +961,7 @@ function renderProps(): void {
     case 'block': {
       const b = hole.blocks![sel.i]!;
       title.textContent = 'Block';
+      p.append(row('Looks like', select([['', 'Plain box'], ['wall', 'Castle wall'], ['mill', 'Mill house'], ['snowbank', 'Snowbank'], ['boat', 'Beached boat'], ['stone', 'Memorial stone']], b.kind ?? '', (v) => { if (v) b.kind = v as NonNullable<Block['kind']>; else delete b.kind; }), 'looks only: the ball still meets the same box'));
       p.append(row('Height (m)', input('number', b.height, (v) => { b.height = Math.max(0.05, num(v, b.height)); }, { step: 0.05 })),
         row('Colour', input('color', hex(b.colour, '#8a8070'), (v) => { b.colour = v; })));
       break;
@@ -1058,6 +1059,12 @@ function zoneProps(p: HTMLElement, z: Zone): void {
     if (v === 'friction') { z.friction ??= 2.5; delete z.slope; }
     if (v === 'plain') { delete z.slope; delete z.friction; }
   })));
+  if (z.water) {
+    const tide = input('checkbox', '', (_v, el) => { if ((el as HTMLInputElement).checked) z.tide = { period: 2400 }; else delete z.tide; changed(); });
+    tide.checked = !!z.tide;
+    p.append(row('Tidal', tide, 'sand the tide covers and uncovers: water while it is in, crossable while it is out (a ball can never stop on it)'));
+    if (z.tide) p.append(row('Tide cycle (s)', input('number', +(z.tide.period / 240).toFixed(1), (v) => { z.tide!.period = Math.max(480, Math.round(Math.max(2, num(v, 10)) * 240)); }, { step: 1, min: 2 })));
+  }
   if (!z.water) {
     p.append(row('Friction ×', input('number', z.friction ?? '', (v) => { if (v.trim() === '') delete z.friction; else z.friction = Math.max(0.05, num(v, 1)); }, { step: 0.05, min: 0.05, placeholder: '1' }),
       Object.assign(document.createElement('span'), { className: 'note', textContent: '<1 ice · >1 sand' })));

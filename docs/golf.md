@@ -44,7 +44,7 @@ Everything else (power-ups, characters, more holes, hazards that move) waits unt
 - Later, if people want it: pinch to zoom on phones; turning the camera with the right stick.
 
 ## Hazards to build (cheapest first)
-Done: walls, bamboo posts, real hills (the hole's `terrain`: heights in mm on a 10 or 20 cm grid, blended between corners; the ball is pulled downhill at 5/7 g per unit of slope and sits still below about 15%; painted in the editor with the Hills brush), flat currents (a zone's `slope`: a push with no height, for streams and tilted ice), sand, ice, water (+1 stroke, dropped beside where the ball went in: `fromWater`, 0.15-0.3 m back along its own path), bridges, sliding doors, water wheels, taiko drum bumpers (a post of kind `drum`: the ball leaves with all the speed it hit with plus 0.9 m/s), one-way flaps (a gate named `flap`: passes balls heading to the left of a→b, a wall the other way) and tunnels (`Hole.tunnels`: drop into the mouth, roll out of the exit a moment later, heading `out` or on the same way, at 85% of the speed). Also tides (a zone's `tide`: its current runs one way, goes slack long enough for a drifting ball to stop, then runs back; Ganryūjima's Kanmon tide), bucket water wheels (a tunnel with `bucket`: catches only while one of its 4 buckets is down, lifts the ball half a turn and tips it out at 0.5 m/s plus 80% of its speed; Asakura's lifting wheels) into troughs (a plank bridge `fromAbove`: starts high and runs downhill, walled at the high end), and broken bridges (`gap`).
+Done: walls, bamboo posts, real hills (the hole's `terrain`: heights in mm on a 10 or 20 cm grid, blended between corners; the ball is pulled downhill at 5/7 g per unit of slope and sits still below about 15%; painted in the editor with the Hills brush), flat currents (a zone's `slope`: a push with no height, for streams and tilted ice), sand, ice, water (+1 stroke, dropped beside where the ball went in: `fromWater`, 0.15-0.3 m back along its own path), bridges, sliding doors, water wheels, taiko drum bumpers (a post of kind `drum`: the ball leaves with all the speed it hit with plus 0.9 m/s), one-way flaps (a gate named `flap`: passes balls heading to the left of a→b, a wall the other way) and tunnels (`Hole.tunnels`: drop into the mouth, roll out of the exit a moment later, heading `out` or on the same way, at 85% of the speed). Also tidal flats (a water zone with `tide`: the sea covers the sand for 40% of the cycle, goes out, and comes back; cross in one putt while it is out, because a ball that stops on it waits there until the tide comes back over it: +1, dropped on the shore. Ganryūjima's tide; currents with a tide still turn round, but the course no longer uses currents: blue always means water), bucket water wheels (a tunnel with `bucket`: catches only while one of its 4 buckets is down, lifts the ball half a turn and tips it out at 0.5 m/s plus 80% of its speed; Asakura's lifting wheels) into troughs (a plank bridge `fromAbove`: starts high and runs downhill, walled at the high end), and broken bridges (`gap`).
 
 | Hazard | What it does | Work |
 |---|---|---|
@@ -187,3 +187,15 @@ credits in its sources.json; gitignored like all reference).
 - **Slopes:** golf games show them with moving dots/arrows on the green (PGA Tour grid, Shot Online's
   moving white dots). Power meters: two-press (Mario Golf), swing (PGA Tour), aim-line length (indie);
   players complain when the meter is hard to read or the line length doesn't map to power.
+
+## No more currents; props; overview sheets (2027-01-01)
+Players read blue as water, so the course no longer has currents (flat pushes): the mill race (6) is a real stone chute
+rising 37 cm to the bucket wheel, the Snow bridge ice (7) a real 5% tilt toward the open water (its broken bridge now
+spans bank to bank), and Ganryū's channel (9) a tidal flat. Real slopes show drifting downhill chevrons like currents did.
+Blocks are drawn as what they are (`Block.kind`, src/golf/blocks.ts): castle walls (4), the thatched mill (6), the snowbank (7),
+the beached boat with its oar and the memorial stone (9). `scripts/golf-overview.ts` writes a top-down sheet per hole with a key.
+| hole | par | bot avg | aces |
+|---|---|---|---|
+| 6 Water wheel | 3 | 2.57 | 7% |
+| 7 Snow bridge | 4 | 3.03 | 0 |
+| 9 Ganryū Island | 4 | 3.52 | 0 |

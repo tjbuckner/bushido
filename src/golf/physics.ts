@@ -15,11 +15,13 @@ export interface Post { at: Vec2; r: number; kind?: 'bamboo' | 'pillar' | 'lante
 /** A taiko drum bumper kicks the ball off faster than it hit: the bounce keeps all the speed into it, plus `kick` m/s. */
 export const DRUM = { kick: 0.9 };
 /** A solid block the page draws (a tower, a boat); its walls are listed in the hole's walls too. */
-export interface Block { x0: number; z0: number; x1: number; z1: number; height: number; colour: string }
+export interface Block { x0: number; z0: number; x1: number; z1: number; height: number; colour: string; kind?: 'wall' | 'mill' | 'snowbank' | 'boat' | 'stone' }   // kind: what the page draws (looks only)
 /**
  * An area of special ground: the rectangle x0..x1, z0..z1, or the oval inside it (shape 'oval'), or the
  * polygon `pts` (the rectangle is then its bounding box). slope: a flat current's pull (m/s², x and z);
- * friction: multiplies rolling friction; water: ball is lost.
+ * friction: multiplies rolling friction; water: ball is lost. water + tide: a tidal flat, sand the tide covers
+ * and uncovers (`tideLevel`): water while the tide is in; a ball can cross it while it's out but never rest on it
+ * (it waits there until the tide comes in over it).
  */
 export interface Zone { x0: number; z0: number; x1: number; z1: number; shape?: 'oval'; pts?: Vec2[]; slope?: Vec2; friction?: number; water?: boolean; name?: string; colour?: string; tide?: Tide }   // colour: the page's, presentation only
 /**
@@ -27,6 +29,20 @@ export interface Zone { x0: number; z0: number; x1: number; z1: number; shape?: 
  * eases off to slack water (about 13%, long enough for a drifting ball to stop), runs the other way, and slackens again. Whole ticks: same everywhere.
  */
 export interface Tide { period: number; offset?: number }
+/**
+ * How high a tidal flat's water is at `tick`: 1 = in (it covers the sand) for 40% of `period`, falls over 10%,
+ * 0 = out for 40%, rises over 10%. The flat is water while the level is over a half.
+ */
+export function tideLevel(t: Tide, tick: number): number {
+  const p = ((tick + (t.offset ?? 0)) % t.period) / t.period;
+  if (p < 0.4) return 1;
+  if (p < 0.5) return (0.5 - p) * 10;
+  if (p < 0.9) return 0;
+  return (p - 0.9) * 10;
+}
+const tidalWet = (z: Zone, tick: number): boolean => !z.tide || tideLevel(z.tide, tick) > 0.5;
+/** Is p on a tidal flat (water or not right now)? */
+const onTidal = (h: Hole, p: Vec2): boolean => h.zones.some((z) => z.water && z.tide && inZone(z, p));
 /** How much of a tidal current runs at `tick`: +1 as written, -1 turned round, between while it turns. */
 export function tideFactor(t: Tide, tick: number): number {
   const p = ((tick + (t.offset ?? 0)) % t.period) / t.period;
@@ -245,9 +261,9 @@ function ground(h: Hole, p: Vec2, tick = 0): { sx: number; sz: number; f: number
   }
   for (const z of h.zones) {
     if (!inZone(z, p)) continue;
-    if (z.slope) { const k = z.tide ? tideFactor(z.tide, tick) : 1; sx += z.slope.x * k; sz += z.slope.z * k; }
+    if (z.slope) { const k = z.tide && !z.water ? tideFactor(z.tide, tick) : 1; sx += z.slope.x * k; sz += z.slope.z * k; }
     if (z.friction !== undefined) f = z.friction;
-    if (z.water) water = true;
+    if (z.water && tidalWet(z, tick)) water = true;
   }
   return { sx, sz, f, water };
 }
@@ -343,13 +359,19 @@ export function stepBall(b: Ball, h: Hole, tick = 0): BallEvent | null {
     }
   }
   const sp2 = Math.sqrt(b.vel.x * b.vel.x + b.vel.z * b.vel.z);
-  if (ground(h, b.pos).water) { b.state = 'water'; b.vel = { x: 0, z: 0 }; return 'water'; }
-  // Breadcrumbs: every WATER_BACK of travel, the last dry mark becomes `back` (always a spot the ball really rolled over).
+  if (ground(h, b.pos, tick).water) { b.state = 'water'; b.vel = { x: 0, z: 0 }; return 'water'; }
+  // Breadcrumbs: every WATER_BACK of travel, the last dry mark becomes `back` (always a spot the ball really rolled over;
+  // never on a tidal flat, which is dry only for now).
+  const tidal = h.zones.length > 0 && onTidal(h, b.pos);
   const mx = b.pos.x - b.mark.x, mz = b.pos.z - b.mark.z;
-  if (mx * mx + mz * mz >= WATER_BACK * WATER_BACK) { b.back = b.mark; b.mark = { x: b.pos.x, z: b.pos.z }; }
-  // Stopped: slow, and the slope here can't beat friction at rest (never while it's dropping into the cup).
+  if (!tidal && mx * mx + mz * mz >= WATER_BACK * WATER_BACK) { b.back = b.mark; b.mark = { x: b.pos.x, z: b.pos.z }; }
+  // Stopped: slow, and the slope here can't beat friction at rest (never while it's dropping into the cup). On a tidal
+  // flat it doesn't count as stopped: it sits there (still rolling, at no speed) until the tide comes in over it.
   const pull = Math.sqrt(g.sx * g.sx + g.sz * g.sz);
-  if (!over && b.drop === 0 && sp2 < BALL.stopSpeed && pull < BALL.roll * g.f * 1.2) { b.state = 'stopped'; b.vel = { x: 0, z: 0 }; }
+  if (!over && b.drop === 0 && sp2 < BALL.stopSpeed && pull < BALL.roll * g.f * 1.2) {
+    b.vel = { x: 0, z: 0 };
+    if (!tidal) b.state = 'stopped';
+  }
   return ev;
 }
 
@@ -361,7 +383,7 @@ export function stepBall(b: Ball, h: Hole, tick = 0): BallEvent | null {
 export function fromWater(b: Ball): void { b.pos = { ...b.back }; b.vel = { x: 0, z: 0 }; b.state = 'stopped'; b.drop = 0; b.dropV = 0; }
 
 /** Is p in the water (and not on a bridge over it)? */
-export const wetAt = (h: Hole, p: Vec2): boolean => ground(h, p).water;
+export const wetAt = (h: Hole, p: Vec2, tick = 0): boolean => ground(h, p, tick).water;
 
 /** Run a whole shot to the end (tests, ghost replays). Returns the end state and how many steps it took. */
 export function simulateShot(h: Hole, from: Vec2, dir: Vec2, power: number, maxSteps = 240 * 30, startTick = 0): { ball: Ball; steps: number } {

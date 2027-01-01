@@ -8,7 +8,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { createScene } from '../render/setup';
 import { LOOK, LOOKS, flat, keepColourMaterial, ps1Material, type LookId } from '../render/ps1';
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
-import { BALL, BUCKETS, TUNNEL, fromWater, groundY, newBall, shoot, stepBall, surfaceAt, surfaceY, tideFactor, tunnelOut, type Ball, type Hole, type Post, type Tide, type Tunnel, type Vec2 } from './physics';
+import { BALL, BUCKETS, TUNNEL, fromWater, groundY, HILL_G, inZone, newBall, shoot, stepBall, surfaceAt, surfaceY, terrainAt, tideFactor, tideLevel, tunnelOut, type Ball, type Hole, type Post, type Tide, type Tunnel, type Vec2 } from './physics';
 import { previewPath } from './preview';
 import { GolfOnline, PLAYER_COLOURS, type ShotMsg } from './online';
 import type { Material } from '@babylonjs/core/Materials/material';
@@ -24,6 +24,7 @@ import { roll, setTemariColour, temariMaterial } from './temari';
 import { scrollHtml } from './scroll';
 import { makeInk } from './ink';
 import { buildBridge } from './bridges';
+import { buildBlock } from './blocks';
 import { COURSE, TEST_HOLES, WHEEL } from './holes';
 import { DRAFT_KEY, fromFile, groundColour, type HoleFile } from './holefile';
 import { TransformNode as TNode } from '@babylonjs/core/Meshes/transformNode';
@@ -59,6 +60,8 @@ let doors: { panel: TNode; g: NonNullable<Hole['gates']>[number]; len: number }[
 let drums: { node: TNode; at: Vec2; hit: number }[] = [];
 let flaps: { pivot: TNode; g: NonNullable<Hole['gates']>[number]; ang: number }[] = [];
 /** Bucket wheels (tunnels with a bucket): the turning part, the frame it hangs in, and a point that rides a bucket. */
+/** Tidal flats: a sheet of sea over the sand that rises with the tide and sinks under it as it goes out. */
+let tides: { mesh: Mesh; tide: Tide; cx: number; cz: number }[] = [];
 let buckets: { t: Tunnel; spin: TNode; rider: TNode; R: number }[] = [];
 const BUCKET_R = 0.34;   // the wheel's radius (m)
 /** A bucket wheel's turn at `tick` (radians): a bucket is at the bottom halfway through each catching window. */
@@ -105,11 +108,19 @@ let scenery: Scenery | null = null;
  */
 type SlopeStyle = 'arrows' | 'grid' | 'both';
 let slopeStyle: SlopeStyle = (['arrows', 'grid', 'both'] as const).find((s) => s === localStorage.getItem('chanbara.golf.slopes')) ?? 'arrows';
-let flows: { mesh: Mesh; kind: 'arrows' | 'grid'; x0: number; x1: number; z0: number; z1: number; dx: number; dz: number; u: number; v: number; speed: number; tide?: Tide; rot?: number }[] = [];
+let flows: { mesh: Mesh; kind: 'arrows' | 'grid'; x0: number; x1: number; z0: number; z1: number; dx: number; dz: number; u: number; v: number; speed: number; tide?: Tide; rot?: number; hill?: { x: number; z: number } }[] = [];
 let gridLines: Mesh[] = [];
 function showSlopes(): void {
   for (const f of flows) f.mesh.setEnabled(slopeStyle === 'both' || slopeStyle === f.kind);
   for (const l of gridLines) l.setEnabled(slopeStyle !== 'arrows');
+}
+function updateTides(): void {
+  for (const t of tides) {
+    const l = tideLevel(t.tide, tick);
+    t.mesh.position.y = ty(t.cx, t.cz) - 0.03 + 0.036 * l;   // from under the sand to just over it
+    t.mesh.setEnabled(l > 0.01);
+    t.mesh.visibility = 0.55 + 0.35 * l;
+  }
 }
 function updateFlows(dt: number): void {
   for (const f of flows) {
@@ -117,6 +128,12 @@ function updateFlows(dt: number): void {
     const k = f.tide ? tideFactor(f.tide, tick) : 1;   // a tide: the marks slow, turn round and run back
     f.u = (((f.u + f.speed * dt * k) % 1) + 1) % 1;
     if (f.rot !== undefined) f.mesh.rotation.y = f.rot + (k < 0 ? Math.PI : 0);
+    if (f.hill) {   // a hill's chevron: a short drift downhill through its spot, fading in and out
+      const x = f.hill.x + f.dx * (f.u - 0.5) * HILL_RUN, z = f.hill.z + f.dz * (f.u - 0.5) * HILL_RUN;
+      f.mesh.position.set(x, 0.004 + ty(x, z), z);
+      f.mesh.visibility = Math.min(1, f.u * 4, (1 - f.u) * 4);
+      continue;
+    }
     const ax = Math.abs(f.dx) > Math.abs(f.dz);
     // u runs downhill: from the uphill edge to the downhill edge of the zone.
     const along = ax ? (f.dx > 0 ? f.x0 + (f.x1 - f.x0) * f.u : f.x1 - (f.x1 - f.x0) * f.u) : (f.dz > 0 ? f.z0 + (f.z1 - f.z0) * f.u : f.z1 - (f.z1 - f.z0) * f.u);
@@ -125,6 +142,7 @@ function updateFlows(dt: number): void {
     f.mesh.visibility = Math.min(1, f.u * (f.kind === 'grid' ? 12 : 5), (1 - f.u) * (f.kind === 'grid' ? 12 : 5)) * Math.min(1, Math.abs(k) * 1.5);   // fade in and out at the ends (and at slack water)
   }
 }
+const HILL_RUN = 0.35;   // how far a hill chevron drifts (m)
 const splashes = makeSplashes(scene);
 const ink = makeInk(scene);
 /** Into the water: a line that fits the place (picked at random; looks only), and who answers from the water. */
@@ -230,9 +248,37 @@ function buildHole(h: Hole): void {
       flows.push({ mesh: dot, kind: 'grid', x0, x1, z0, z1, dx, dz, u: i / gu, v: j / gv, speed: (0.12 + len * 0.12) / Math.max(0.5, along), ...(z.tide ? { tide: z.tide } : {}) });
     }
   }
+  // Hills: the same chevrons, each drifting a short way downhill through a spot on a 0.5 m grid wherever the
+  // ground tilts more than 1.5% (the ball curves that way), faster where it's steeper.
+  if (h.terrain) {
+    const HG = 0.5, t = h.terrain, nx = Math.floor((x1 - x0) / HG), nz = Math.floor((z1 - z0) / HG);
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      const px = x0 + (i + 0.5 + (j % 2) * 0.5) * HG, pz = z0 + (j + 0.5) * HG;
+      if (px > x1 - 0.2) continue;
+      const a = terrainAt(t, px, pz), g = Math.sqrt(a.gx * a.gx + a.gz * a.gz);
+      if (g < 0.015 || surfaceAt(h, px, pz).bridge || h.zones.some((zn) => zn.water && inZone(zn, { x: px, z: pz }))) continue;
+      const dx = -a.gx / g, dz = -a.gz / g;
+      const tri = MeshBuilder.CreateDisc('chev', { radius: 0.11, tessellation: 3 }, scene);
+      tri.rotation.x = Math.PI / 2; tri.rotation.y = Math.atan2(dx, dz) - Math.PI / 2; tri.scaling.y = 0.6;
+      tri.material = chevMat; built.push(tri);
+      flows.push({ mesh: tri, kind: 'arrows', x0: px, x1: px, z0: pz, z1: pz, dx, dz, u: ((i * 7 + j * 3) % 10) / 10, v: 0, speed: (0.15 + g * HILL_G * 0.15) / HILL_RUN, hill: { x: px, z: pz } });
+    }
+  }
+  tides = [];
+  for (const z of h.zones) if (z.water && z.tide) {
+    const w = Math.abs(z.x1 - z.x0), d = Math.abs(z.z1 - z.z0), cx = (z.x0 + z.x1) / 2, cz = (z.z0 + z.z1) / 2;
+    const m = z.shape === 'oval' ? MeshBuilder.CreateDisc('tide', { radius: 0.5, tessellation: 24 }, scene) : MeshBuilder.CreatePlane('tide', { size: 1 }, scene);
+    m.rotation.x = Math.PI / 2; m.scaling.set(w, d, 1); m.position.set(cx, 0, cz);
+    const mat = flatOwn(scene, '#2a5478', 'tide'); mat.disableLighting = true; mat.emissiveColor = Color3.FromHexString('#2a5478');
+    holeMats.push(mat); m.material = mat; m.isPickable = false; built.push(m);
+    tides.push({ mesh: m, tide: z.tide, cx, cz });
+  }
   showSlopes();
-  // Walls: dark wooden rails.
+  // Walls: dark wooden rails (not a block's own walls: the block is drawn over them).
+  const onEdge = (k: NonNullable<Hole['blocks']>[number], p: Vec2) => (Math.abs(p.x - k.x0) < 1e-6 || Math.abs(p.x - k.x1) < 1e-6 || Math.abs(p.z - k.z0) < 1e-6 || Math.abs(p.z - k.z1) < 1e-6) && p.x > k.x0 - 1e-6 && p.x < k.x1 + 1e-6 && p.z > k.z0 - 1e-6 && p.z < k.z1 + 1e-6;
+  const blockWall = (w: { a: Vec2; b: Vec2 }) => (h.blocks ?? []).some((k) => onEdge(k, w.a) && onEdge(k, w.b) && (Math.abs(w.a.x - w.b.x) < 1e-6 || Math.abs(w.a.z - w.b.z) < 1e-6));
   for (const w of h.walls) {
+    if (blockWall(w)) continue;
     const dx = w.b.x - w.a.x, dz = w.b.z - w.a.z, len = Math.sqrt(dx * dx + dz * dz);
     if (h.terrain) { const rail = hillRail(w, h); rail.material = flat(scene, h.look?.rail ?? '#5a3a24'); built.push(rail); continue; }
     // 6 cm above the felt, down to the plinth (so the felt's edge never shows).
@@ -286,14 +332,7 @@ function buildHole(h: Hole): void {
     }
   }
   // Blocks: gate towers, the boat.
-  for (const k of h.blocks ?? []) {
-    // From the plinth up to `height` above the ground at its middle.
-    const top = k.height + ty((k.x0 + k.x1) / 2, (k.z0 + k.z1) / 2);
-    const bx = MeshBuilder.CreateBox('block', { width: k.x1 - k.x0, depth: k.z1 - k.z0, height: top - BASE_TOP }, scene);
-    bx.position.set((k.x0 + k.x1) / 2, (top + BASE_TOP) / 2, (k.z0 + k.z1) / 2);
-    bx.material = flat(scene, k.colour);
-    built.push(bx);
-  }
+  for (const k of h.blocks ?? []) built.push(...buildBlock(scene, k, ty, BASE_TOP));   // blocks.ts: castle walls, the mill, the boat...
   for (const br of h.bridges ?? []) built.push(...buildBridge(scene, br, ty, holeMats));
   // The water wheel(s): 8 paddles on a wheel whose axle runs across the channel; a paddle is at the
   // bottom in the middle of each closed window (the physics only knows the gate is shut).
@@ -899,7 +938,7 @@ engine.runRenderLoop(() => {
   me.update(dt);
   if (splashes.update(dt).croak) sfx.croak();
   scenery?.update(now / 1000);
-  updateFlows(dt);
+  updateFlows(dt); updateTides();
   scenery?.occlude(camera.position, { x: camera.target.x, y: Math.max(0.1, camera.target.y), z: camera.target.z });
   // Finished samurai sheathe their putters and walk off to stand by the green, watching whoever is still putting.
   const focus = !holeDone ? ball.pos : ghosts.get(watching)?.ball.pos ?? h.cup;
@@ -1075,4 +1114,4 @@ startHole(Number(q.get('hole') ?? 1) - 1);
 if (q.get('hole') || q.get('test') === '1' || DRAFT) document.getElementById('lobby')!.style.display = 'none';
 else if (q.get('host')) { online.autoStart = Math.max(1, Number(q.get('players') ?? 2)); void online.host(q.get('host')!.toUpperCase()); }   // dev: fixed room, starts once N are in
 else if (q.get('room')) void online.join(q.get('room')!);
-(globalThis as unknown as { __golf: object }).__golf = { get meshes() { return scene.meshes.filter((m) => m.name === 'scenery' || m.name === 'keep').map((m) => { const b = m.getBoundingInfo().boundingBox; return { n: m.name, v: m.visibility, lo: b.minimumWorld.asArray().map((x) => +x.toFixed(2)), hi: b.maximumWorld.asArray().map((x) => +x.toFixed(2)) }; }); }, get campos() { return camera.position.asArray(); }, get ghosts() { return [...ghosts].map(([id, g]) => ({ id, ball: { ...g.ball.pos }, state: g.ball.state, at: { x: g.golfer.puppet.root.position.x, z: g.golfer.puppet.root.position.z }, on: g.golfer.puppet.root.isEnabled(), vis: g.golfer.puppet.meshes.filter((m) => m.isVisible).length })); }, get shots() { return shotLog; }, get online() { return { me: online.me, playing: online.round.playing, hole: online.round.hole, card: online.round.card, members: online.ids() }; }, get cam() { return { x: camera.target.x, z: camera.target.z, alpha: camera.alpha }; }, get aim() { return aim; }, get ball() { return ball; }, get hole() { return holeK; }, get tick() { return tick; }, get mats() { const c: Record<string, number> = {}; for (const m of scene.materials) c[m.name] = (c[m.name] ?? 0) + 1; return c; }, get counts() { return { meshes: scene.meshes.length, materials: scene.materials.length, textures: scene.textures.length, geometries: scene.geometries.length, nodes: scene.transformNodes.length, particles: scene.particleSystems.length, observers: scene.onBeforeRenderObservable.observers.length, dom: document.body.getElementsByTagName('*').length }; }, next: () => startHole(holeK + 1), hold: (c: typeof camHold) => { camHold = c; }, get view() { return { x: camera.target.x, y: camera.target.y, z: camera.target.z, alpha: camera.alpha, beta: camera.beta, radius: camera.radius }; }, shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; } };
+(globalThis as unknown as { __golf: object }).__golf = { get meshes() { return scene.meshes.filter((m) => m.name === 'scenery' || m.name === 'keep').map((m) => { const b = m.getBoundingInfo().boundingBox; return { n: m.name, v: m.visibility, lo: b.minimumWorld.asArray().map((x) => +x.toFixed(2)), hi: b.maximumWorld.asArray().map((x) => +x.toFixed(2)) }; }); }, get campos() { return camera.position.asArray(); }, get ghosts() { return [...ghosts].map(([id, g]) => ({ id, ball: { ...g.ball.pos }, state: g.ball.state, at: { x: g.golfer.puppet.root.position.x, z: g.golfer.puppet.root.position.z }, on: g.golfer.puppet.root.isEnabled(), vis: g.golfer.puppet.meshes.filter((m) => m.isVisible).length })); }, get shots() { return shotLog; }, get online() { return { me: online.me, playing: online.round.playing, hole: online.round.hole, card: online.round.card, members: online.ids() }; }, get cam() { return { x: camera.target.x, z: camera.target.z, alpha: camera.alpha }; }, get aim() { return aim; }, get ball() { return ball; }, get hole() { return holeK; }, get tick() { return tick; }, get mats() { const c: Record<string, number> = {}; for (const m of scene.materials) c[m.name] = (c[m.name] ?? 0) + 1; return c; }, get counts() { return { meshes: scene.meshes.length, materials: scene.materials.length, textures: scene.textures.length, geometries: scene.geometries.length, nodes: scene.transformNodes.length, particles: scene.particleSystems.length, observers: scene.onBeforeRenderObservable.observers.length, dom: document.body.getElementsByTagName('*').length }; }, next: () => startHole(holeK + 1), hold: (c: typeof camHold) => { camHold = c; }, get view() { return { x: camera.target.x, y: camera.target.y, z: camera.target.z, alpha: camera.alpha, beta: camera.beta, radius: camera.radius }; }, shoot: (x: number, z: number, p: number) => { shoot(ball, { x, z }, p); strokes++; }, project: (x: number, z: number) => { const v = Vector3.Project(new Vector3(x, gy(x, z), z), Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight())); const k = canvas.clientWidth / engine.getRenderWidth(); return { x: v.x * k, y: v.y * k }; } };
