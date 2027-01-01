@@ -733,12 +733,23 @@ const cardEl = document.getElementById('card')!;
 function showSoloCard(k: number): void {
   const total = card.reduce<number>((s, v) => s + (v ?? 0), 0);
   cardEl.innerHTML = scrollHtml({
-    title: `HOLE ${k + 1} · ${HOLES[k]!.name}`, pars: HOLES.map((h) => h.par), justPlayed: k,
+    title: `HOLE ${k + 1} · ${HOLES[k]!.name}`, jp: HOLES[k]!.jp, pars: HOLES.map((h) => h.par), justPlayed: k,
     rows: [{ name: localStorage.getItem('chanbara.name') ?? 'You', colour: myColour(), me: true, scores: card, total }],
     note: `${document.body.classList.contains('touch') ? 'TAP' : 'SPACE'} · NEXT HOLE`,
   });
   cardEl.className = 'solo'; cardEl.style.display = 'block';
 }
+// Dev: ?card=demo (after hole 5, four players) or ?card=final shows a made-up scorecard, to work on its look.
+const CARD_DEMO = new URLSearchParams(location.search).get('card');
+if (CARD_DEMO) window.setTimeout(() => {
+  const fin = CARD_DEMO === 'final', upto = fin ? 9 : 5;
+  const raw = [[2, 3, 1, 3, 2, 3, 4, 3, 3], [3, 2, 3, 4, 3, 2, 3, 4, 4], [2, 3, 3, 2, 5, 3, 3, 2, 4], [4, 4, 3, 3, 3, 6, 5, 3, 3]];
+  const names = ['Teej', 'Sam', 'Kojiro', 'Bot'], cols = ['#e0483a', '#3a8ee0', '#e0c23a', '#5ac05a'];
+  const rows = raw.map((r, i) => { const scores = r.map((v, k) => (k < upto ? v : null)); return { name: names[i]!, colour: cols[i]!, me: i === 0, scores, total: scores.reduce<number>((s, v) => s + (v ?? 0), 0) }; })
+    .sort((a, b) => a.total - b.total).map((r, i) => ({ ...r, place: fin ? i + 1 : undefined }));
+  cardEl.innerHTML = scrollHtml({ jp: fin ? '決着' : HOLES[upto - 1]!.jp, title: fin ? `${rows[0]!.name} WINS` : `HOLE ${upto} · ${HOLES[upto - 1]!.name}`, pars: HOLES.map((h) => h.par), justPlayed: upto - 1, winner: fin, rows, note: fin ? 'Back to the room to play again.' : 'Next hole in a moment…' });
+  cardEl.className = ''; cardEl.style.display = 'block';
+}, 800);
 /** Solo, after the last putt of a hole: seconds before Space/tap may move on (so a held Space doesn't skip the cheer), and then how long it waits for you. */
 const NEXT_READY = 1.5, SOLO_WAIT = 12;
 const soloNext = (): boolean => {

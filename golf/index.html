@@ -65,38 +65,55 @@
       #board li.me { background: #ffffff14; } #board li.me .nm { color: #f0c64e; }
       #board .pl { width: 14px; color: #b8ae9c; text-align: right; } #board .sw { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #000; }
       #board .nm { flex: 1; } #board .tp { width: 30px; text-align: right; font-weight: bold; } #board .now { width: 30px; text-align: right; color: #b8ae9c; }
-      /* The scorecard: a paper scroll between two wooden rollers, ink numbers, red seals for scores under par (scroll.ts). */
+      /* The scorecard: a paper scroll between two wooden rollers, ink numbers, red seals for scores under par (scroll.ts).
+         Heading: the hole's kanji in brush (Yuji Boku), English in Shippori Mincho; the column of the hole just played is washed red. */
       #card { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 94vw; }
       #card.solo { top: auto; bottom: 64px; transform: translateX(-50%) scale(0.85); transform-origin: bottom center; }
-      #card .scroll { position: relative; padding: 16px 24px 12px; color: #1d1a16; font-family: 'Yu Mincho', 'MS Mincho', 'Hiragino Mincho ProN', Georgia, serif;
-        background: repeating-linear-gradient(90deg, #0000 0 37px, #8a70400d 37px 39px), linear-gradient(#f1e7cf, #e6d9b8); box-shadow: 0 6px 24px #000a; animation: unroll 0.45s ease-out; }
-      #card .scroll::before, #card .scroll::after { content: ''; position: absolute; left: -14px; right: -14px; height: 12px; border-radius: 6px;
-        background: linear-gradient(#5a3a22, #2a180c 60%, #4a2e18); box-shadow: 0 2px 4px #0008; }
-      #card .scroll::before { top: -8px; } #card .scroll::after { bottom: -8px; }
-      @keyframes unroll { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
-      #card h2 { margin: 2px 0 10px; letter-spacing: 3px; font-size: 22px; }
-      #card table { border-collapse: collapse; margin: 0 auto; font-size: 16px; }
-      #card td, #card th { padding: 3px 6px; min-width: 22px; border-bottom: 1px solid #1d1a1630; text-align: center; }
-      #card th { font-size: 12px; color: #6a5a48; border-bottom: 2px solid #1d1a16aa; }
-      #card tr.par td { color: #6a5a48; font-size: 13px; } #card td.over { color: #5a5048; }
-      #card td.nm { text-align: left; white-space: nowrap; padding-right: 12px; } #card td.tot { font-weight: bold; border-left: 1px solid #1d1a1650; }
-      #card tr.me td { background: #c8a04a2a; } #card tr.me td.nm { font-weight: bold; }
+      #card .scroll { position: relative; padding: 11px 0; filter: drop-shadow(0 8px 18px #000b); animation: unroll 0.5s ease-out; }
+      #card .scroll::before, #card .scroll::after { content: ''; position: absolute; left: -22px; right: -22px; height: 18px; border-radius: 9px; z-index: 1;
+        background: radial-gradient(circle at 9px 50%, #c8a060 0 3px, #3a2010 4px 8px, #0000 9px), radial-gradient(circle at calc(100% - 9px) 50%, #c8a060 0 3px, #3a2010 4px 8px, #0000 9px),
+          linear-gradient(#0000 0 0) 18px 0 / calc(100% - 36px) 100% no-repeat, linear-gradient(#7a4a26, #a86c3a 30%, #4a2810 70%, #2a160a); }
+      #card .scroll::before { top: 0; } #card .scroll::after { bottom: 0; }
+      #card .paper { position: relative; padding: 14px 28px 10px; color: #1d1a16; font-family: 'Shippori Mincho B1', 'Yu Mincho', 'MS Mincho', Georgia, serif;
+        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .35 0 0 0 0 .2 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),
+          radial-gradient(ellipse at 50% 40%, #f6eed8 40%, #e4d4ae); box-shadow: inset 0 0 28px #8a6a3040; }
+      @keyframes unroll { from { clip-path: inset(48% 0 48% 0); } to { clip-path: inset(0 0 0 0); } }
+      #card h2 { display: flex; align-items: baseline; gap: 14px; margin: 0 0 8px; padding: 0 64px 6px 2px; font-weight: 400;
+        background: linear-gradient(90deg, #1d1a16d0, #1d1a1660 70%, #0000) bottom / 100% 2px no-repeat; }
+      #card h2 .jp { font: 44px/1.05 'Yuji Boku', 'Yu Mincho', serif; letter-spacing: 0.04em; color: #15120e; }
+      #card h2 .en { font: 800 15px/1.2 'Shippori Mincho B1', 'Yu Mincho', Georgia, serif; letter-spacing: 0.22em; color: #4a3c2c; text-transform: uppercase; }
+      #card table { border-collapse: collapse; margin: 0 auto; font-size: 17px; font-weight: 700; }
+      #card td, #card th { padding: 3px 7px; min-width: 22px; border-bottom: 1px solid #1d1a1624; text-align: center; }
+      #card th { font-size: 12px; color: #6a5a48; border-bottom: 2px solid #1d1a16aa; font-weight: 800; }
+      #card .now { background: #c8201a14; } #card th.now { color: #c8201a; }
+      #card tr.par td { color: #7a6a58; font-size: 13px; font-weight: 500; } #card td.over { color: #4a4038; font-weight: 500; } #card td.dbl { color: #8a7a68; font-weight: 500; }
+      #card td.nm { text-align: left; white-space: nowrap; padding-right: 14px; font-weight: 500; } #card td.tot { font-weight: 800; border-left: 1px solid #1d1a1650; }
+      #card .tp { font-size: 13px; color: #5a4c3c; min-width: 26px; } #card td.tp.under { color: #c8201a; }
+      #card tr.me td { background-color: #c8a04a2e; } #card tr.me td.nm { font-weight: 800; }
+      #card tr:not(.par):not(:first-child) { animation: inkin 0.35s ease-out var(--d, 0s) backwards; }
+      @keyframes inkin { from { opacity: 0; transform: translateY(4px); } }
+      #card .pl { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; font: 14px/1 'Yuji Boku', serif; color: #1d1a16; border: 1px solid #1d1a1680; border-radius: 50%; }
+      #card .pl.p1 { color: #fff4e8; background: #c8201a; border-color: #c8201a; }
       #card .sw { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; border: 1px solid #1d1a16; vertical-align: middle; }
       #card td.empty { color: #1d1a1640; }
       /* Seals: white on vermilion, a little crooked, rough edges. Round = hole in one, double-ruled = eagle, square = birdie. */
-      #card .seal { display: inline-block; min-width: 20px; padding: 1px 3px; color: #fff4e8; background: #c8201a; font-weight: bold; line-height: 18px;
+      #card .seal { display: inline-block; min-width: 20px; padding: 1px 3px; color: #fff4e8; background: #c8201a; font-weight: 800; line-height: 18px;
         transform: rotate(var(--tilt, 0deg)); box-shadow: 0 0 0 1px #c8201a, inset 0 0 0 1px #fff4e855; border-radius: 3px; }
       #card .seal.ace { border-radius: 50%; padding: 1px 4px; }
       #card .seal.eagle { box-shadow: 0 0 0 1px #c8201a, 0 0 0 2px #fff4e8, 0 0 0 3px #c8201a; }
-      #card .seal.new { animation: stamp 0.35s cubic-bezier(.2,1.6,.4,1) 0.5s backwards; }
+      #card .seal.new { animation: stamp 0.35s cubic-bezier(.2,1.6,.4,1) 0.7s backwards; }
       @keyframes stamp { from { transform: rotate(var(--tilt, 0deg)) scale(2.4); opacity: 0; } to { transform: rotate(var(--tilt, 0deg)) scale(1); opacity: 1; } }
-      #card .winseal { position: absolute; right: 14px; top: 6px; padding: 6px 4px; writing-mode: vertical-rl; font-size: 20px; font-weight: bold; color: #fff4e8;
-        background: #c8201a; transform: rotate(8deg); box-shadow: 0 0 0 2px #c8201a, 0 0 0 4px #fff4e8, 0 0 0 6px #c8201a; animation: stamp 0.4s cubic-bezier(.2,1.6,.4,1) 0.8s backwards; --tilt: 8deg; }
-      #card .legend { margin: 10px 0 0; font-size: 12px; color: #6a5a48; } #card .legend .seal { margin: 0 4px 0 12px; font-size: 14px; line-height: 19px; min-width: 19px; }
-      #card .note { margin: 6px 0 0; color: #6a5a48; font-size: 12px; font-family: ui-monospace, Consolas, monospace; }
+      #card .winseal { position: absolute; right: 18px; top: 8px; padding: 7px 5px; writing-mode: vertical-rl; font: 24px/1 'Yuji Boku', serif; color: #fff4e8;
+        background: #c8201a; transform: rotate(8deg); box-shadow: 0 0 0 2px #c8201a, 0 0 0 4px #fff4e8, 0 0 0 6px #c8201a; animation: stamp 0.4s cubic-bezier(.2,1.6,.4,1) 1s backwards; --tilt: 8deg; }
+      #card .foot { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-top: 10px; padding-top: 6px; border-top: 1px dashed #1d1a1640; }
+      #card .legend { margin: 0; font-size: 12px; color: #6a5a48; white-space: nowrap; } #card .legend .seal { margin: 0 4px 0 10px; font-size: 13px; line-height: 18px; min-width: 18px; }
+      #card .note { margin: 0; white-space: nowrap; color: #4a3c2c; font: 800 12px 'Shippori Mincho B1', Georgia, serif; letter-spacing: 0.14em; text-transform: uppercase; }
       #tags { position: fixed; inset: 0; pointer-events: none; }
       .tag { position: absolute; left: 0; top: 0; padding: 1px 5px; background: #000a; font-size: 12px; white-space: nowrap; border-left: 4px solid transparent; }
     </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Yuji+Boku&family=Shippori+Mincho+B1:wght@500;700;800&display=swap" />
   </head>
   <body>
     <canvas id="c"></canvas>
