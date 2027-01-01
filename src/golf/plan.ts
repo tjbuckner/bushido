@@ -5,10 +5,34 @@ import { BALL, bridgeRails, newBall, shoot, simulateShot, stepBall, wetAt, type 
  * a walking-distance map to the cup and a search over shots. Pure, like physics.ts.
  */
 
-/** Even-odd inside test over all walls (inner loops such as towers and the boat count as outside). */
+/**
+ * The walls that are part of closed loops: loose pieces (a weir, a kerb, a wall that stops short) are dropped
+ * by pruning every segment with an end no other segment shares, until none is left. Cached per walls array,
+ * checked against a signature of its coordinates so the editor's in-place edits are seen.
+ */
+const loopCache = new WeakMap<Hole['walls'], { sig: number; loops: Hole['walls'] }>();
+export function loopWalls(h: Hole): Hole['walls'] {
+  let sig = h.walls.length;
+  h.walls.forEach((w, i) => { sig += (i + 1) * (w.a.x * 3 + w.a.z * 5 + w.b.x * 7 + w.b.z * 11); });
+  const c = loopCache.get(h.walls);
+  if (c && c.sig === sig) return c.loops;
+  const key = (p: Vec2) => `${Math.round(p.x * 1000)},${Math.round(p.z * 1000)}`;
+  let ws = h.walls.slice();
+  for (;;) {
+    const deg = new Map<string, number>();
+    for (const w of ws) for (const p of [w.a, w.b]) deg.set(key(p), (deg.get(key(p)) ?? 0) + 1);
+    const kept = ws.filter((w) => deg.get(key(w.a))! > 1 && deg.get(key(w.b))! > 1);
+    if (kept.length === ws.length) break;
+    ws = kept;
+  }
+  loopCache.set(h.walls, { sig, loops: ws });
+  return ws;
+}
+
+/** Even-odd inside test over the closed wall loops (inner loops such as towers and the boat count as outside; loose wall pieces don't count). */
 export function insideWalls(h: Hole, p: Vec2): boolean {
   let n = false;
-  for (const { a, b } of h.walls) if ((a.z > p.z) !== (b.z > p.z) && p.x < a.x + ((p.z - a.z) / (b.z - a.z)) * (b.x - a.x)) n = !n;
+  for (const { a, b } of loopWalls(h)) if ((a.z > p.z) !== (b.z > p.z) && p.x < a.x + ((p.z - a.z) / (b.z - a.z)) * (b.x - a.x)) n = !n;
   return n;
 }
 

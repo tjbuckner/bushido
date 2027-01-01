@@ -13,7 +13,7 @@ import { previewPath } from './preview';
 import { GolfOnline, PLAYER_COLOURS, type ShotMsg } from './online';
 import type { Material } from '@babylonjs/core/Materials/material';
 import { MAX_STROKES } from './round';
-import { bestShot, distanceField } from './plan';
+import { bestShot, distanceField, insideWalls } from './plan';
 import { flatOwn } from '../render/ps1';
 import { Matrix } from '@babylonjs/core/Maths/math.vector';
 import { Golfer, golferLook, preloadGolfers } from './golfer';
@@ -91,15 +91,8 @@ function onGround(m: Mesh, x: number, z: number, lift: number, h: Hole): void {
   m.rotationQuaternion ??= new Quaternion();
   Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly, n, m.rotationQuaternion);
 }
-/** Is p inside the wall loop? (even-odd rule over the wall segments) */
-function inside(h: Hole, p: Vec2): boolean {
-  let n = false;
-  for (const w of h.walls) {
-    const { a, b } = w;
-    if ((a.z > p.z) !== (b.z > p.z) && p.x < a.x + ((p.z - a.z) / (b.z - a.z)) * (b.x - a.x)) n = !n;
-  }
-  return n;
-}
+/** Is p inside the wall loop? (plan.ts: even-odd over the closed loops, so loose wall pieces never hide floor) */
+const inside = insideWalls;
 
 let scenery: Scenery | null = null;
 /**

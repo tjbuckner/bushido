@@ -1,11 +1,17 @@
 // Samurai mini-golf: balls stay in bounds and stop, every course hole can be made in par (par 3s in one), ground types and the wheel work.
 import { simulateShot, gateClosed, fromWater, terrainAt, newBall, shoot, stepBall, tunnelTicks, tideFactor, wetAt, BALL, BUCKETS, type Hole, type Vec2 } from '../src/golf/physics';
 import { COURSE, TEST_HOLES } from '../src/golf/holes';
-import { bestScore, hasAce, holeBounds, ringDirs, teeShotFaults } from '../src/golf/plan';
+import { bestScore, hasAce, holeBounds, insideWalls, ringDirs, teeShotFaults } from '../src/golf/plan';
 import { Round, MAX_STROKES } from '../src/golf/round';
 
 let fails = 0;
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) fails++; };
+{
+  // A loose wall piece (one that isn't part of a closed loop) must not flip the inside test: it would hide floor and fool the planner.
+  const box: Hole = { name: 'loose wall', jp: '', par: 2, tee: { x: 0, z: 0 }, cup: { x: 0, z: 3 }, posts: [], zones: [],
+    walls: [{ a: { x: -1, z: -1 }, b: { x: 1, z: -1 } }, { a: { x: 1, z: -1 }, b: { x: 1, z: 4 } }, { a: { x: 1, z: 4 }, b: { x: -1, z: 4 } }, { a: { x: -1, z: 4 }, b: { x: -1, z: -1 } }, { a: { x: 0.3, z: 0.5 }, b: { x: 0.3, z: 2 } }] };
+  check(insideWalls(box, { x: 0, z: 1 }) && insideWalls(box, { x: 0.6, z: 1 }) && !insideWalls(box, { x: 1.5, z: 1 }), 'a loose wall piece does not change what is inside the walls');
+}
 for (const h of [...COURSE, ...TEST_HOLES]) {
   const { escaped, stuck } = teeShotFaults(h);
   check(escaped === 0, `${h.name}: no shot leaves the course (${escaped} did)`);

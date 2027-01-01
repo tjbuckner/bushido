@@ -114,7 +114,7 @@ the very edge only dying putts. The ball visibly dips as it drops.
 
 ## Holes 7-9 (2026-12-29, shaped by the reviews pass in research/mini-golf)
 The course is now 9 holes, par 28: Dojo, Bamboo, Koi, Castle, **Zen garden**, Water wheel, **Snow bridge**, **Torii path**, Ganryū.
-- **Zen garden 枯山水 (5, par 3):** raked gravel (1.6x friction) with five rocks across the middle; moss round the edge.
+- **Zen garden 枯山水 (5, par 3):** raked gravel (1.6x friction) with five rocks across the middle; moss round the edge. (Redesigned 2027-01-01, see below.)
   Straight through at full power threads a narrow lane between the rocks for an ace; a miss stalls in the gravel. The moss
   path is the safe, longer way. Rocks are drawn the same size the ball feels (reviews: unreadable obstacles feel like luck).
 - **Snow bridge 雪橋 (7, par 4):** the bridge's middle has fallen into open water (red stubs either side); cross the ice on
@@ -199,3 +199,18 @@ the beached boat with its oar and the memorial stone (9). `scripts/golf-overview
 | 6 Water wheel | 3 | 2.57 | 7% |
 | 7 Snow bridge | 4 | 3.03 | 0 |
 | 9 Ganryū Island | 4 | 3.52 | 0 |
+
+## Design review pass: scorecard, Zen garden (2027-01-01)
+An outside design review of the overview sheets (GPT) said the course has too many long rectangles, and that the Zen
+garden was the weakest hole. What we took from it, in order: redesign 5, a second route on 3, break a rectangle on 4 or 7,
+readability (bigger slope marks, a drop marker after water, the camera looking round 8's corner), end-of-round awards.
+- **Scorecard:** the hole's kanji in brush (Yuji Boku) beside the title in Shippori Mincho (web fonts), a ± par column,
+  the hole just played washed red, places as kanji seals. `golf/?card=demo|final` shows a made-up card.
+- **Zen garden 枯山水 (5, par 3), redesigned:** a narrow tee box opens into a wide, lopsided garden. Three stones on a
+  moss island (a low mound, 13 cm) block the middle, with the cup in a shallow hollow behind them. Three ways: round the
+  left through the raked gravel and over a low ridge (safe, slow); thread the gap between the right stone and a small
+  attendant stone; or the fast stone path up the right (behind a low kerb, leaning 3% toward the garden) and bank off
+  the 45° far corner toward the cup. Bot 2.60 / par 3 (the old hole 2.67, but a rectangle of scattered rocks).
+- **Loose walls:** the inside test (`plan.ts` `loopWalls`) now ignores wall pieces that aren't part of a closed loop. Hole 6's
+  wall beside the mill stopped short, which hid the floor beside the tee box and made the bot's planner think that strip was
+  off the course. Tested in tests/golf.ts.
