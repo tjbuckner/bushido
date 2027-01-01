@@ -2,7 +2,7 @@
   "name": "Castle gate",
   "jp": "城門",
   "par": 3,
-  "note": "Up the castle ramp and through the gate; a stone lantern guards the cup. Stone courtyard: a bit faster.",
+  "note": "Up the castle ramp to a gate set off to the right; the smooth flagstones up the middle of the ramp run fast. Through the gate, a stone lantern guards the cup on the left.",
   "tee": {"x":0,"z":0},
   "cup": {"x":-0.4,"z":8.9},
   "roll": 0.8,
@@ -14,14 +14,15 @@
     {"a":{"x":-1.5,"z":10},"b":{"x":-1.5,"z":-0.6}}
   ],
   "posts": [
-    {"at":{"x":0.05,"z":7.75},"r":0.16,"kind":"lantern"}
+    {"at":{"x":0.5,"z":8},"r":0.16,"kind":"lantern"}
   ],
   "zones": [
-    {"name":"ramp","x0":-1.5,"z0":3,"x1":1.5,"z1":5.5,"colour":"#857f6e"}
+    {"name":"ramp","x0":-1.5,"z0":3,"x1":1.5,"z1":5.5,"colour":"#857f6e"},
+    {"name":"flagstones","x0":0.13,"z0":1.2,"x1":0.57,"z1":6.5,"friction":0.6,"colour":"#948c78"}
   ],
   "blocks": [
-    {"x0":-1.5,"z0":6.5,"x1":-0.46,"z1":6.8,"height":0.7,"colour":"#8a8070","kind":"wall"},
-    {"x0":0.46,"z0":6.5,"x1":1.5,"z1":6.8,"height":0.7,"colour":"#8a8070","kind":"wall"}
+    {"x0":-1.5,"z0":6.5,"x1":-0.11,"z1":6.8,"height":0.7,"colour":"#8a8070","kind":"wall"},
+    {"x0":0.81,"z0":6.5,"x1":1.5,"z1":6.8,"height":0.7,"colour":"#8a8070","kind":"wall"}
   ],
   "gates": [
     {"wall":{"a":{"x":-1.5,"z":5.65},"b":{"x":1.5,"z":5.65}},"period":1,"closed":1,"name":"flap"}

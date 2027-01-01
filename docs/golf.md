@@ -224,3 +224,9 @@ readability (bigger slope marks, a drop marker after water, the camera looking r
 - **Awards** on the final card of a round (scroll.ts `roundAwards`, two or more players): Sharpshooter (aces), Koi feeder
   (splashes, counted from the replays), Birdwatcher, Rough hole (the worst single hole, +2 or more), Strong finish (last 4
   holes), Unshakeable (fewest over par). Most wins, ties share, never one that everyone or nobody earned; four at most.
+- **Dojo floor (1):** the pillars make an S (x -0.3 z 4.2, x +0.3 z 6.6), a waxed strip down the middle runs faster, and the
+  floor dips 6 cm over the last 2 m toward the cup. Bot 2.04 / par 2 (was 2.26; real play had averaged 2.75).
+- **Castle gate (4):** the gap in the castle wall is off-centre (x +0.35) with the stone lantern straight behind it and the
+  cup to the left, so you come through the gate at an angle; smooth flagstones up the middle of the ramp run fast. Bot 2.60.
+- **Torii path (8):** the inside corner is cut at 45°, a stone lantern stands on the outer bank to play off, and the ground
+  falls 10 cm from the outer corner down the top lane toward the shrine, so a ball drifts round the bend. Bot 2.63 (was 3.04).
