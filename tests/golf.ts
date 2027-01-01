@@ -3,9 +3,18 @@ import { simulateShot, gateClosed, fromWater, terrainAt, newBall, shoot, stepBal
 import { COURSE, TEST_HOLES } from '../src/golf/holes';
 import { bestScore, hasAce, holeBounds, insideWalls, ringDirs, teeShotFaults } from '../src/golf/plan';
 import { Round, MAX_STROKES } from '../src/golf/round';
+import { roundAwards } from '../src/golf/scroll';
 
 let fails = 0;
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) fails++; };
+{
+  // End-of-round awards: the most wins (ties share), nobody gets one that means nothing, one player gets none.
+  const pars = [2, 3, 3, 3];
+  const aw = roundAwards([{ name: 'A', scores: [1, 3, 2, 3], splashes: 0 }, { name: 'B', scores: [2, 3, 6, 2], splashes: 2 }, { name: 'C', scores: [2, 3, 3, 3], splashes: 2 }], pars, 9);
+  const get = (t: string) => aw.find((a) => a.title === t);
+  check(get('Sharpshooter')?.who.join() === 'A' && get('Koi feeder')?.who.join() === 'B,C' && get('Rough hole')?.who.join() === 'B'
+    && roundAwards([{ name: 'A', scores: [2, 3, 3, 3] }], pars).length === 0, `end-of-round awards go to the right players (${aw.map((a) => `${a.title}: ${a.who.join('&')}`).join(', ')})`);
+}
 {
   // A loose wall piece (one that isn't part of a closed loop) must not flip the inside test: it would hide floor and fool the planner.
   const box: Hole = { name: 'loose wall', jp: '', par: 2, tee: { x: 0, z: 0 }, cup: { x: 0, z: 3 }, posts: [], zones: [],

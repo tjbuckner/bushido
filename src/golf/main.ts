@@ -21,7 +21,7 @@ import { buildScenery, type Scenery } from './scenery';
 import { sfx } from './sfx';
 import { makeSplashes, type Critter } from './splash';
 import { roll, setTemariColour, temariMaterial } from './temari';
-import { scrollHtml } from './scroll';
+import { roundAwards, scrollHtml } from './scroll';
 import { makeInk } from './ink';
 import { buildBridge } from './bridges';
 import { buildBlock } from './blocks';
@@ -115,6 +115,22 @@ function updateTides(): void {
     t.mesh.visibility = 0.55 + 0.35 * l;
   }
 }
+/** After a splash: a red ring pulsing where the ball will be dropped, until it's back (everyone sees everyone's, so nobody argues about it). */
+let dropMarks: { m: Mesh; t: number }[] = [];
+function dropMark(p: Vec2): void {
+  const m = MeshBuilder.CreateTorus('dropmark', { diameter: 0.28, thickness: 0.022, tessellation: 20 }, scene);
+  m.material = flat(scene, '#d0101a'); m.isPickable = false; m.position.set(p.x, gy(p.x, p.z) + 0.012, p.z);
+  dropMarks.push({ m, t: 0 });
+}
+function updateDropMarks(dt: number): void {
+  dropMarks = dropMarks.filter((d) => {
+    d.t += dt;
+    const s = 1 + 0.22 * Math.sin(d.t * 11); d.m.scaling.set(s, 1, s);
+    d.m.visibility = d.t < 1.2 ? 1 : Math.max(0, 1 - (d.t - 1.2) / 0.4);
+    if (d.t < 1.6) return true;
+    d.m.dispose(); return false;
+  });
+}
 function updateFlows(dt: number): void {
   for (const f of flows) {
     if (!f.mesh.isEnabled()) continue;
@@ -157,6 +173,7 @@ function splashLine(h: Hole): [string, string] {
 function buildHole(h: Hole): void {
   splashes.clear(); ink.clear();
   for (const n of built) n.dispose();
+  for (const d of dropMarks) d.m.dispose(); dropMarks = [];
   for (const m of holeMats) m.dispose();
   built = []; holeMats = [];
   scenery?.dispose();
@@ -251,8 +268,10 @@ function buildHole(h: Hole): void {
       const a = terrainAt(t, px, pz), g = Math.sqrt(a.gx * a.gx + a.gz * a.gz);
       if (g < 0.015 || surfaceAt(h, px, pz).bridge || h.zones.some((zn) => zn.water && inZone(zn, { x: px, z: pz }))) continue;
       const dx = -a.gx / g, dz = -a.gz / g;
-      const tri = MeshBuilder.CreateDisc('chev', { radius: 0.11, tessellation: 3 }, scene);
-      tri.rotation.x = Math.PI / 2; tri.rotation.y = Math.atan2(dx, dz) - Math.PI / 2; tri.scaling.y = 0.6;
+      // Bigger where it's steeper, so a player behind the ball can tell a real slope from a gentle one.
+      const k = 1 + Math.min(0.9, g * 7);
+      const tri = MeshBuilder.CreateDisc('chev', { radius: 0.13, tessellation: 3 }, scene);
+      tri.rotation.x = Math.PI / 2; tri.rotation.y = Math.atan2(dx, dz) - Math.PI / 2; tri.scaling.set(k, 0.6 * k, 1);
       tri.material = chevMat; built.push(tri);
       flows.push({ mesh: tri, kind: 'arrows', x0: px, x1: px, z0: pz, z1: pz, dx, dz, u: ((i * 7 + j * 3) % 10) / 10, v: 0, speed: (0.15 + g * HILL_G * 0.15) / HILL_RUN, hill: { x: px, z: pz } });
     }
@@ -572,8 +591,12 @@ const card: (number | null)[] = HOLES.map(() => null);
 let charging = false, chargeT = 0, message = '', messageUntil = 0;
 const METER_PERIOD = 1.6;   // seconds for the meter to go up and back down
 
+/** Splashes this round per player id (yours and everyone's ghosts: every screen replays every shot, so they agree). For the awards. */
+const splashCount = new Map<string, number>();
+const countSplash = (id: string) => splashCount.set(id, (splashCount.get(id) ?? 0) + 1);
 function startHole(k: number): void {
   holeK = (k + HOLES.length) % HOLES.length;
+  if (holeK === 0) splashCount.clear();
   const h = HOLES[holeK]!;
   ball = newBall(h.tee);
   strokes = 0; holeDone = false; messageUntil = 0;   // a "Waiting for…" from the last hole goes
@@ -582,7 +605,7 @@ function startHole(k: number): void {
   me.ready();
   sfx.clappers(0.8);
   resetGhosts(h);
-  aim = aimAtCup(h, ball.pos) ?? 0;   // at the cup if there's a clear line, else straight down the first stretch
+  aim = aimAtCup(h, ball.pos) ?? aimDownCourse(h, ball.pos);   // at the cup if there's a clear line, else down the course
   camera.alpha = -Math.PI / 2 - aim;
   // The flyover starts over the cup and glides back to the tee (any key or tap skips it).
   camera.target.set(h.cup.x, 0, h.cup.z);
@@ -640,16 +663,38 @@ function callout(jp: string, en: string, secs = 2.2, red = false): void {
   calloutUntil = performance.now() + secs * 1000;
 }
 /** The aim straight at the cup, if no wall is in the way (a helpful start; the player still adjusts). */
-function aimAtCup(h: Hole, from: Vec2): number | null {
-  const dx = h.cup.x - from.x, dz = h.cup.z - from.z;
+/** Does the straight line from `from` to `to` cross a wall? */
+function lineBlocked(h: Hole, from: Vec2, to: Vec2): boolean {
+  const dx = to.x - from.x, dz = to.z - from.z;
   const cross = (ax: number, az: number, bx: number, bz: number) => ax * bz - az * bx;
   for (const w of h.walls) {
     const ex = w.b.x - w.a.x, ez = w.b.z - w.a.z, den = cross(dx, dz, ex, ez);
     if (Math.abs(den) < 1e-9) continue;
     const t = cross(w.a.x - from.x, w.a.z - from.z, ex, ez) / den, u = cross(w.a.x - from.x, w.a.z - from.z, dx, dz) / den;
-    if (t > 0 && t < 1 && u >= 0 && u <= 1) return null;
+    if (t > 0 && t < 1 && u >= 0 && u <= 1) return true;
   }
-  return Math.atan2(dx, dz);
+  return false;
+}
+function aimAtCup(h: Hole, from: Vec2): number | null {
+  return lineBlocked(h, from, h.cup) ? null : Math.atan2(h.cup.x - from.x, h.cup.z - from.z);
+}
+/**
+ * No clear line to the cup: aim down the course instead, at the spot within 3 m (in a clear straight line) that is the
+ * shortest walk to the cup, so at a corner the camera looks round it toward the next stretch.
+ */
+function aimDownCourse(h: Hole, from: Vec2): number {
+  plan ??= distanceField(h);
+  let best = 0, bestD = Infinity;
+  for (let i = 0; i < 72; i++) {
+    const a = (i / 72) * 2 * Math.PI, dx = Math.sin(a), dz = Math.cos(a);
+    for (const r of [0.8, 1.6, 2.4, 3.2]) {
+      const p = { x: from.x + dx * r, z: from.z + dz * r };
+      if (lineBlocked(h, from, p)) break;
+      const d = plan(p);
+      if (d < bestD - 1e-6) { bestD = d; best = a; }
+    }
+  }
+  return best;
 }
 const say = (text: string, secs: number) => { message = text; messageUntil = performance.now() + secs * 1000; };
 const meter = () => { const t = (chargeT % METER_PERIOD) / METER_PERIOD; return t < 0.5 ? t * 2 : 2 - t * 2; };
@@ -740,7 +785,8 @@ if (CARD_DEMO) window.setTimeout(() => {
   const names = ['Teej', 'Sam', 'Kojiro', 'Bot'], cols = ['#e0483a', '#3a8ee0', '#e0c23a', '#5ac05a'];
   const rows = raw.map((r, i) => { const scores = r.map((v, k) => (k < upto ? v : null)); return { name: names[i]!, colour: cols[i]!, me: i === 0, scores, total: scores.reduce<number>((s, v) => s + (v ?? 0), 0) }; })
     .sort((a, b) => a.total - b.total).map((r, i) => ({ ...r, place: fin ? i + 1 : undefined }));
-  cardEl.innerHTML = scrollHtml({ jp: fin ? '決着' : HOLES[upto - 1]!.jp, title: fin ? `${rows[0]!.name} WINS` : `HOLE ${upto} · ${HOLES[upto - 1]!.name}`, pars: HOLES.map((h) => h.par), justPlayed: upto - 1, winner: fin, rows, note: fin ? 'Back to the room to play again.' : 'Next hole in a moment…' });
+  const awards = fin ? roundAwards(rows.map((r, i) => ({ ...r, splashes: [1, 0, 3, 2][i] })), HOLES.map((h) => h.par)) : undefined;
+  cardEl.innerHTML = scrollHtml({ awards, jp: fin ? '決着' : HOLES[upto - 1]!.jp, title: fin ? `${rows[0]!.name} WINS` : `HOLE ${upto} · ${HOLES[upto - 1]!.name}`, pars: HOLES.map((h) => h.par), justPlayed: upto - 1, winner: fin, rows, note: fin ? 'Back to the room to play again.' : 'Next hole in a moment…' });
   cardEl.className = ''; cardEl.style.display = 'block';
 }, 800);
 /** Solo, after the last putt of a hole: seconds before Space/tap may move on (so a held Space doesn't skip the cheer), and then how long it waits for you. */
@@ -914,13 +960,13 @@ engine.runRenderLoop(() => {
       const [jp, en] = splashLine(h);
       callout(jp, `${en} · +1 stroke`, 1.8); strokes++;
       sfx.splash();
-      splashes.burst(ball.pos.x, ball.pos.z, CRITTER[h.look?.scenery ?? ''] ?? null, ball.back);
+      splashes.burst(ball.pos.x, ball.pos.z, CRITTER[h.look?.scenery ?? ''] ?? null, ball.back); dropMark(ball.back); countSplash(online.me);
       me.slump();
       const b = ball;
       window.setTimeout(() => { if (ball === b) { fromWater(b); me.ready(); if (strokes >= MAX_STROKES) finishHole(MAX_STROKES, false); } }, 700);
     }
     // Ghosts step on their owner's clock, so they end exactly where the owner's ball did.
-    for (const g of ghosts.values()) {
+    for (const [id, g] of ghosts) {
       if (g.ball.state !== 'rolling') continue;
       const gev = stepBall(g.ball, h, g.tick++);
       if (g.ball.state !== 'rolling') shotLog.push({ id: [...ghosts].find(([, x]) => x === g)![0], hole: holeK, n: g.n, x: g.ball.pos.x, z: g.ball.pos.z, state: g.ball.state });
@@ -930,7 +976,7 @@ engine.runRenderLoop(() => {
       if (gev === 'out') sfx.pop(0.35);
       if (gev === 'lip' && !lipped.has(g.ball)) { sfx.aww(0.35); lipped.add(g.ball); }
       if (gev === 'sunk') { g.sinkAt = now; g.golfer.cheer(); sfx.cup(0.5); }
-      if (gev === 'water') { const gb = g.ball; g.golfer.slump(); sfx.splash(0.4); splashes.burst(gb.pos.x, gb.pos.z, null, undefined, false); window.setTimeout(() => { if (g.ball === gb) { fromWater(gb); g.golfer.ready(); standAt(g.golfer, h, gb.pos); } }, 700); }
+      if (gev === 'water') { const gb = g.ball; g.golfer.slump(); sfx.splash(0.4); splashes.burst(gb.pos.x, gb.pos.z, null, undefined, false); dropMark(gb.back); countSplash(id); window.setTimeout(() => { if (g.ball === gb) { fromWater(gb); g.golfer.ready(); standAt(g.golfer, h, gb.pos); } }, 700); }
       if ((g.ball.state as Ball['state']) === 'stopped') { const gf = g.golfer, gb = g.ball; window.setTimeout(() => { if (g.ball === gb && gb.state === 'stopped') { gf.ready(); standAt(gf, h, gb.pos); if (lipped.delete(gb)) gf.agony(); } }, 600); }
     }
   }
@@ -942,7 +988,7 @@ engine.runRenderLoop(() => {
   me.update(dt);
   if (splashes.update(dt).croak) sfx.croak();
   scenery?.update(now / 1000);
-  updateFlows(dt); updateTides();
+  updateFlows(dt); updateTides(); updateDropMarks(dt);
   scenery?.occlude(camera.position, { x: camera.target.x, y: Math.max(0.1, camera.target.y), z: camera.target.z });
   // Finished samurai sheathe their putters and walk off to stand by the green, watching whoever is still putting.
   const focus = !holeDone ? ball.pos : ghosts.get(watching)?.ball.pos ?? h.cup;
@@ -980,7 +1026,7 @@ engine.runRenderLoop(() => {
     botNext = now + 1800 + (BOT_MISS ? Math.random() * 2500 : 0);   // people don't all putt on the same beat
   }
   // Came to rest: aim at the cup when there's a clear line (the camera swings round behind it).
-  if (wasRolling && ball.state === 'stopped') { const a = aimAtCup(h, ball.pos); if (a !== null) aim = nearestTurn(aim, a); }
+  if (wasRolling && ball.state === 'stopped') aim = nearestTurn(aim, aimAtCup(h, ball.pos) ?? aimDownCourse(h, ball.pos));
   // Ball, aim dots, camera behind the aim.
   // Sunk: the ball slides to the middle and drops to the bottom of the cup (looks only; the physics has it in already).
   if (ball.state === 'sunk' && sink) {
@@ -1113,6 +1159,7 @@ const online = new GolfOnline({
   name: () => localStorage.getItem('chanbara.name') ?? 'Player',
   look: () => localStorage.getItem('chanbara.look') ?? 'musashi',
   solo: () => startHole(0),
+  splashes: (id) => splashCount.get(id) ?? 0,
 });
 startHole(Number(q.get('hole') ?? 1) - 1);
 if (q.get('hole') || q.get('test') === '1' || DRAFT) document.getElementById('lobby')!.style.display = 'none';

@@ -1,4 +1,4 @@
-import { scrollHtml } from './scroll';
+import { roundAwards, scrollHtml } from './scroll';
 import { Party } from '../net/party';
 import { newRoomCode, normalizeCode } from '../net/link';
 import type { Hole } from './physics';
@@ -26,6 +26,8 @@ export interface GolfHooks {
   /** My result on the current hole, if I've finished it (re-sent after a host hand-over). */
   myDone(): number | null;
   say(text: string, secs: number): void;
+  /** How many times this player splashed this round (for the awards). */
+  splashes?(id: string): number;
 }
 
 const NAME_KEY = 'chanbara.name';
@@ -266,6 +268,7 @@ export class GolfOnline {
     const top = st.filter((s) => s.place === 1).map((s) => esc(this.nameOf(s.id)));
     const title = final ? (top.length === 1 ? `${top[0]} WINS` : top.length ? `${top.join(' & ')} TIE` : 'ROUND OVER') : `HOLE ${this.round.hole + 1} · ${esc(holes[this.round.hole]?.name ?? '')}`;
     C.innerHTML = scrollHtml({
+      awards: final ? roundAwards(st.map((s) => ({ name: this.nameOf(s.id), scores: this.round.row(s.id), splashes: this.hooks.splashes?.(s.id) })), holes.map((h) => h.par)) : undefined,
       title, jp: final ? (top.length > 1 ? '引分' : '決着') : holes[this.round.hole]?.jp, pars: holes.map((h) => h.par), justPlayed: this.round.hole, winner: final && top.length === 1,
       rows: st.map((s) => ({ name: this.nameOf(s.id), colour: this.colourOf(s.id), me: s.id === this.me, scores: this.round.row(s.id), total: s.total, place: final ? s.place : undefined })),
       note: final ? (this.party?.isHost ? 'Back to the room to play again.' : 'The host can start another round.') : 'Next hole in a moment…',

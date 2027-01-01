@@ -214,3 +214,13 @@ readability (bigger slope marks, a drop marker after water, the camera looking r
 - **Loose walls:** the inside test (`plan.ts` `loopWalls`) now ignores wall pieces that aren't part of a closed loop. Hole 6's
   wall beside the mill stopped short, which hid the floor beside the tee box and made the bot's planner think that strip was
   off the course. Tested in tests/golf.ts.
+- **Koi pond (3):** a curved shore leaves a gravel path round the left bank (slow, safe par); the arched bridge is 0.8 m wide
+  (narrower, the bot picked up after repeated splashes). Bot 2.48.
+- **Snow bridge (7):** a Z instead of a box: right bank, the wide frozen stream (ice tilting toward the open water), then a
+  lane on the left through a chicane of two snowbanks. Bot 3.51 / par 4 (was 3.22).
+- **Readability:** hill chevrons grow with the slope (up to 1.9x); after a splash a red ring pulses where the ball will be
+  dropped (yours and everyone's); with no clear line to the cup the aim (and camera) points down the course, at the spot
+  within 3 m that is the shortest walk to the cup, so corners are looked round (main.ts `aimDownCourse`).
+- **Awards** on the final card of a round (scroll.ts `roundAwards`, two or more players): Sharpshooter (aces), Koi feeder
+  (splashes, counted from the replays), Birdwatcher, Rough hole (the worst single hole, +2 or more), Strong finish (last 4
+  holes), Unshakeable (fewest over par). Most wins, ties share, never one that everyone or nobody earned; four at most.
