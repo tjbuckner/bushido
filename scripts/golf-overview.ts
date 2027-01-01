@@ -24,6 +24,7 @@ if (existsSync(statsFile)) for (const l of readFileSync(statsFile, 'utf8').split
   if (m) botAvg.set(m[1]!.trim(), `${m[3]} (${m[4]} vs par), ${m[5]}% hole-in-ones`);
 }
 
+const BLOCK_NAME: Record<string, string> = { wall: 'Castle wall', mill: 'Mill house', snowbank: 'Snowbank', boat: 'Beached boat', stone: 'Memorial stone' };
 interface Mark { at: Vec2; label: string }
 const mid = (a: Vec2, b: Vec2): Vec2 => ({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
 /** Everything on a hole worth pointing at, in words a designer would use. */
@@ -57,7 +58,7 @@ function marks(h: Hole): Mark[] {
   for (const p of h.posts) if (p.kind !== 'drum' && !kinds.has(p.kind ?? 'bamboo')) kinds.set(p.kind ?? 'bamboo', p.at);
   const postName: Record<string, string> = { bamboo: 'Bamboo stalks', pillar: 'Pillars', lantern: 'Stone lantern', rock: 'Rocks', torii: 'Torii gate posts' };
   for (const [k, at] of kinds) out.push({ at, label: `${postName[k] ?? k} (solid; ${h.posts.filter((p) => (p.kind ?? 'bamboo') === k).length} on this hole)` });
-  for (const k of h.blocks ?? []) out.push({ at: { x: (k.x0 + k.x1) / 2, z: (k.z0 + k.z1) / 2 }, label: `Solid block ${Math.round((k.x1 - k.x0) * 100)} x ${Math.round((k.z1 - k.z0) * 100)} cm, ${Math.round(k.height * 100)} cm tall (scenery: building, boat, wall, snowbank)` });
+  for (const k of h.blocks ?? []) out.push({ at: { x: (k.x0 + k.x1) / 2, z: (k.z0 + k.z1) / 2 }, label: `${k.kind ? BLOCK_NAME[k.kind] : 'Solid block'} (solid, ${Math.round((k.x1 - k.x0) * 100)} x ${Math.round((k.z1 - k.z0) * 100)} cm, ${Math.round(k.height * 100)} cm tall)` });
   if (h.terrain) {
     // Point at the steepest playable spot (walls and drops into water have steeper edges that don't matter).
     let best = { g: 0, at: h.tee };
